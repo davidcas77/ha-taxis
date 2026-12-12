@@ -11,6 +11,23 @@ room chooser. **Devices** and **Entities** open their inventory views. **Buttons
 Organize, Recipes, Parameters and Health. **Settings** contains editing
 preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxis).
 
+- Open **Rooms → Whole-home report** for a local list of registered areas,
+  including rooms with incomplete evidence. Open a room from its row to inspect
+  equipment or rules. The text download includes local labels, so review it before sharing.
+- In the **Room overview**, open **Compare occupancy signals** to read how the
+  room's occupancy helper, motion, optional presence or activity signal, and
+  hold timer overlapped in Home Assistant Recorder.
+- In the **Room overview**, open **Check motion and light patterns** to review
+  repeated timing for one motion detector and one light.
+- Open **Floor plan** to compare the drawing with linked rooms and devices, inspect
+  existing lighting rules and run a night-route shadow test. Review notes are
+  available locally. A verified, explicitly reviewed draft can export disabled
+  Home Assistant YAML for the owner to check and install.
+- Open **Helpers** and select a group to review missing or unavailable inputs and
+  affected rules. A replacement preview requires a reporting, compatible source.
+  For a template helper, **Check template inputs** checks pasted literal references
+  locally without running the template. Dynamic references need manual review.
+
 **Tables.** Every table works the same way. It scrolls inside its own card, never
 the page, and its header stays in view. When the columns don't fit, the least
 important ones hide and a small arrow at the start of each row opens the hidden
@@ -20,6 +37,62 @@ Long entity ids end in an ellipsis with the whole id in a tooltip, never broken 
 the middle. The first column stays in view while a wide table scrolls sideways. The
 matrices under Parameters (Capabilities and Helpers) use short headers with an icon
 and the full name in the tooltip.
+
+## Compare occupancy signals
+
+When groups list the same direct motion sensors, **Same motion inputs** in the
+room overview lists each helper and their shared sensors. They cannot provide
+independent evidence of different zones. Open each helper to compare its
+settings and check which automations use it.
+
+Select the room's **Occupancy helper** and **Motion sensor or group**. For the
+four-signal comparison, choose a binary presence or activity signal in the
+third field and a **Hold timer** in the fourth. You can still compare with only
+motion, a third binary signal, or a timer. **Fill known room signals** uses
+recognized inputs of the room's saved Taxis occupancy rule and unambiguous
+in-room sensors. It keeps existing selections. Review any unassigned source
+before choosing it.
+
+Choose **Past 7 days** for a longer view. The default remains eight hours.
+**Compare recorded states** performs a read for the selected signals. If Recorder
+returns too much history for the window, try a shorter span. No data goes to an
+AI service and the comparison makes no Home Assistant changes.
+
+The four-signal summary shows how long occupancy stayed on with motion clear and
+the timer idle, the longest such overlap, and the number of overlaps observed
+for more than five minutes. It also shows how much of that time the activity
+signal was on, off, or unknown, and how long it was on while occupancy was off.
+Under **Signal overlaps and timing**, compare changes in the same direction
+within two seconds and see how much Recorder coverage the signals had together.
+An overlap can stop at a window boundary or a data gap. Treat missing states as
+unknown. Use the rule trace and a real start, hold and clear test to check what
+drives the helper. Recorded overlap alone cannot establish human presence or
+causation.
+
+## Check motion and light patterns
+
+Select a registered motion detector and a light assigned to the room, choose
+**Last 24 hours** or **Last 7 days**, then press **Check history**. The check
+looks for regularly spaced motion starts, with or without a matching pattern
+in the light, and for repeated light on-times. **Show timing evidence** lists
+the observed time ranges, timing differences and start counts, including
+uncertain matches. A light start can
+pair with one motion start up to five seconds earlier. Ties and ambiguous
+matches stay uncertain.
+
+Coverage shows the part of the window where Recorder knew both states. Check
+missing recordings when coverage is incomplete. If a seven-day read exceeds
+the history limit, try the 24-hour window. Check the automation trace, any
+bridge schedule and raw motion history at the reported times before adding a
+rule. Repeated timing cannot establish how the light was controlled or whether
+anyone was in the room.
+
+On supervised Taxis, **Settings → AI → Motion and light monitor** lets you opt
+in to checking the last 24 hours for up to one eligible pair about once an hour
+as the **Local Home monitor** runs. Home shows which pair was checked, the
+coverage and the most recent pattern still in memory. Checks rotate through
+eligible room pairs. Use the room check when you want a particular pair or the
+seven-day window.
 
 ## Areas
 
@@ -200,6 +273,16 @@ Assistant reports them only through states rather than its entity registry.
 Entities contains the remaining entities, so automations and helpers are not
 listed twice. Links to an entity open its matching section in Records; existing
 entity links continue to work.
+
+In an automation record, **Explain automation** shows the saved rule and retained
+Home Assistant runs separately. **Compare another lux sensor** checks a recorded
+brightness condition against the alternative sensor's latest recorder update before
+run start if the reading is valid and up to five minutes old. The single half-hour history window shifts
+forward by up to one second to check for a later update. A clear first-second
+update is shown separately with its elapsed time and whether it would cross the
+same threshold. Tied or multiple updates leave the timing uncertain. Recorder
+history cannot establish what the condition would have seen or how the lights
+responded.
 
 On desktop, drag the vertical divider between the records list and the selected
 item's properties to give either side more room. The divider position and each
@@ -1583,11 +1666,18 @@ model for the task's tier; the window says what is missing and links to Settings
   and to **Review exactly what will be sent**, which shows the exact text and what
   was left out. Room context has the area's entity names and ids (up to 60), their
   roles and availability flags, capability counts, helper plans and the guide's
-  equipment assessment. House context is counts only. State values, attributes,
+  equipment assessment. **House counts** contains just registry counts. State values, attributes,
   automation YAML, credentials and saved room notes are never included. On the
   Changes page, the queued changes in scope are described by their kind and the
   few fields that matter, marked as a preview and not live work. If the context
   changes before you send, you are asked to refresh and review it again.
+- **Anonymous whole-home report.** In Rooms, open the context chip and select
+  **Anonymous whole-home report**. Review the exact projection and approve it for
+  your next question. Use **Room key** to look up each number locally. The preview
+  shows coverage, limits and omitted detail. Up to 64 rooms are included, with no
+  room names, IDs, floors, pending Changes, raw states, traces or private notes.
+  This option sends your current question without chat history. Approval resets
+  after sending, changing context or refreshing the preview.
 - **Sending.** **Send** or Enter sends; Shift+Enter adds a new line. A question is
   up to 2,000 characters. Follow-ups include up to six earlier messages, each
   shortened to 2,000 characters. One question runs at a time. A reply cut off by the
@@ -1612,8 +1702,9 @@ settings and Jev. The overview only reads: nothing on it runs a model.
   model and this month's requests against the limit.
 - **Connected functions** lists, for every use of AI: the function, the model or
   status, what triggers it, what data it sends, and what authority it has. They
-  include the Ask Taxis tasks, Jev configuration checks, the Jev room-note review,
-  connection tests and the Medium button mapping review. They provide advice
+  include the Ask Taxis tasks, Home ranking, AI-assisted planning and the night-route
+  draft, Jev configuration checks, floor-plan planning and room-note reviews, connection tests and the
+  Medium button mapping review. They provide advice
   and suggestions.
 - **Access and limitations** says what the AI can and can't see.
 - **Recent assistant requests** are the latest 30 Ask Taxis requests (200 kept)
@@ -1637,6 +1728,9 @@ and Strong models. You can use it in these parts of Taxis:
   requirement. Check their physical location and behavior before assigning one.
 - **Room automation groups.** Review whether the members in a proposed group fit
   one purpose or might serve separate zones.
+- **Floor-plan room planning.** Open **Optional Jev review** and choose
+  **Ask Jev to compare**. Jev suggests one locally available starting point or
+  defers, with a check to do next. Local planning remains available without Jev.
 - **Room test.** Review whether the notes you typed report a check working, a
   problem, or insufficient observation. Editing the notes clears the review.
 
@@ -1666,17 +1760,18 @@ Set it up in **Settings → Jev decisions**:
 - **Test connection** sends one fixed sentence and shows the model, the tokens and
   the estimated cost.
 
-Configuration checks run in the relevant view. The room-note review and connection
-test still run on request. Requests taking longer than 25 seconds are dropped,
+Configuration checks run in the relevant view. Floor-plan and room-note reviews
+and the connection test run on request. Floor-plan replies can reuse a matching
+decision for five minutes with the original check time. Requests taking longer than 25 seconds are dropped,
 and redirects are not followed. Usage keeps counts and estimated cost, never the
 notes or the answers. What Jev receives is listed in [Data and privacy](#data-and-privacy).
 
 ## Data and privacy
 
 Out of the box, Taxis talks only to your own Home Assistant. Every other address
-below is contacted only when you have turned that feature on and then done
-something that uses it. Nothing here runs in the background, and there is no
-analytics, update check or telemetry.
+below requires enabling the relevant feature. Ask Taxis and route drafts run when
+you send them. Home ranking, AI-assisted investigation and Jev checks have separate
+triggers described below. There is no analytics, update check or telemetry.
 
 Every address Taxis can contact:
 
@@ -1684,7 +1779,7 @@ Every address Taxis can contact:
   own connection (`ws://supervisor/core/websocket` and
   `http://supervisor/core/api`), which needs no token or account of yours. Taxis
   reads the registries, states, services and the configuration of automations,
-  scripts, scenes and dashboards. It writes only when you apply the change list.
+  scripts, scenes and dashboards. It writes for edits you confirm or apply.
   Outside Home Assistant (for development) it talks to the `HA_URL` you set.
 - **Anthropic** (`https://api.anthropic.com`), only when AI is on and the provider
   is Anthropic.
@@ -1702,6 +1797,21 @@ What each of the AI and Jev services receives, and when:
     you could review (page help, or house counts, or one area's names, ids, roles,
     availability flags, capability counts, helper plans and equipment assessment)
     and up to six earlier messages;
+  - when you approve and send an anonymous whole-home question: only that
+    question and the exact numbered report preview, without the local room key,
+    pending Changes or earlier messages;
+  - when **Automatic home analysis** is enabled and Home is open: up to eight
+    anonymous case numbers with issue types, severity, small counts and a coverage
+    flag. Changed evidence can cause at most one Strong request per 24 hours;
+  - when you allow **AI-assisted planning** for Home investigation: anonymous
+    case numbers, issue categories, counts and possible check sequences from the
+    local monitor. Enabled Strong AI and known costs within the shared monthly cap
+    are required. Home investigation allows at most one paid attempt per 24
+    hours across Strong and Jev;
+  - when you press **Draft with AI** on the floor-plan night route: drawing
+    source type, rule coverage category, and whether motion and illuminance are
+    linked. Drawing geometry, room and entity names, readings, and the optional
+    exported review notes and disabled YAML stay local;
   - when you press **Send this review to Medium AI** on Buttons, the evidence shown
     in the preview for that control, including gestures, matching automation
     evidence, and coverage limits;
@@ -1720,6 +1830,15 @@ What each of the AI and Jev services receives, and when:
     to 2,000 characters, with the Home Assistant token and saved keys removed) and the descriptions of the
     checklist items you selected. Not the area, entities, states or saved test
     records. Whatever you write in the notes is part of the request;
+  - when you press **Ask Jev to compare** in the floor-plan room planner: anonymous
+    counts (capped at 24 per field), coverage and existing-rule categories, and
+    the locally offered outcome codes. The drawing, geometry, names, IDs, readings
+    and notes stay local. The decision has no authority to make changes;
+  - when you choose **Allow Jev background ranking** under Home investigation:
+    anonymous case and path numbers, issue and check categories, and capped counts
+    of inputs, groups, automations and rooms. The local monitor must be active.
+    This uses the shared monthly Jev request limit and needs no Strong model.
+    Names, IDs, states, timestamps, drawings, text and traces stay local;
   - when you press **Test connection** in Settings: one fixed sentence.
 
 Neither kind of service is called with a tool, and neither can change Home Assistant.
@@ -1730,6 +1849,21 @@ or Home Assistant's own editors, open in your browser. Taxis does not fetch them
 
 Locally:
 
+- Enable **Local Home monitor** to check sensor reporting and helper membership
+  about hourly while supervised Taxis runs. **Home investigation** can prepare a
+  local plan without AI. **Allow Jev background ranking** grants separate consent
+  for the current model, settings and key. Choosing another mode, pausing
+  monitoring or changing Jev configuration ends that consent. Home labels the
+  plan source and shows the original decision time when a result is reused.
+  A separate opt-in reads up to one related retained
+  automation run per hour while both monitoring and investigation are active.
+  Summaries stay in Taxis memory. A trace can show which step ran or stopped
+  without establishing the physical result.
+- **Check motion and light patterns** and **Motion and light monitor** read
+  Recorder locally. The automatic monitor is off by default. It temporarily
+  keeps the latest observation and latest pattern in memory, and saves only
+  the on/off preference. It makes no Home Assistant changes and shares no
+  monitoring data with AI services.
 - Only Home Assistant users can open Taxis, through Home Assistant's sidebar. It
   answers requests that arrive through Ingress and refuses everything else,
   including requests from inside the app's own container.

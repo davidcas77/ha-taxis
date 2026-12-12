@@ -16,7 +16,7 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
 
-class ButtonsRegression(fixture.GuideRegression):
+class ButtonsRegression(fixture.GuideFixture):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -49,9 +49,16 @@ class ButtonsRegression(fixture.GuideRegression):
         def queue(route):
             body = route.request.post_data_json
             self.queue_calls.append(body)
-            c = next(c for c in self.inv['controls'] if c['id'] == body['controlId'])
-            g = next(g for g in c['gestures'] if g['key'] == body['gestureKey'])
-            conflicts = c['existing'].get(g['key'], [])
+            control_id = body['controlId']
+            c = next(c for c in self.inv['controls']
+                     if c['id'] == control_id or c.get('companionControl', {}).get('id') == control_id)
+            g = next(g for g in c['gestures'] if g['key'] == body['gestureKey'] and g.get('sourceControlId', c['id']) == control_id)
+            sibling_keys = [g['key']]
+            if 'physicalButton' in g:
+                sibling_keys = [s['key'] for s in c['gestures']
+                                if s.get('physicalButton') == g['physicalButton'] and s['gesture'] == g['gesture']
+                                and s.get('sourceControlId', c['id']) == control_id]
+            conflicts = [item for key in sibling_keys for item in c['existing'].get(key, [])]
             if self.fail_queue or (conflicts or self.inv['coverage']['unreadable']) and not body['allowExisting']:
                 route.fulfill(status=409, json={'ok': False, 'error': 'Existing or unreadable automations may handle this button. Review coexistence first.'})
                 return
@@ -59,8 +66,8 @@ class ButtonsRegression(fixture.GuideRegression):
             digest = hashlib.sha256(json.dumps(output, separators=(',', ':')).encode()).hexdigest()[:20]
             target = 'taxis_buttons_' + digest
             old = next((v for v in self.queued if v['targetId'] == target), None)
-            key = hashlib.sha256(json.dumps([c['id'], g['key']], separators=(',', ':')).encode()).hexdigest()[:24]
-            binding = {'key': key, 'controlId': c['id'], 'gestureKey': g['key'], 'button': g['button'], 'gesture': g['gesture'], 'trigger': g['trigger'], 'action': body['action'], 'enabled': body['enabled']}
+            key = hashlib.sha256(json.dumps([control_id, g['key']], separators=(',', ':')).encode()).hexdigest()[:24]
+            binding = {'key': key, 'controlId': control_id, 'gestureKey': g['key'], 'button': g['button'], 'gesture': g['gesture'], 'trigger': g['trigger'], 'action': body['action'], 'enabled': body['enabled']}
             for k in ['eventEntity', 'eventType']:
                 if k in g:
                     binding[k] = g[k]
@@ -159,6 +166,41 @@ class ButtonsRegression(fixture.GuideRegression):
         buttons.click()
         expect(self.page).to_have_url(fixture.BASE + '/#automations/buttons/device%3Ademo_wall_buttons')
         expect(self.tree()).to_be_visible()
+
+    def test_press_type_mismatch_starts_collapsed_and_links_to_the_automation(self):
+        control = next(c for c in self.inv['controls'] if c['id'] == 'device:demo_wall_buttons')
+        control['eventTypeIssues'] = [{
+            'sourceEntityId': 'event.fixture_press',
+            'automationEntityId': 'automation.fixture_press_filter',
+            'automationId': 'fixture_press_filter',
+            'advertised': ['single_press', 'multi_press', 'long_press_start'],
+            'triggerValues': [],
+            'conditionValues': ['Single press', 'Double press', 'Long press'],
+        }]
+        self.add_entity('automation.fixture_press_filter', 'automation', name='Fixture press filter')
+        self.open_control()
+        mismatch = self.page.locator('details').filter(has_text='Review press types · 1 mismatch')
+        link = mismatch.get_by_role('link', name='Fixture press filter')
+        expect(link).to_be_hidden()
+        mismatch.locator('summary').click()
+        expect(link).to_have_attribute('href', '/config/automation/edit/fixture_press_filter')
+        expect(mismatch).to_contain_text('event.fixture_press')
+        expect(mismatch).to_contain_text('State conditions use Single press, Double press, Long press.')
+        expect(mismatch).to_contain_text('The event source advertises single_press, multi_press, long_press_start.')
+        expect(mismatch).to_contain_text('how many events it produces')
+        mismatch.screenshot(path=str(fixture.screenshot_dir() / 'buttons-press-type-mismatch.png'))
+
+        control['eventTypeIssues'][0]['lastTypeConflicts'] = True
+        self.page.reload(wait_until='networkidle')
+        conflict = self.page.locator('details').filter(has_text='Review conflicting press type evidence')
+        explanation = conflict.get_by_text('Home Assistant’s last recorded event type differs from this list.', exact=False)
+        expect(explanation).to_be_hidden()
+        conflict.locator('summary').click()
+        expect(explanation).to_be_visible()
+        expect(conflict).to_contain_text('Verify a fresh press before changing a filter.')
+        conflict.screenshot(path=str(fixture.screenshot_dir() / 'buttons-press-type-conflict.png'))
+        self.assertEqual(self.queue_calls, [])
+        self.assertEqual(self.ai_calls, [])
 
     def test_buttons_direct_assignment_requires_exact_confirmation(self):
         self.page.route('**/api/settings/general', lambda route: route.fulfill(json={'ok': True, 'general': {'reviewChangesBeforeApplying': False}, 'revision': 'direct-revision'}))
@@ -281,6 +323,122 @@ class ButtonsRegression(fixture.GuideRegression):
         expect(self.row("Button 2", "Double press", "homekit_controller device trigger", name)).to_contain_text("In changes")
         self.assertFalse(self.page.evaluate("document.documentElement.scrollWidth > innerWidth"))
         self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def test_paired_button_sources_keep_one_press_summary_and_their_own_ids(self):
+        name, hk, lan = "Piano switch", "demo_homekit_piano", "demo_lanlink_piano"
+        alias = f"device:{lan}"
+        gestures = []
+        for channel in range(1, 5):
+            event_id = f"event.fixture_piano_{channel}"
+            presses = ("single",) if channel <= 2 else ("single", "double", "long")
+            for press in presses:
+                press_type = f"{press}_press"
+                gestures.extend((
+                    {"key": f"native-{channel}-{press}", "button": f"Button {channel}", "gesture": f"{press.title()} press",
+                     "physicalButton": channel, "source": "homekit_controller device trigger", "sourceIntegration": "homekit_controller",
+                     "trigger": {"platform": "device", "device_id": hk, "type": f"button{channel}", "subtype": press_type}},
+                    {"key": f"event-{channel}-{press}", "button": f"Renamed piano input {channel}", "gesture": f"{press.title()} press",
+                     "source": "HA event types", "sourceIntegration": "homekit_controller", "eventEntity": event_id, "eventType": press_type,
+                     "trigger": {"platform": "state", "entity_id": event_id}},
+                ))
+        for domain in ("sensor", "event"):
+            for channel in (1, 2):
+                eid = f"{domain}.fixture_aqara_{channel}"
+                for press in ("single", "double"):
+                    press_type = f"{press}_press"
+                    gesture = {"key": f"lan-{domain}-{channel}-{press}", "button": f"Aqara {domain} {channel}", "sourceControlId": alias,
+                               "gesture": f"{press.title()} press", "source": "HA event types" if domain == "event" else "HA enum sensor",
+                               "trigger": {"platform": "state", "entity_id": eid}}
+                    if domain == "event":
+                        gesture.update(eventEntity=eid, eventType=press_type)
+                    else:
+                        gesture["enumSensor"] = eid
+                        gesture["trigger"]["to"] = press_type
+                    gestures.append(gesture)
+        self.add_entity("light.kitchen_all", "light")
+        router = {"id": "piano_router", "entityId": "automation.piano_router", "name": "Piano router", "enabled": True,
+                  "match": "exact", "services": ["light.turn_off"], "targets": ["light.kitchen_all", "light.living_all"], "managed": False}
+        lan_action = {**router, "id": "lan_action", "entityId": "automation.lan_action", "name": "LAN only action",
+                      "services": ["light.turn_on"], "targets": ["light.living_all"]}
+        self.inv["controls"].append({
+            "id": f"device:{hk}", "deviceId": hk, "name": name, "areaId": None,
+            "manufacturer": "Aqara", "model": "Piano", "integrations": ["homekit_controller", "aqara_lanlink"],
+            "companionControl": {"id": alias, "name": "Aqara registry alias", "areaId": None, "integration": "aqara_lanlink"},
+            "gestures": gestures, "notes": [],
+            "existing": {"event-4-double": [router], "lan-event-2-double": [lan_action]},
+        })
+        self.reference_rows[alias] = [{
+            "id": "24d5e061-6d13-4353-bfc6-8d909bf5864f", "revision": 1,
+            "button": "Lanlink channel", "press": "Single press", "action": {"kind": "custom", "description": "Original note"},
+        }]
+        self.page.goto(fixture.BASE + '/#automations/buttons/device%3A' + lan, wait_until='networkidle')
+        expect(self.page.get_by_role("heading", name=name, exact=True)).to_be_visible()
+        sidebar = self.page.get_by_role("complementary", name="Button controls")
+        search = sidebar.get_by_role("textbox", name="Find button control")
+        for value in ("Aqara registry alias", "Renamed piano input 4"):
+            search.fill(value)
+            expect(sidebar.get_by_role("button", name=re.compile(r"^Piano switch"))).to_have_count(1)
+        expect(self.tree(name).locator(":scope > li")).to_have_count(4)
+        section = self.page.get_by_role("region", name="Button gestures")
+        expect(section.get_by_text("4 buttons · 8 gestures", exact=True)).to_be_visible()
+        group = self.press("Button 4", "Double press", name)
+        expect(group).to_have_count(1)
+        expect(group.locator(":scope > summary")).to_contain_text("No readable handler matched")
+        homekit = section.get_by_role("list", name="Unverified HomeKit event input tree")
+        event_mappings = section.get_by_role("list", name="Unverified HomeKit event mappings")
+        expect(homekit).not_to_be_visible()
+        expect(event_mappings).to_contain_text("Renamed piano input 4 · Double press · Trigger match · Off")
+        expect(event_mappings).to_contain_text("light.kitchen_all, light.living_all")
+        section.locator("summary").filter(has_text="Unverified HomeKit event sources · 8 presses").click()
+        expect(homekit.locator(":scope > li")).to_have_count(4)
+        event = homekit.locator("details[aria-label='Renamed piano input 4 · Double press']")
+        self.show_press(event)
+        expect(event.get_by_text("event.fixture_piano_4", exact=True)).to_be_visible()
+        expect(event.get_by_role("button", name=re.compile("^Assign action to "))).to_have_count(1)
+        self.show_press(group)
+        expect(group.get_by_role("button", name=re.compile("^Assign action to "))).to_have_count(1)
+        supplemental = section.get_by_role("list", name="Additional Aqara LAN input tree")
+        expect(supplemental).not_to_be_visible()
+        expect(section.get_by_role("list", name="Additional Aqara LAN mappings")).to_contain_text("Aqara event 2 · Double press · Trigger match · On")
+        section.locator("summary").filter(has_text="Additional Aqara LAN sources · 8 presses").click()
+        expect(supplemental.locator(":scope > li")).to_have_count(4)
+        sensor = supplemental.locator("details[aria-label='Aqara sensor 1 · Single press']")
+        self.show_press(sensor)
+        self.save(self.editor(sensor.get_by_role("group", name="Single press · HA enum sensor", exact=True)))
+        self.assertEqual(self.queue_calls[-1]["controlId"], alias)
+        self.assertEqual(self.queue_calls[-1]["gestureKey"], "lan-sensor-1-single")
+        expect(self.page.get_by_text("Original note", exact=True)).to_be_visible()
+        self.page.get_by_role("button", name="Edit Lanlink channel note").click()
+        note_form = self.page.get_by_role("form", name="Edit button note")
+        note_form.get_by_label("Button name or number").fill("Updated Lanlink channel")
+        note_form.get_by_role("button", name="Save button note").click()
+        expect(note_form).to_have_count(0)
+        self.assertEqual(self.reference_calls[-1][1], alias)
+        self.page.get_by_role("button", name="Table", exact=True).click()
+        expect(self.table(name).get_by_role("columnheader")).to_have_text(["Press type", "Button 1", "Button 2", "Button 3", "Button 4"])
+        details = self.table(name).locator("details[aria-label='Button 4 · Double press']")
+        expect(details).to_have_count(1)
+        expect(details.locator(":scope > summary")).to_contain_text("No readable handler matched")
+        expect(event_mappings).to_contain_text("Renamed piano input 4 · Double press · Trigger match · Off")
+        expect(section.get_by_role("list", name="Additional Aqara LAN mappings")).to_contain_text("Queued · Toggle")
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def test_maintenance_control_is_available_only_when_opted_in(self):
+        device = "demo_maintenance"
+        self.inv["controls"].append({
+            "id": f"device:{device}", "deviceId": device, "name": "Button maintenance", "areaId": None,
+            "manufacturer": "Fixture", "model": "Button hub", "integrations": ["backup"],
+            "gestures": [], "notes": [], "existing": {}, "maintenanceOnly": True,
+        })
+        self.open_control()
+        sidebar = self.page.get_by_role("complementary", name="Button controls")
+        button = sidebar.get_by_role("button", name=re.compile("^Button maintenance"))
+        expect(button).to_have_count(0)
+        sidebar.get_by_role("checkbox", name="Show devices without button metadata").check()
+        expect(button).to_be_visible()
+        button.click()
+        expect(self.page.get_by_text("Home Assistant exposes maintenance or system inputs here.")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Add button note")).to_be_enabled()
 
     def test_buttons_distinct_sources_share_one_button_press_without_merging_assignments(self):
         control = next(c for c in self.inv["controls"] if c["id"] == "device:demo_wall_buttons")
@@ -645,4 +803,4 @@ class ButtonsRegression(fixture.GuideRegression):
 
 
 if __name__ == '__main__':
-    unittest.main(testLoader=type('ButtonsLoader', (unittest.TestLoader,), {'testMethodPrefix': 'test_buttons_'})())
+    unittest.main()

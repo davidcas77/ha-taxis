@@ -1,5 +1,6 @@
-import { matchEventReceivedTrigger, normalizeTrigger } from "../../shared/button-match.ts";
+import { gestureSource, matchEventReceivedTrigger, normalizeTrigger } from "../../shared/button-match.ts";
 import {
+  buttonGestureControlId,
   buttonRecord,
   type ButtonAiPreview,
   type ButtonAnalysis,
@@ -158,8 +159,10 @@ export async function buildButtonAnalysis(
   const notes = new Set([
     "This is stored configuration evidence. No press was simulated and no execution was observed.",
     "Only gestures exposed by Home Assistant are shown. Templates, external controllers and unreadable YAML may hide other behavior.",
-    "Shared-output findings compare different enabled handlers for the same press. Conditions and branch choices can prevent actions from running together.",
+    "Shared-output findings compare enabled handlers for the same input source. Conditions and branch choices can prevent actions from running together.",
   ]);
+  if (control.gestures.some(({ physicalButton }) => physicalButton !== undefined))
+    notes.add("HomeKit numbers refer to native device triggers. HomeKit event entities keep their own labels and handler matches.");
   for (const note of control.notes.slice(0, 6)) if (plain(note)) notes.add(clean(note, 240));
   if (read.inventory.coverage.unreadable) notes.add("Home Assistant did not expose every automation configuration. The mapping is incomplete.");
   if (read.evidence.length > configs.length) notes.add("The automation inspection limit was reached.");
@@ -171,7 +174,7 @@ export async function buildButtonAnalysis(
     const match = candidate.match;
     const config = a.config ?? {};
     const router = candidate.routerActions;
-    const bindings = map?.bindings.filter((b) => b.controlId === control.id && b.gestureKey === gesture?.key) ?? [];
+    const bindings = gesture && map ? map.bindings.filter((b) => b.controlId === buttonGestureControlId(control, gesture) && b.gestureKey === gesture.key) : [];
     const handbook = new Set<string>();
     if (match.note) handbook.add(match.note);
     const isBlueprint = config.use_blueprint !== undefined && !router;
@@ -229,7 +232,7 @@ export async function buildButtonAnalysis(
       .flatMap((a): Candidate[] => {
         const map = managed.get(a.id);
         if (map) {
-          const bound = map.bindings.filter((binding) => binding.controlId === control.id && binding.gestureKey === g.key);
+          const bound = map.bindings.filter((binding) => binding.controlId === buttonGestureControlId(control, g) && binding.gestureKey === g.key);
           return bound.length ? [{ config: a, match: { level: "exact", facts: null, disabled: bound.every((binding) => !binding.enabled) } }] : [];
         }
         if (!a.config) return [];
@@ -257,11 +260,14 @@ export async function buildButtonAnalysis(
     for (const candidate of candidates.slice(0, MAX_HANDLERS)) handlers.push(await handlerFor(candidate, g));
     if (handlers.some((handler) => handler.display.match === "possible" && !handler.actions.length))
       notes.add("Possible references with unknown actions were not treated as confirmed output matches.");
+    const sourceEntity = gestureSource(g);
     gestures.push({
       key: identifier(g.key, 180),
       button: clean(g.button),
       gesture: clean(g.gesture),
       source: clean(g.source),
+      ...(sourceEntity && { sourceEntity: identifier(sourceEntity) }),
+      ...(g.physicalButton !== undefined && { physicalButton: `Button ${g.physicalButton}` }),
       handlers: handlers.map((handler) => handler.display),
       overlaps: overlaps(handlers, ctx).map((overlap) => ({ ...overlap, target: { id: identifier(overlap.target.id), name: clean(overlap.target.name) } })),
     });

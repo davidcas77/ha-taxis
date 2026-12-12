@@ -1,9 +1,11 @@
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { buttonTargetDomains, defaultButtonService, domainAllowsService, offeredButtonServices } from "../../shared/button-actions.ts";
-import { buttonMatrix, type MatrixCell } from "../../shared/button-matrix.ts";
+import { controlButtonMatrices, type ButtonMatrix, type MatrixCell } from "../../shared/button-matrix.ts";
 import {
+  buttonGestureControlId,
   buttonOutput,
+  findButtonControl,
   isIdentifyButton,
   validButtonAction,
   validButtonMap,
@@ -11,6 +13,7 @@ import {
   type ButtonAnalysisAction,
   type ButtonAnalysisHandler,
   type ButtonControl,
+  type ButtonEventTypeIssue,
   type ButtonExisting,
   type ButtonGesture,
   type ButtonGestureAnalysis,
@@ -28,7 +31,6 @@ import { JEV_SETTINGS, useTaxis, type Route } from "./state.tsx";
 import { useStoredChoice } from "./storage.ts";
 import { confirmDraftNavigation, useDraftGuard } from "./draft-guard.ts";
 import { JevCheck } from "./jev-check.tsx";
-import { toHash } from "./route.ts";
 import { Badge, Button, Card, Chip, EmptyState, inputClass, Toolbar } from "./ui.tsx";
 
 // What a Taxis assignment is, as the pages below hold it.
@@ -81,16 +83,18 @@ export function ButtonsPanel({ h, controlId, go }: { h: Hierarchy; controlId: st
       blocked: m.blocked.find((x) => x.key === b.key)?.reason ?? null,
     })),
   );
-  const source = data?.inventory.controls.find((c) => c.id === controlId) ?? null;
+  const source = findButtonControl(data?.inventory.controls ?? [], controlId) ?? null;
   const potentials = (c: ButtonControl) =>
     c.gestures.length > 0 ||
     /button|remote|keypad|keyfob|doorbell/i.test(`${c.name} ${c.model ?? ""}`) ||
     (!!c.deviceId && Object.values(h.entities).some((e) => e.domain === "remote" && e.deviceId === c.deviceId));
-  const list = (data?.inventory.controls ?? []).filter(
-    (c) =>
-      (all || potentials(c)) &&
-      `${c.name} ${c.model} ${c.integrations.join(" ")} ${h.areas[c.areaId ?? ""]?.name ?? ""}`.toLowerCase().includes(query.toLowerCase()),
-  );
+  const search = query.trim().toLowerCase();
+  const list = (data?.inventory.controls ?? []).filter((c) => {
+    if (!all && (c.maintenanceOnly || !potentials(c))) return false;
+    const names = [c.name, c.companionControl?.name, c.model, h.areas[c.areaId ?? ""]?.name, h.areas[c.companionControl?.areaId ?? ""]?.name];
+    const aliases = c.gestures.flatMap((g) => [g.button, gestureSourceEntity(g)]);
+    return [...names, ...c.integrations, ...aliases].join(" ").toLowerCase().includes(search);
+  });
   const refreshButtons = () => {
     setLoading(true);
     setRefresh((v) => v + 1);
@@ -153,20 +157,27 @@ export function ButtonsPanel({ h, controlId, go }: { h: Hierarchy; controlId: st
                 <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
                 Show devices without button metadata
               </label>
-              {list.map((c) => (
-                <button
-                  type="button"
-                  key={c.id}
-                  disabled={submitting}
-                  onClick={() => selectControl(c.id)}
-                  className={`mb-1 block w-full rounded-lg p-2 text-left text-sm ${source?.id === c.id ? "bg-accent-soft text-accent" : "hover:bg-sunken"}`}
-                >
-                  <span className="font-medium">{c.name}</span>
-                  <span className="mt-0.5 block text-xs text-muted">
-                    {h.areas[c.areaId ?? ""]?.name ?? "No area"} · {c.integrations.join(", ") || "Integration unknown"} · {c.gestures.length} gestures
-                  </span>
-                </button>
-              ))}
+              {list.map((c) => {
+                const { primary, homeKitEvents, aqaraLan } = controlButtonMatrices(c, []);
+                const count = primary.counts.assigned + primary.counts.empty;
+                const extra = homeKitEvents.counts.assigned + homeKitEvents.counts.empty + aqaraLan.counts.assigned + aqaraLan.counts.empty;
+                return (
+                  <button
+                    type="button"
+                    key={c.id}
+                    disabled={submitting}
+                    onClick={() => selectControl(c.id)}
+                    className={`mb-1 block w-full rounded-lg p-2 text-left text-sm ${source?.id === c.id ? "bg-accent-soft text-accent" : "hover:bg-sunken"}`}
+                  >
+                    <span className="font-medium">{c.name}</span>
+                    <span className="mt-0.5 block text-xs text-muted">
+                      {h.areas[c.areaId ?? ""]?.name ?? "No area"} · {c.integrations.join(", ") || "Integration unknown"} · {count}{" "}
+                      {count === 1 ? "gesture" : "gestures"}
+                      {extra > 0 && ` · ${extra} additional source ${extra === 1 ? "press" : "presses"}`}
+                    </span>
+                  </button>
+                );
+              })}
               {!loading && !list.length && (
                 <p className="text-sm text-muted">
                   No discovered button inputs match. Show all devices to inspect controls whose integration exposes no metadata.
@@ -215,7 +226,7 @@ export function ButtonsPanel({ h, controlId, go }: { h: Hierarchy; controlId: st
               data={data}
               refreshing={loading}
               revision={refresh}
-              bindings={bindings.filter((b) => b.controlId === source.id)}
+              bindings={bindings.filter((b) => b.controlId === source.id || b.controlId === source.companionControl?.id)}
               editing={editing}
               busy={submitting}
               onEdit={(gesture, action, enabled) => {
@@ -272,6 +283,10 @@ function OutputView({
   onOpen: (controlId: string) => void;
 }) {
   const rows = bindings.filter((b) => b.output === output);
+  const controlName = (id: string) => {
+    const control = findButtonControl(controls, id);
+    return (control?.id === id ? control.name : control?.companionControl?.name) ?? id;
+  };
   const columns: Column<Binding>[] = [
     {
       id: "control",
@@ -279,10 +294,10 @@ function OutputView({
       priority: 1,
       sticky: true,
       minWidth: 130,
-      sort: (b) => controls.find((c) => c.id === b.controlId)?.name ?? b.controlId,
+      sort: (b) => controlName(b.controlId),
       cell: (b) => (
         <button type="button" className="text-left text-accent hover:underline" onClick={() => onOpen(b.controlId)}>
-          {controls.find((c) => c.id === b.controlId)?.name ?? b.controlId}
+          {controlName(b.controlId)}
         </button>
       ),
     },
@@ -358,12 +373,12 @@ function ControlView({
   onAdded: () => Promise<void>;
   openJevSettings: () => void;
 }) {
-  const matrix = buttonMatrix(control.gestures, bindings, control.existing);
+  const { primary: matrix, homeKitEvents, aqaraLan } = controlButtonMatrices(control, bindings);
   const [layout, setLayout] = useStoredChoice("taxis:buttons:layout", ["tree", "table"] as const, "tree");
   const [attempt, setAttempt] = useState(0);
   const [evidence, setEvidence] = useState<{ request: string; result: Awaited<ReturnType<typeof api.buttonAiPreview>> } | null>(null);
   const request = JSON.stringify([control.id, data.fingerprint, revision, attempt]);
-  const hasEvidence = control.gestures.length > 0 || Boolean(control.related?.length);
+  const hasEvidence = !control.maintenanceOnly && (control.gestures.length > 0 || Boolean(control.related?.length));
   useEffect(() => {
     if (refreshing || !hasEvidence) return;
     let current = true;
@@ -426,11 +441,65 @@ function ControlView({
       {renderSources(button, sources)}
     </ButtonPressDetails>
   );
+  const renderTree = (sourceMatrix: ButtonMatrix<Binding>, label: string) => (
+    <ul aria-label={label} className="grid min-w-0 gap-2">
+      {sourceMatrix.buttons.map(({ id, label, presses }) => (
+        <li key={id} className="min-w-0 rounded-lg border border-line bg-surface">
+          <details open aria-label={label}>
+            <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold hover:bg-sunken">{label}</summary>
+            <ul className="divide-y divide-line border-t border-line px-3">
+              {sourceMatrix.pressTypes.flatMap((press) => {
+                const sources = presses.get(press);
+                return sources
+                  ? [
+                      <li key={press} className="min-w-0 py-1">
+                        {renderPress(label, press, sources, true)}
+                      </li>,
+                    ]
+                  : [];
+              })}
+            </ul>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+  const renderAdditional = (sourceMatrix: ButtonMatrix<Binding>, name: string, reason: string) => {
+    const total = sourceMatrix.counts.assigned + sourceMatrix.counts.empty;
+    if (!total) return null;
+    const actions = sourceMatrix.buttons.flatMap(({ id, label, presses }) =>
+      [...presses].flatMap(([press, sources]) =>
+        sources.some(({ bindings, external, gesture }) => bindings.length || external.length || pressEvidence.get(gesture.key)?.handlers.length)
+          ? [{ key: JSON.stringify([id, press]), label: `${label} · ${press}`, sources }]
+          : [],
+      ),
+    );
+    return (
+      <>
+        <details className="min-w-0 rounded-lg border border-line bg-surface p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {name} sources · {total} {total === 1 ? "press" : "presses"}
+            {actions.length > 0 && ` · ${actions.length} with a mapping or handler`}
+          </summary>
+          <p className="my-2 text-xs text-muted">{reason}</p>
+          {renderTree(sourceMatrix, `${name} input tree`)}
+        </details>
+        {actions.length > 0 && (
+          <ul aria-label={`${name} mappings`} className="flex flex-wrap gap-2 text-xs text-muted">
+            {actions.map(({ key, label, sources }) => (
+              <li key={key} className="wrap-anywhere rounded-md border border-line px-2 py-1">
+                {label} · {summarizeButtonPress(sources, pressEvidence, describePressAction, (id) => h.entities[id]?.name ?? id)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  };
   // Integrations can expose combinations or a generic control without naming a physical button.
   const buttonNoun = matrix.buttons.some(({ label }) => /^(both|button \/ control)$/i.test(label)) ? "button group" : "button";
-  const gestureCount = control.gestures.length;
+  const gestureCount = matrix.counts.assigned + matrix.counts.empty;
   const companion = control.companionControl;
-  const companionLabel = companion?.integration === "homekit_controller" ? "View HomeKit button inputs" : "View Aqara Lanlink record";
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <Coverage data={data} />
@@ -439,18 +508,17 @@ function ControlView({
         <p className="mt-1 text-sm text-muted">{[control.manufacturer, control.model, ...control.integrations].filter(Boolean).join(" · ")}</p>
       </div>
       {companion && (
-        <p className="rounded-lg border border-line bg-surface p-3 text-sm text-muted">
-          Home Assistant also lists this switch as {companion.name}.{" "}
-          <a
-            href={toHash({ page: "automations", tab: "buttons", controlId: companion.id })}
-            onClick={(event) => {
-              if (busy) event.preventDefault();
-            }}
-            className="font-medium text-accent underline underline-offset-2"
-          >
-            {companionLabel}
-          </a>
-        </p>
+        <details className="rounded-lg border border-line bg-surface p-3 text-sm text-muted">
+          <summary className="cursor-pointer">Home Assistant sources</summary>
+          <ul className="mt-2 grid gap-1">
+            <li>
+              HomeKit Device · {control.name} · <code className="break-all">{control.id}</code>
+            </li>
+            <li>
+              Aqara Lanlink · {companion.name} · <code className="break-all">{companion.id}</code>
+            </li>
+          </ul>
+        </details>
       )}
       <ButtonReferences key={control.id} h={h} control={control} inventory={data.inventory} serviceLabel={actionLabel} />
       {control.notes.map((n) => (
@@ -458,10 +526,12 @@ function ControlView({
           {n}
         </p>
       ))}
+      {!!control.eventTypeIssues?.length && <EventTypeIssues issues={control.eventTypeIssues} h={h} />}
       {!control.gestures.length && (
         <p className="text-sm text-muted">
-          HA did not expose button gestures for this device. Its button count and click combinations will not be guessed. Check its integration's
-          event/device-trigger support, then refresh.
+          {control.maintenanceOnly
+            ? "Home Assistant exposes maintenance or system inputs here."
+            : "HA did not expose button gestures for this device. Check its integration's event or device-trigger support, then refresh."}
         </p>
       )}
       {!!control.related?.length && (
@@ -505,28 +575,21 @@ function ControlView({
               Table
             </Chip>
           </Toolbar>
+          {homeKitEvents.buttons.length > 0 && (
+            <p className="text-xs text-muted">Numbered buttons use HomeKit device triggers. Event entity actions are shown under their source names below.</p>
+          )}
+          {renderAdditional(
+            homeKitEvents,
+            "Unverified HomeKit event",
+            "These events have their own handlers and mappings. Home Assistant does not expose their correspondence to the numbered device triggers.",
+          )}
+          {renderAdditional(
+            aqaraLan,
+            "Additional Aqara LAN",
+            "These inputs are linked to the same device. Their correspondence to the numbered buttons needs verification.",
+          )}
           {layout === "tree" ? (
-            <ul aria-label={`Button tree for ${control.name}`} className="grid min-w-0 gap-2">
-              {matrix.buttons.map(({ label, presses }) => (
-                <li key={label} className="min-w-0 rounded-lg border border-line bg-surface">
-                  <details open aria-label={label}>
-                    <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold hover:bg-sunken">{label}</summary>
-                    <ul className="divide-y divide-line border-t border-line px-3">
-                      {matrix.pressTypes.flatMap((press) => {
-                        const sources = presses.get(press);
-                        return sources
-                          ? [
-                              <li key={press} className="min-w-0 py-1">
-                                {renderPress(label, press, sources, true)}
-                              </li>,
-                            ]
-                          : [];
-                      })}
-                    </ul>
-                  </details>
-                </li>
-              ))}
-            </ul>
+            renderTree(matrix, `Button tree for ${control.name}`)
           ) : (
             <div role="region" aria-label="Scrollable button table" tabIndex={0} className="min-w-0 overflow-x-auto rounded-lg border border-line bg-surface">
               <table className="min-w-full border-separate border-spacing-0 text-left">
@@ -536,8 +599,8 @@ function ControlView({
                     <th scope="col" className="sticky left-0 z-10 min-w-28 border-r border-line bg-sunken px-2 py-2 text-xs font-semibold">
                       Press type
                     </th>
-                    {matrix.buttons.map(({ label }) => (
-                      <th scope="col" key={label} className="min-w-52 bg-sunken px-3 py-2 text-[13px] font-semibold">
+                    {matrix.buttons.map(({ id, label }) => (
+                      <th scope="col" key={id} className="min-w-52 bg-sunken px-3 py-2 text-[13px] font-semibold">
                         {label}
                       </th>
                     ))}
@@ -549,10 +612,10 @@ function ControlView({
                       <th scope="row" className="sticky left-0 z-10 border-t border-r border-line bg-surface px-2 py-3 align-top text-[13px] font-medium">
                         {press}
                       </th>
-                      {matrix.buttons.map(({ label, presses }) => {
+                      {matrix.buttons.map(({ id, label, presses }) => {
                         const sources = presses.get(press);
                         return (
-                          <td key={label} className="border-t border-line px-3 py-2 align-top">
+                          <td key={id} className="border-t border-line px-3 py-2 align-top">
                             {sources ? (
                               renderPress(label, press, sources, false)
                             ) : (
@@ -677,11 +740,12 @@ function GestureCell({
   const sourceEntity = gestureSourceEntity(gesture);
   const sourceNumber = sourceOrdinal === null ? null : `Source ${sourceOrdinal}`;
   const sourceName = [gesture.source, sourceEntity, sourceNumber].filter(Boolean).join(" · ");
-  const triggerDetail = sourceNumber
-    ? [gesture.trigger.type, gesture.trigger.subtype, gesture.eventType ?? gesture.trigger.to]
-        .filter((part): part is string => typeof part === "string" && Boolean(part))
-        .join(" / ")
-    : "";
+  const triggerDetail =
+    sourceNumber || gesture.physicalButton !== undefined
+      ? [gesture.trigger.type, gesture.trigger.subtype, gesture.eventType ?? gesture.trigger.to]
+          .filter((part): part is string => typeof part === "string" && Boolean(part))
+          .join(" / ")
+      : "";
   const label = `${button} · ${gesture.gesture}${qualifyActions ? ` · ${sourceName}` : ""}`;
   const handlers = analysis?.handlers ?? [];
   const detailed = new Set(handlers.map((handler) => handler.id));
@@ -697,6 +761,7 @@ function GestureCell({
           </>
         )}
         {sourceNumber && <> · {sourceNumber}</>}
+        {gesture.physicalButton !== undefined && gesture.button !== button && <> · {gesture.button}</>}
         {triggerDetail && (
           <>
             {" "}
@@ -771,6 +836,48 @@ function GestureCell({
         {!empty && "Add"}
       </button>
     </div>
+  );
+}
+
+function EventTypeIssues({ issues, h }: { issues: ButtonEventTypeIssue[]; h: Hierarchy }) {
+  const values = (types: string[]) =>
+    types.map((type, index) => (
+      <span key={type}>
+        {index > 0 && ", "}
+        <code className="wrap-anywhere">{type}</code>
+      </span>
+    ));
+  return (
+    <details className="min-w-0 rounded-lg border border-line bg-surface p-3 text-xs">
+      <summary className="cursor-pointer text-sm font-medium text-warn">
+        {issues.some((issue) => issue.lastTypeConflicts)
+          ? "Review conflicting press type evidence"
+          : `Review press types · ${issues.length} ${issues.length === 1 ? "mismatch" : "mismatches"}`}
+      </summary>
+      <ul className="mt-2 grid gap-2">
+        {issues.map(({ sourceEntityId, automationEntityId, automationId, advertised, lastTypeConflicts, triggerValues, conditionValues }) => (
+          <li key={JSON.stringify([sourceEntityId, automationId])} className="grid min-w-0 gap-1 wrap-anywhere border-t border-line pt-2">
+            <p>
+              <a className="font-medium text-accent hover:underline" href={haAutomation(automationId)} target="_blank" rel="noreferrer">
+                {h.entities[automationEntityId]?.name ?? automationId}
+              </a>
+              {" · "}
+              <code>{sourceEntityId}</code>
+            </p>
+            {triggerValues.length > 0 && <p>Trigger filters use {values(triggerValues)}.</p>}
+            {conditionValues.length > 0 && <p>State conditions use {values(conditionValues)}.</p>}
+            <p>The event source advertises {values(advertised)}.</p>
+            {lastTypeConflicts && (
+              <p className="text-warn">Home Assistant’s last recorded event type differs from this list. Verify a fresh press before changing a filter.</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-muted">
+        Try each physical gesture separately in Home Assistant. Check the exact event type and how many events it produces, then check which branch the
+        automation trace took before editing a filter.
+      </p>
+    </details>
   );
 }
 
@@ -946,7 +1053,7 @@ function AssignmentEditor({
         setError(null);
         try {
           const ok = await assignButton({
-            controlId: control.id,
+            controlId: buttonGestureControlId(control, gesture),
             gestureKey: gesture.key,
             action,
             enabled,

@@ -1,6 +1,7 @@
-import { emptyRange, gatingConditions, stateConditions } from "../health-scan.ts";
-import { type HealthFinding } from "./types.ts";
-import { itemKey, itemName, asItem, plural, names, type Ctx, isTaxisItem, enabled, areaOf, nameOf, unreadableNote, type Writers } from "./context.ts";
+import { emptyRange, entityIdsIn, gatingConditions, serviceCalls, stateConditions } from "../health-scan.ts";
+import { type HealthFinding, type HealthReferenceRole } from "./types.ts";
+import { itemKey, itemName, asItem, plural, names, type Ctx, isObject, isTaxisItem, enabled, areaOf, nameOf, unreadableNote, type Writers } from "./context.ts";
+import { referenceReview } from "./reference-review.ts";
 
 // ---------------------------------------------------------------------------
 // 1 and 4: references to entities that do not exist, and conditions that can
@@ -37,6 +38,7 @@ export function referenceChecks(c: Ctx, w: Writers): HealthFinding[] {
           area,
           entity: [...dead][0],
           entities: dead.size > 0 ? [...dead].sort() : undefined,
+          referenceReview: dead.size > 0 ? referenceReview(item.config, [...dead], c.domains) : undefined,
           item: asItem(item),
           title: `${itemName(item)} has a condition that can never pass`,
           detail: `${why.join(" ")} ${item.kind === "automation" ? "It never gets as far as its actions." : "The script stops at that step."}`,
@@ -47,6 +49,19 @@ export function referenceChecks(c: Ctx, w: Writers): HealthFinding[] {
     // 1: everything else it uses that is not there.
     const missing = [...(c.refs.get(key) ?? [])].filter((id) => !c.exists(id) && !dead.has(id)).sort();
     if (missing.length > 0) {
+      const config = isObject(item.config) ? item.config : {};
+      const triggers = entityIdsIn({ triggers: config.triggers ?? config.trigger }, c.domains);
+      const conditions = new Set(stateConditions(config, c.domains).flatMap(({ entityIds, limitIds }) => [...entityIds, ...limitIds]));
+      const targets = new Set(serviceCalls(config).flatMap(({ entityIds }) => entityIds));
+      const referenceRoles = Object.fromEntries(
+        missing.map((id) => {
+          const roles: HealthReferenceRole[] = [];
+          if (triggers.has(id)) roles.push("trigger");
+          if (conditions.has(id)) roles.push("condition");
+          if (targets.has(id)) roles.push("target");
+          return [id, roles];
+        }),
+      );
       out.push({
         id: `references:${key}`,
         check: "references",
@@ -54,6 +69,8 @@ export function referenceChecks(c: Ctx, w: Writers): HealthFinding[] {
         area,
         entity: missing[0],
         entities: missing,
+        referenceRoles,
+        referenceReview: referenceReview(config, missing, c.domains),
         item: asItem(item),
         title: `${itemName(item)} uses ${plural(missing.length, "entity", "entities")} that ${missing.length === 1 ? "does" : "do"} not exist`,
         detail: `Not in Home Assistant: ${missing.join(", ")}. ${

@@ -16,7 +16,8 @@ import type { RawRegistry } from "../model/hierarchy.ts";
 import type { RestApi } from "../ha/rest.ts";
 import { mapLimit } from "../references/snapshot.ts";
 import { aqaraH2LightInputs, aqaraH2RouterMatch, verifyAqaraH2Router } from "./aqara-h2-router.ts";
-import { linkCompanionControls } from "./companion-controls.ts";
+import { mergeCompanionControls } from "./companion-controls.ts";
+import { collectButtonEventTypeIssues } from "./event-type-issues.ts";
 import { buttonConfig } from "./mapping.ts";
 import { BUTTON_MARKER, buttonHash, buttonAutomationId } from "./identity.ts";
 import { buttonTriggerFilter, devicesMentionedBy } from "./trigger-candidates.ts";
@@ -53,6 +54,7 @@ type GestureInput = Omit<ButtonGesture, "key">;
 
 const GESTURE_WORDS = "press|click|hold|release|button|key|action|double|single|triple|remote|rotate|step|command";
 const DEVICE_TRIGGER_GESTURE = new RegExp(GESTURE_WORDS, "i");
+const HOMEKIT_PRESSES = /^(?:single|double|long)_press$/;
 const IDENTIFY_TRIGGER = /(?:^|[\s_-])identify(?=$|[\s_-])/i;
 // An enum sensor is a button when its options read like presses.
 const ENUM_PRESS_OPTION = /press|click|hold|release|double|single|long|triple|action/i;
@@ -83,9 +85,9 @@ function nativeLabels(trigger: Record<string, unknown>) {
   const type = String(trigger.type ?? "Press");
   const sub = String(trigger.subtype ?? "Button");
   // HomeKit Device puts its numbered channel in type and the press in subtype.
-  if (trigger.domain === "homekit_controller" && /^(?:single|double|long)_press$/.test(sub)) {
+  if (trigger.domain === "homekit_controller" && HOMEKIT_PRESSES.test(sub)) {
     const number = /^button([1-9]|10)$/.exec(type)?.[1];
-    if (number) return { button: `Button ${number}`, gesture: readable(sub) };
+    if (number) return { button: `Button ${number}`, gesture: readable(sub), physicalButton: Number(number) };
   }
   const words = "single|double|triple|hold|release|long|short|press|quadruple";
   const suffixed = new RegExp(`^(.*?)[_ -](${words})(?:_press)?$`).exec(sub);
@@ -152,6 +154,7 @@ function addGesture(control: ButtonControl, gesture: GestureInput) {
 function isIgnoredTrigger(trigger: Record<string, unknown>, ignoredInputs: ReadonlySet<string>): boolean {
   return (
     (typeof trigger.entity_id === "string" && ignoredInputs.has(trigger.entity_id)) ||
+    trigger.domain === "backup" ||
     (trigger.platform === "device" && IDENTIFY_TRIGGER.test(`${trigger.type ?? ""} ${trigger.subtype ?? ""}`))
   );
 }
@@ -173,7 +176,7 @@ async function addDeviceTriggerGestures(control: ButtonControl, ha: ButtonHa, ig
       if (!DEVICE_TRIGGER_GESTURE.test(label) || typeof trigger.domain !== "string") continue;
       if (ignoredInputs && isIgnoredTrigger(trigger, ignoredInputs)) continue;
       if (!control.integrations.includes(trigger.domain)) control.integrations.push(trigger.domain);
-      addGesture(control, { ...nativeLabels(trigger), source: `${trigger.domain} device trigger`, trigger });
+      addGesture(control, { ...nativeLabels(trigger), source: `${trigger.domain} device trigger`, sourceIntegration: trigger.domain, trigger });
     }
   } catch {
     control.notes.push("This integration did not return device triggers. Entity events or existing automations may still identify its buttons.");
@@ -192,6 +195,8 @@ function enumPressOptions(attrs: Record<string, unknown> | undefined): string[] 
   return presses.length > 0 && presses.length * 2 >= options.length ? options : null;
 }
 
+const buttonInputDomain = (domain: string) => ["button", "input_button", "event"].includes(domain);
+
 // Gestures from entity states: event entities, enum sensors and button entities.
 function addEntityGestures(raw: RawRegistry, h: Hierarchy, controls: Controls, ignoredInputs?: ReadonlySet<string>) {
   const genericEvents = new Set<ButtonControl>();
@@ -202,7 +207,7 @@ function addEntityGestures(raw: RawRegistry, h: Hierarchy, controls: Controls, i
     if (e.domain === "event" && attrs?.device_class !== "motion") {
       const control = controls.forEntity(e.entityId);
       if (!control) continue;
-      addEventGestures(control, e.entityId, e.name, attrs);
+      addEventGestures(control, e.entityId, e.name, e.platform, attrs);
       if (!["button", "doorbell"].includes(String(attrs?.device_class))) genericEvents.add(control);
     } else if (e.domain === "sensor") {
       const options = enumPressOptions(attrs);
@@ -224,13 +229,16 @@ function addEntityGestures(raw: RawRegistry, h: Hierarchy, controls: Controls, i
   for (const control of genericEvents) control.notes.push(GENERIC_EVENT_NOTE);
 }
 
-function addEventGestures(control: ButtonControl, entityId: string, name: string, attrs: Record<string, unknown> | undefined) {
+function addEventGestures(control: ButtonControl, entityId: string, name: string, platform: string, attrs: Record<string, unknown> | undefined) {
   const types = stringList(attrs?.event_types, 100);
+  // HomeKit names an event from its service name. Native button numbering uses
+  // the service label index, which the entity registry does not expose.
   for (const type of types) {
     addGesture(control, {
       button: name,
       gesture: readable(type),
       source: "HA event types",
+      sourceIntegration: platform,
       trigger: { platform: "state", entity_id: entityId },
       eventEntity: entityId,
       eventType: type,
@@ -439,7 +447,6 @@ export async function discoverButtons(
   options: DiscoverOptions = {},
 ): Promise<ButtonRead> {
   const controls = new Controls(h);
-  linkCompanionControls(raw.devices, controls.all);
   // The automations first: which devices they mention decides which devices are
   // asked for device triggers (trigger-candidates.ts).
   const evidence = await readAutomations(raw, rest);
@@ -456,7 +463,7 @@ export async function discoverButtons(
   if (ignoredInputs) {
     for (const entity of Object.values(h.entities)) {
       if (isIdentifyButton(entity)) identifyButtons.add(entity.entityId);
-      if (entity.maintenance) ignoredInputs.add(entity.entityId);
+      if (entity.maintenance || entity.platform === "backup") ignoredInputs.add(entity.entityId);
     }
     for (const entity of raw.entities) {
       if (isIdentifyButton({ entityId: entity.entity_id, name: entity.original_name, deviceClass: entity.original_device_class }))
@@ -464,6 +471,9 @@ export async function discoverButtons(
       if (entity.id && (ignoredInputs.has(entity.entity_id) || identifyButtons.has(entity.entity_id))) ignoredInputs.add(entity.id);
     }
     for (const entityId of identifyButtons) ignoredInputs.add(entityId);
+    for (const entity of Object.values(h.entities)) {
+      if (buttonInputDomain(entity.domain) && ignoredInputs.has(entity.entityId)) controls.forEntity(entity.entityId);
+    }
   }
   const [aqaraH2RouterVerified] = await Promise.all([
     verifyAqaraH2Router(
@@ -492,6 +502,17 @@ export async function discoverButtons(
   const ctx: MatchContext = { evidence, managed, raw, h, names, aqaraH2RouterVerified };
   for (const control of controls.all.values()) {
     if (options.only && !options.only.has(control.id)) continue;
+    if (ignoredInputs && !control.gestures.length) {
+      const ownedEntities = control.deviceId ? (h.devices[control.deviceId]?.entityIds ?? []) : [control.id.slice("entity:".length)];
+      const owned = ownedEntities.map((id) => h.entities[id]).filter((entity) => entity !== undefined);
+      if (
+        owned.some((entity) => ignoredInputs.has(entity.entityId)) &&
+        (owned.every((entity) => ignoredInputs.has(entity.entityId)) ||
+          (owned.some((entity) => buttonInputDomain(entity.domain) && ignoredInputs.has(entity.entityId)) &&
+            !owned.some((entity) => entity.domain === "remote")))
+      )
+        control.maintenanceOnly = true;
+    }
     if (hiddenBindings.has(control.id))
       control.notes.push("Existing mappings use maintenance inputs that are hidden here. Review those mappings under By output.");
     matchGestures(control, ctx);
@@ -500,6 +521,10 @@ export async function discoverButtons(
     control.gestures.sort((a, b) => a.button.localeCompare(b.button, undefined, { numeric: true }) || a.gesture.localeCompare(b.gesture));
   }
 
+  if (!options.only) {
+    mergeCompanionControls(raw.devices, controls.all);
+    collectButtonEventTypeIssues(controls.all.values(), raw.states, h, evidence, new Set(managed.map(({ id }) => id)));
+  }
   const notes: string[] = [];
   const { services, targetServices } = await readServices(ha, notes);
   const missing = evidence.filter((a) => !a.config).length;

@@ -14,7 +14,6 @@ import {
   MapPin,
   MousePointerClick,
   RefreshCw,
-  Search,
   Settings,
   SlidersHorizontal,
   Wrench,
@@ -22,21 +21,26 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { AskTaxis } from "./assistant.tsx";
-import { AutomationsPage } from "./automations.tsx";
-import { ChangesPage } from "./changes.tsx";
-import { GuidePage } from "./guide.tsx";
-import { HealthPage, HealthProvider, useHealthCounts } from "./health.tsx";
+import { AskTaxis } from "./assistant-launcher.tsx";
+import { deferredView } from "./deferred-view.tsx";
+import { HealthProvider, useHealthCounts } from "./health-provider.tsx";
 import { rememberHomeRoom } from "./home-room-memory.ts";
-import { OrganizePage } from "./organize.tsx";
-import { ParametersPage } from "./parameters.tsx";
-import { RoomChooser } from "./room-chooser.tsx";
-import { AREAS_HOME, BUTTONS, GUIDE, RECIPES, ROOMS, SETTINGS } from "./route.ts";
-import { SettingsPage } from "./settings-page.tsx";
-import { SearchResults, SpaceTree, SpaceView, type Filters } from "./spaces.tsx";
+import { AREAS_HOME, BUTTONS, GUIDE, RECIPES, ROOMS, SETTINGS, toHash } from "./route.ts";
+import type { Filters } from "./spaces.tsx";
 import { useStoredFlag } from "./storage.ts";
 import { TaxisProvider, useNotices, useRoute, useTaxis, type Route, type Selection } from "./state.tsx";
-import { Page, PageHeader, pageMainClass } from "./ui.tsx";
+import { Button, Page, PageHeader } from "./ui.tsx";
+
+const AreasPage = deferredView("Areas", async () => (await import("./areas-page.tsx")).AreasPage);
+const AutomationsPage = deferredView("Automations", async () => (await import("./automations.tsx")).AutomationsPage);
+const ChangesPage = deferredView("Changes", async () => (await import("./changes.tsx")).ChangesPage);
+const FloorPlanPanel = deferredView("the floor plan", async () => (await import("./floor-plan.tsx")).FloorPlanPanel);
+const GuidePage = deferredView("the guide", async () => (await import("./guide.tsx")).GuidePage);
+const HealthPage = deferredView("Health", async () => (await import("./health.tsx")).HealthPage);
+const OrganizePage = deferredView("Organize", async () => (await import("./organize.tsx")).OrganizePage);
+const ParametersPage = deferredView("Parameters", async () => (await import("./parameters.tsx")).ParametersPage);
+const RoomsOverview = deferredView("rooms", async () => (await import("./rooms-overview.tsx")).RoomsOverview);
+const SettingsPage = deferredView("Settings", async () => (await import("./settings-page.tsx")).SettingsPage);
 
 export function App() {
   return (
@@ -53,7 +57,6 @@ const iconClass = "size-4 shrink-0";
 function Shell() {
   const { hierarchy, changes, loading, error, reload } = useTaxis();
   const [route, go] = useRoute();
-  const [assistantOpen, setAssistantOpen] = useState(false);
   const [query, setQuery] = useState("");
   // Kept in this browser, like the folded floors.
   const [maintenance, setMaintenance] = useStoredFlag("taxis:tree:show-maintenance");
@@ -64,6 +67,37 @@ function Shell() {
   const buttonsOpen = page === "automations" && route.tab === "buttons";
   const roomId = page === "guide" ? route.areaId : null;
   const [roomContext, setRoomContext] = useState(roomId);
+  const [floorPlanRoom, setFloorPlanRoom] = useState<string | null>(null);
+  const [floorPlanOpened, setFloorPlanOpened] = useState(false);
+  const [jumpToPlan, setJumpToPlan] = useState(false);
+  const selectedArea = page === "guide" ? roomId : page === "areas" && route.sel.kind === "area" ? route.sel.id : null;
+  const returnToPlan = Boolean(floorPlanRoom && selectedArea === floorPlanRoom);
+  const showFloorPlan = () => {
+    if (page !== "rooms") {
+      go(ROOMS);
+      if (window.location.hash !== toHash(ROOMS)) return;
+    }
+    setFloorPlanOpened(true);
+    setJumpToPlan(true);
+  };
+  const openFromFloorPlan = (destination: Route) => {
+    setFloorPlanRoom(
+      destination.page === "guide" ? destination.areaId : destination.page === "areas" && destination.sel.kind === "area" ? destination.sel.id : null,
+    );
+    go(destination);
+  };
+  useEffect(() => {
+    if (page !== "rooms" && !returnToPlan) setFloorPlanRoom(null);
+  }, [page, returnToPlan]);
+  const focusFloorPlan = useCallback(
+    (floorPlan: HTMLElement | null) => {
+      if (!floorPlan || page !== "rooms" || !jumpToPlan) return;
+      floorPlan.focus({ preventScroll: true });
+      floorPlan.scrollIntoView({ block: "start" });
+      setJumpToPlan(false);
+    },
+    [page, jumpToPlan],
+  );
   const roomExists = roomId !== null && Boolean(hierarchy?.areas[roomId]);
   useEffect(() => {
     if (page === "guide" || page === "rooms") setRoomContext(roomId);
@@ -85,41 +119,48 @@ function Shell() {
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className="shrink-0 border-b border-line bg-surface">
-        <div className="grid min-w-0 grid-cols-[1fr_auto] items-center gap-x-3 px-3 pt-1.5 md:grid-cols-[auto_minmax(0,1fr)_auto] md:px-4 md:py-1.5">
+        <div className="grid min-w-0 grid-cols-[1fr_auto_auto] items-center gap-x-2 px-3 pt-1.5 md:grid-cols-[auto_minmax(0,1fr)_auto_auto] md:px-4 md:py-1.5">
           <div className="flex items-center gap-1.5">
             <Layers className="size-5 text-accent" aria-hidden />
             <span className="text-base font-semibold tracking-tight">Taxis</span>
           </div>
-          <nav
-            aria-label="Pages"
-            className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-0.5 md:col-span-1 md:col-start-2 md:row-start-1 md:gap-x-1"
-          >
-            <NavButton active={page === "guide" && !roomId} onClick={() => go(GUIDE)}>
-              <House className={`${iconClass} hidden sm:block`} aria-hidden />
-              Home
-            </NavButton>
-            <NavButton active={page === "rooms" || Boolean(roomId)} onClick={() => go(ROOMS)}>
-              <MapPin className={`${iconClass} hidden sm:block`} aria-hidden />
-              Rooms
-            </NavButton>
-            <NavButton active={page === "organize" && route.type === "devices"} onClick={() => go({ page: "organize", type: "devices", id: null })}>
-              <Cpu className={`${iconClass} hidden sm:block`} aria-hidden />
-              Devices
-            </NavButton>
-            <NavButton active={page === "organize" && route.type === "entities"} onClick={() => go({ page: "organize", type: "entities", id: null })}>
-              <List className={`${iconClass} hidden sm:block`} aria-hidden />
-              Entities
-            </NavButton>
-            <NavButton active={buttonsOpen} onClick={() => go(buttonsOpen ? route : BUTTONS)}>
-              <MousePointerClick className={`${iconClass} hidden sm:block`} aria-hidden />
-              Buttons
-            </NavButton>
-            <NavButton active={page === "changes"} onClick={() => go({ page: "changes" })}>
-              <GitPullRequestArrow className={`${iconClass} hidden sm:block`} aria-hidden />
-              Changes
-              {changes.length > 0 && <Count tone="warn">{changes.length}</Count>}
-            </NavButton>
-            <div className="ml-auto flex shrink-0 items-center gap-x-0.5 md:gap-x-1">
+          <nav aria-label="Pages" className="contents">
+            <div className="col-span-3 col-start-1 row-start-2 grid min-w-0 grid-cols-[repeat(4,auto)] items-center justify-start gap-x-0.5 md:col-span-1 md:col-start-2 md:row-start-1 md:gap-x-1 lg:flex">
+              <NavButton active={page === "guide" && !roomId} onClick={() => go(GUIDE)}>
+                <House className={`${iconClass} hidden sm:block`} aria-hidden />
+                Home
+              </NavButton>
+              <NavButton active={page === "rooms" || Boolean(roomId)} onClick={() => go(ROOMS)}>
+                <MapPin className={`${iconClass} hidden sm:block`} aria-hidden />
+                Rooms
+              </NavButton>
+              <NavButton active={page === "organize" && route.type === "automations"} onClick={() => go({ page: "organize", type: "automations", id: null })}>
+                <Workflow className={`${iconClass} hidden sm:block`} aria-hidden />
+                Automations
+              </NavButton>
+              <NavButton active={page === "changes"} onClick={() => go({ page: "changes" })}>
+                <GitPullRequestArrow className={`${iconClass} hidden sm:block`} aria-hidden />
+                Changes
+                {changes.length > 0 && <Count tone="warn">{changes.length}</Count>}
+              </NavButton>
+              <NavButton compact active={page === "organize" && route.type === "devices"} onClick={() => go({ page: "organize", type: "devices", id: null })}>
+                <Cpu className={`${iconClass} hidden sm:block`} aria-hidden />
+                Devices
+              </NavButton>
+              <NavButton compact active={page === "organize" && route.type === "entities"} onClick={() => go({ page: "organize", type: "entities", id: null })}>
+                <List className={`${iconClass} hidden sm:block`} aria-hidden />
+                Entities
+              </NavButton>
+              <NavButton compact active={buttonsOpen} onClick={() => go(buttonsOpen ? route : BUTTONS)}>
+                <MousePointerClick className={`${iconClass} hidden sm:block`} aria-hidden />
+                Buttons
+              </NavButton>
+              <NavButton compact active={page === "organize" && route.type === "helpers"} onClick={() => go({ page: "organize", type: "helpers", id: null })}>
+                <SlidersHorizontal className={`${iconClass} hidden sm:block`} aria-hidden />
+                Helpers
+              </NavButton>
+            </div>
+            <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-x-0.5 md:col-start-3 md:gap-x-1">
               <ToolsNavigation route={route} go={go} />
               <NavButton active={page === "settings"} onClick={() => go(page === "settings" ? route : SETTINGS)} label="Settings">
                 <Settings className={iconClass} aria-hidden />
@@ -132,7 +173,7 @@ function Shell() {
             disabled={loading}
             aria-label="Refresh"
             title="Read Home Assistant again"
-            className="col-start-2 row-start-1 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2 py-1 text-[13px] hover:bg-sunken disabled:opacity-60 md:col-start-3"
+            className="col-start-3 row-start-1 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2 py-1 text-[13px] hover:bg-sunken disabled:opacity-60 md:col-start-4"
           >
             {loading ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
             <span className="hidden sm:inline">Refresh</span>
@@ -140,16 +181,28 @@ function Shell() {
         </div>
       </header>
 
-      {returnRoom && (
-        <div className="shrink-0 border-b border-line bg-surface px-3 md:px-4">
-          <button
-            type="button"
-            className="inline-flex max-w-full items-center gap-1.5 rounded-md py-2 text-[13px] font-medium text-accent hover:underline"
-            onClick={() => go({ page: "guide", areaId: returnRoom.id })}
-          >
-            <ArrowLeft className={iconClass} aria-hidden />
-            <span className="truncate">Back to {returnRoom.name}</span>
-          </button>
+      {(returnRoom || returnToPlan) && (
+        <div className="flex shrink-0 flex-wrap gap-x-4 border-b border-line bg-surface px-3 md:px-4">
+          {returnRoom && (
+            <button
+              type="button"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-md py-2 text-[13px] font-medium text-accent hover:underline"
+              onClick={() => go({ page: "guide", areaId: returnRoom.id })}
+            >
+              <ArrowLeft className={iconClass} aria-hidden />
+              <span className="truncate">Back to {returnRoom.name}</span>
+            </button>
+          )}
+          {returnToPlan && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-md py-2 text-[13px] font-medium text-accent hover:underline"
+              onClick={showFloorPlan}
+            >
+              <ArrowLeft className={iconClass} aria-hidden />
+              Back to floor plan
+            </button>
+          )}
         </div>
       )}
 
@@ -188,12 +241,7 @@ function Shell() {
         </div>
       ) : route.page === "guide" ? (
         <GuidePage h={hierarchy} areaId={route.areaId} go={go} />
-      ) : route.page === "rooms" ? (
-        <Page width="4xl">
-          <PageHeader title="Rooms" icon={<MapPin className="size-5 text-accent" aria-hidden />} />
-          <RoomChooser h={hierarchy} go={go} />
-        </Page>
-      ) : route.page === "organize" ? (
+      ) : route.page === "rooms" ? null : route.page === "organize" ? (
         <OrganizePage h={hierarchy} type={route.type} id={route.id} go={go} />
       ) : route.page === "automations" ? (
         <AutomationsPage h={hierarchy} tab={route.tab} controlId={route.controlId} go={go} />
@@ -204,44 +252,35 @@ function Shell() {
       ) : route.page === "changes" ? (
         <ChangesPage h={hierarchy} />
       ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
-          <aside className="flex max-h-[45vh] shrink-0 flex-col border-b border-line bg-surface md:max-h-none md:w-72 md:border-r md:border-b-0">
-            <div className="border-b border-line p-2.5">
-              <label className="flex items-center gap-2 rounded-md border border-line bg-bg px-2 py-1.5">
-                <Search className="size-4 text-muted" aria-hidden />
-                <input
-                  id="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Find an area or entity"
-                  aria-label="Find an area or entity"
-                  className="w-full bg-transparent text-[13px] outline-none placeholder:text-muted"
-                />
-              </label>
-            </div>
-            <SpaceTree h={hierarchy} sel={route.sel} select={select} filters={filters} query={query} showEmpty={showEmpty} />
-            <div className="flex flex-col gap-1 border-t border-line p-2.5 text-[12px] text-muted">
-              <Toggle id="show-maintenance" checked={maintenance} onChange={setMaintenance}>
-                Show config and diagnostic entities
-              </Toggle>
-              <Toggle id="show-disabled" checked={disabled} onChange={setDisabled}>
-                Show disabled and hidden entities
-              </Toggle>
-              <Toggle id="show-empty" checked={showEmpty} onChange={setShowEmpty}>
-                Show empty areas
-              </Toggle>
-            </div>
-          </aside>
-          <main className={pageMainClass}>
-            {query.trim() ? (
-              <SearchResults h={hierarchy} query={query} filters={filters} select={select} />
-            ) : (
-              <SpaceView h={hierarchy} sel={route.sel} tab={route.tab} go={go} select={select} filters={filters} />
-            )}
-          </main>
+        <AreasPage
+          h={hierarchy}
+          sel={route.sel}
+          tab={route.tab}
+          go={go}
+          select={select}
+          query={query}
+          setQuery={setQuery}
+          filters={filters}
+          setMaintenance={setMaintenance}
+          setDisabled={setDisabled}
+          showEmpty={showEmpty}
+          setShowEmpty={setShowEmpty}
+        />
+      )}
+      {hierarchy && (page === "rooms" || floorPlanOpened) && (
+        <div className={page === "rooms" ? "contents" : "hidden"}>
+          <Page width="4xl">
+            <PageHeader
+              title="Rooms"
+              icon={<MapPin className="size-5 text-accent" aria-hidden />}
+              actions={<Button onClick={showFloorPlan}>Floor plan</Button>}
+            />
+            {page === "rooms" && <RoomsOverview h={hierarchy} go={go} />}
+            {floorPlanOpened && <FloorPlanPanel h={hierarchy} go={openFromFloorPlan} showing={page === "rooms"} sectionRef={focusFloorPlan} />}
+          </Page>
         </div>
       )}
-      <AskTaxis route={route} h={hierarchy} open={assistantOpen} setOpen={setAssistantOpen} go={go} />
+      <AskTaxis route={route} h={hierarchy} go={go} />
     </div>
   );
 }
@@ -278,7 +317,7 @@ const TOOLS = [
   { label: "Health", icon: HeartPulse, route: { page: "health" } },
 ] satisfies { label: string; icon: typeof MapPin; route: Route }[];
 
-const navButtonClass = "inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[13px] sm:min-h-8 sm:gap-1.5 sm:px-2.5";
+const navButtonClass = "shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[13px] sm:gap-1.5 sm:px-2.5";
 
 function navButtonTone(active: boolean) {
   return active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-sunken hover:text-fg";
@@ -307,7 +346,10 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
   const isActive = (target: Route) => {
     if (route.page !== target.page) return false;
     if (route.page === "automations") return target.page === "automations" && route.tab === target.tab;
-    return route.page !== "organize" || (route.type !== "devices" && route.type !== "entities");
+    if (route.page === "organize" && target.page === "organize") {
+      return target.type === "labels" ? !["devices", "entities", "automations", "helpers"].includes(route.type) : route.type === target.type;
+    }
+    return true;
   };
   const closeAndFocus = () => {
     setOpen(false);
@@ -331,7 +373,7 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
         aria-expanded={open}
         aria-controls="tools-navigation"
         onClick={() => setOpen(!open)}
-        className={`${navButtonClass} ${navButtonTone(open || TOOLS.some((tool) => isActive(tool.route)))}`}
+        className={`inline-flex min-h-10 sm:min-h-8 ${navButtonClass} ${navButtonTone(open || TOOLS.some((tool) => isActive(tool.route)))}`}
       >
         <Wrench className={`${iconClass} hidden sm:block`} aria-hidden />
         Tools
@@ -343,7 +385,7 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
         role="group"
         aria-label="Tools pages"
         hidden={!open}
-        className="absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-line bg-surface p-1 shadow-lg"
+        className="absolute right-0 top-full z-30 mt-1 max-h-[75dvh] w-48 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg"
       >
         {TOOLS.map(({ label, icon: Icon, route: target }) => {
           const active = isActive(target);
@@ -369,7 +411,19 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
   );
 }
 
-function NavButton({ active, onClick, label, children }: { active: boolean; onClick: () => void; label?: string; children: ReactNode }) {
+function NavButton({
+  active,
+  onClick,
+  label,
+  children,
+  compact = false,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label?: string;
+  children: ReactNode;
+  compact?: boolean;
+}) {
   return (
     <button
       type="button"
@@ -377,18 +431,9 @@ function NavButton({ active, onClick, label, children }: { active: boolean; onCl
       aria-current={active ? "page" : undefined}
       aria-label={label}
       title={label}
-      className={`${navButtonClass} ${navButtonTone(active)}`}
+      className={`inline-flex ${compact ? "min-h-8" : "min-h-10 sm:min-h-8"} ${navButtonClass} ${navButtonTone(active)}`}
     >
       {children}
     </button>
-  );
-}
-
-function Toggle({ id, checked, onChange, children }: { id: string; checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
-  return (
-    <label htmlFor={id} className="flex cursor-pointer items-center gap-2">
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-[var(--accent)]" />
-      {children}
-    </label>
   );
 }

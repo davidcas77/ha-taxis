@@ -33,27 +33,32 @@ export { ageText, healthOptions } from "./context.ts";
 
 const CHECK_ORDER = HEALTH_CHECKS.map((x) => x.key) as readonly HealthCheck[];
 
-export function runHealth(input: HealthInput): HealthReport {
+export function runHealth(input: HealthInput, scope: "full" | "reporting" = "full"): HealthReport {
   const c = context(input);
-  const w = writers(c);
-  const findings = [
-    ...referenceChecks(c, w),
-    ...unavailableChecks(c),
-    ...groupChecks(c),
-    ...activityChecks(c),
-    ...switchChecks(c, w),
-    ...lightChecks(c),
-    ...climateChecks(c),
-    ...setupChecks(c, input.snapshot.installed),
-    ...placementChecks(c),
-    ...helperChecks(c),
-    ...deviceChecks(c),
-    ...startupChecks(c),
-    ...conflictChecks(c),
-    ...buttonChecks(c),
-    ...idChecks(c),
-    ...peopleChecks(c),
-  ].sort(
+  const reporting = [...unavailableChecks(c), ...groupChecks(c)];
+  const w = scope === "full" ? writers(c) : null;
+  const findings = (
+    w
+      ? [
+          ...referenceChecks(c, w),
+          ...unavailableChecks(c),
+          ...groupChecks(c),
+          ...activityChecks(c),
+          ...switchChecks(c, w),
+          ...lightChecks(c),
+          ...climateChecks(c),
+          ...setupChecks(c, input.snapshot.installed),
+          ...placementChecks(c),
+          ...helperChecks(c),
+          ...deviceChecks(c),
+          ...startupChecks(c),
+          ...conflictChecks(c),
+          ...buttonChecks(c),
+          ...idChecks(c),
+          ...peopleChecks(c),
+        ]
+      : reporting
+  ).sort(
     (a, b) =>
       RANK[a.severity] - RANK[b.severity] ||
       CHECK_ORDER.indexOf(a.check) - CHECK_ORDER.indexOf(b.check) ||
@@ -69,7 +74,7 @@ export function runHealth(input: HealthInput): HealthReport {
   }
 
   const notes = [...input.snapshot.notes];
-  if (!input.snapshot.installed) notes.push("Taxis could not read the recipes' blueprints, so the recipe checks were skipped.");
+  if (scope === "full" && !input.snapshot.installed) notes.push("Taxis could not read the recipes' blueprints, so the recipe checks were skipped.");
   const yaml = c.unreadable.length;
   if (yaml > 0)
     notes.push(`${plural(yaml, "automation, script or scene")} could not be read (written in YAML, or unreadable), so what they use was not checked.`);

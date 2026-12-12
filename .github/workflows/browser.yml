@@ -2,8 +2,8 @@ name: Browser scenarios
 
 # The scripts/*-browser.py scenarios (and scripts/browser-regression.py) drive the
 # real UI in a headless Chromium against the fake Home Assistant
-# (scripts/mock-ha.ts). They intercept every write, so nothing here touches a real
-# Home Assistant.
+# (scripts/mock-ha.ts). Supplemental cases use fresh Demo House fixtures and
+# isolated Taxis data, including an explicit local queue test.
 #
 # They are NOT part of CI on every pull request: they need a browser and take a
 # few minutes. They run nightly and on demand (Actions > Browser scenarios > Run
@@ -61,6 +61,7 @@ jobs:
         run: python -m compileall -q scripts
 
       - name: Start the fake Home Assistant and Taxis
+        id: default_demo
         run: |
           mkdir -p output/playwright "$RUNNER_TEMP/taxis-data"
           # The fake Home Assistant, on 8124 (the address scripts/mock.env names).
@@ -95,6 +96,10 @@ jobs:
             echo "::error::Failed scenarios:$failed"
             exit 1
           fi
+
+      - name: Run isolated Recorder and queue scenarios
+        if: ${{ !cancelled() && steps.default_demo.outcome == 'success' }}
+        run: bash scripts/browser-fixtures.sh
 
       - name: Scenario log
         if: always()

@@ -1,0 +1,58 @@
+{
+  "core": "2026.12.2",
+  "from": "2026-12-12T12:03:04.756Z",
+  "until": "2026-12-12T12:03:05.000Z",
+  "body": [
+    [
+      {
+        "entity_id": "binary_sensor.fixture_group",
+        "state": "off",
+        "attributes": {},
+        "last_changed": "2026-12-12T12:03:04.756000+00:00",
+        "last_updated": "2026-12-12T12:03:04.756000+00:00"
+      },
+      {
+        "state": "on",
+        "last_changed": "2026-12-12T12:03:04.827003+00:00"
+      },
+      {
+        "state": "off",
+        "last_changed": "2026-12-12T12:03:04.967669+00:00"
+      }
+    ],
+    [
+      {
+        "entity_id": "binary_sensor.fixture_entry",
+        "state": "off",
+        "attributes": {},
+        "last_changed": "2026-12-12T12:03:04.756000+00:00",
+        "last_updated": "2026-12-12T12:03:04.756000+00:00"
+      },
+      {
+        "state": "on",
+        "last_changed": "2026-12-12T12:03:04.826944+00:00"
+      },
+      {
+        "state": "off",
+        "last_changed": "2026-12-12T12:03:04.967549+00:00"
+      }
+    ],
+    [
+      {
+        "entity_id": "binary_sensor.fixture_stairs",
+        "state": "off",
+        "attributes": {},
+        "last_changed": "2026-12-12T12:03:04.756000+00:00",
+        "last_updated": "2026-12-12T12:03:04.756000+00:00"
+      },
+      {
+        "state": "on",
+        "last_changed": "2026-12-12T12:03:04.897217+00:00"
+      },
+      {
+        "state": "off",
+        "last_changed": "2026-12-12T12:03:04.967646+00:00"
+      }
+    ]
+  ]
+}

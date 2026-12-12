@@ -50,6 +50,7 @@ export function jevService(deps: { settings: ReturnType<typeof settingsStore>; l
     state: unknown,
     questions: Record<string, JevProviderQuestion>,
     expectedModel?: JevModel,
+    onStart?: () => void,
   ): Promise<JevCheckReview> {
     const config = deps.settings.jev();
     if (!config.enabled) throw new JevError("Enable Jev decisions in Settings first.", 409, "setup");
@@ -62,6 +63,7 @@ export function jevService(deps: { settings: ReturnType<typeof settingsStore>; l
     inFlight = true;
     let tokens: { input: number; output: number; estimatedUsd: number } | undefined;
     try {
+      onStart?.();
       const response = await httpJson(
         deps.fetch ?? fetch,
         ENDPOINT,
@@ -117,8 +119,8 @@ export function jevService(deps: { settings: ReturnType<typeof settingsStore>; l
     }
   }
   return {
-    check(request: JevProviderRequest) {
-      return run("checks", request.state, request.questions, request.model);
+    check(request: JevProviderRequest, onStart?: () => void) {
+      return run("checks", request.state, request.questions, request.model, onStart);
     },
     async test() {
       const result = await run(

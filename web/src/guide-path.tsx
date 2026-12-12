@@ -29,7 +29,7 @@ import { planHouseRecipes } from "../../shared/recipes-house.ts";
 import { resolveSpaces } from "../../shared/spaces.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
-import { useHealth } from "./health.tsx";
+import { useHealth } from "./health-provider.tsx";
 import { useTaxis, type Route } from "./state.tsx";
 import { Badge, Button, Card, Section, type Tone } from "./ui.tsx";
 import { StepInstruction } from "./guide-instructions.tsx";

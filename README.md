@@ -10,7 +10,7 @@ and no account. Out of the box it talks only to your own Home Assistant; the
 optional AI and Jev features contact the services you enable.
 See [Privacy](#privacy) for when they send data.
 
-> **Status: 0.7.x, still young.** Taxis reads and edits the organisation of your
+> **Status: 0.8.x, still young.** Taxis reads and edits the organisation of your
 > home, checks naming and configuration health, guides setup room by room, plans
 > native helpers and recipe automations, maps remote and wall-button gestures to
 > actions, and offers optional AI advice that cannot change anything. Every
@@ -39,6 +39,21 @@ Requires Home Assistant OS or a Supervised installation (the ones with
   the automation's parameters and review its proposed native groups,
   group members and automations. **Devices** and **Entities** open the
   corresponding inventory screens from the main menu.
+- **Whole-home review.** Open **Rooms → Whole-home report** to compare readiness,
+  equipment and next checks across registered rooms. The local report can be
+  downloaded as text. Use **Floor plan** to compare drawing links with Home
+  Assistant, plan a selected room's automation or check a night route against
+  synthetic cases and recorded entries. Open
+  **Helpers** to inspect group inputs and dependent rules, or use **Check template
+  inputs** to check pasted template references locally.
+- In a room’s overview, **Compare occupancy signals** checks recorded overlaps
+  for its occupancy helper, motion, and optional activity signal and hold timer.
+  Choose a window up to seven days. The result shows overlaps and gaps in Home
+  Assistant Recorder coverage and stays local to Taxis.
+- **Check motion and light patterns** in the room overview compares one motion
+  detector and one light over the last 24 hours or 7 days. Use the timestamps
+  to check the automation trace, bridge schedule and raw motion history before
+  adding a rule.
 - **Spaces:** organize floors → spaces → areas, plus areas on no floor and
   entities in no area. Spaces use Home Assistant area labels; an empty space's
   floor placement is stored in a Taxis-owned marker in its label description.
@@ -129,12 +144,36 @@ The commands Taxis may send are fixed in `server/ha/socket.ts` and
 
 Every outside address Taxis can contact, and when:
 
-| Address                                                                                                      | Only when                                                                                                                       | What it receives                                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Your Home Assistant, through the Supervisor (`ws://supervisor/core/websocket`, `http://supervisor/core/api`) | Always                                                                                                                          | Reads of the registries, states, services and automation configs; writes when you apply or confirm an edit                                                                                  |
-| Anthropic (`https://api.anthropic.com`)                                                                      | AI is on, provider Anthropic, and you press Send, Load models, a Test button or the button review                               | Your API key; the question, reviewed context and up to six earlier messages (Ask Taxis); the reviewed summary (button review); a fixed sentence (Test)                                      |
-| The OpenAI-compatible service you set (its base URL)                                                         | AI is on, that provider, and the same actions                                                                                   | The same as above                                                                                                                                                                           |
-| TypeSafe (`https://api.typesafe.ai/v1/systemone`)                                                            | Jev is on with a key, and you view a supported check with new evidence, press **Review notes with Jev**, or test the connection | Your Jev key and model; bounded evidence and questions for the selected check; typed notes and selected checklist criteria for a room-note review; a fixed sentence for the connection test |
+| Address                                                                                                | When                                                                                                                                                                                       | What it receives                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home Assistant through the Supervisor (`ws://supervisor/core/websocket`, `http://supervisor/core/api`) | Taxis connects to HA for local work, including opt-in monitoring                                                                                                                           | Reads of registered data, states and configuration, and writes for edits you confirm or apply                                                       |
+| Anthropic (`https://api.anthropic.com`) or your configured OpenAI-compatible service                   | AI is on and you send a reviewed request, load models, test the connection, or opt in to Home ranking or AI investigation                                                                  | Provider key and the evidence listed below                                                                                                          |
+| TypeSafe (`https://api.typesafe.ai/v1/systemone`)                                                      | Jev is on with a key and you view a supported check with new evidence, press **Review notes with Jev** or **Ask Jev to compare**, test the connection, or allow **Jev background ranking** | Jev key and model, bounded check evidence, typed notes with checklist criteria, a fixed test sentence, or anonymous Home investigation alternatives |
+
+- **Ask Taxis** sends your question and reviewed context. Ordinary chat can send
+  up to six earlier messages. The anonymous whole-home report sends only your
+  current question and the approved numbered evidence.
+- **Button review** sends the selected control's reviewed evidence. **Draft with
+  AI** in the floor-plan night route sends the drawing source type, rule coverage
+  category, and whether motion and illuminance are linked. The drawing, local
+  links, sensor values and exported draft stay in Taxis or the browser.
+- **Local Home monitor** reads Home Assistant about hourly while supervised
+  Taxis is running, when enabled. Local investigation and separately enabled
+  retained trace checks also stay local. Optional **Automatic home analysis**
+  ranks up to eight anonymous cases while Home is open using the Strong model.
+  Home investigation can separately use **AI-assisted planning** with Strong or
+  **Jev background ranking** with a saved Jev key. Either sends only anonymous
+  case and path numbers, categories, counts and possible check sequences.
+  Background investigation shares one paid attempt per 24 hours across both
+  modes and uses the active provider's cap. Pausing the monitor or changing
+  Jev settings requires fresh permission for Jev ranking.
+- **Motion and light monitor** is a separate opt-in within **Settings → AI**.
+  With the Local Home monitor enabled, it checks up to one room pair per hour
+  over the last 24 hours. Home shows the latest observation and latest pattern
+  while they are retained in memory. Motion and light history and results stay
+  local, including when provider-backed Home features are enabled.
+- **Load models** sends the request for the provider's model list. A connection
+  test sends a fixed sentence.
 
 AI and Jev receive no Home Assistant token, state values, attributes or
 automation YAML, redirects are not followed, and neither can change Home
@@ -161,11 +200,18 @@ inspect the exact context from the context chip. Press Send (or Enter; Shift+Ent
 adds a newline) to ask a question. Only the projected context, your question
 and up to six recent messages (2,000 characters each) are sent. Room context
 includes names/IDs, roles, availability flags, capability counts, helper plans
-and the guide's equipment assessment. House scope includes counts only. Raw
+and the guide's equipment assessment. **House counts** includes just registry counts. Raw
 state values, attributes, automation YAML, credentials and saved room notes are
 omitted. Pending changes are explicitly identified as a preview, not live work.
 Health advice needs a selected area or a finding pasted into the question; it
 does not independently read the complete Health report or automation history.
+
+In Rooms, open the context chip and select **Anonymous whole-home report**.
+Review the exact evidence and approve it for the next question. The report uses
+stable Room numbers for the snapshot and covers up to 64 registered areas;
+coverage and any omitted detail are shown in the preview. Use **Room key** to
+look up names locally. The provider receives the numbered evidence and current
+question without the room key, Changes or earlier messages.
 
 **Settings → AI** opens administration: connected functions, triggers,
 model routing, data access, usage and the last 30 assistant request results.
@@ -185,8 +231,9 @@ check whether proposed group members belong together. With Jev enabled and a
 TypeSafe API key saved, opening a supported view or selecting a record checks
 that subject automatically. Taxis shows when it checked the evidence and whether
 the answer came from the cache. Without a key, standard checks work as usual.
-You can inspect the evidence for a decision in its details. Jev decisions cannot
-change Home Assistant.
+You can inspect the evidence for a decision in its details. The floor plan uses
+**Ask Jev to compare** on demand to compare locally supported room outcomes using
+bounded evidence counts and categories. Jev decisions cannot change Home Assistant.
 
 ## Development
 
@@ -203,6 +250,11 @@ npm run dev:mock
 data; no real Home Assistant or credentials are needed. Mock Home Assistant
 lives in memory and resets when restarted. Taxis's own development settings
 and pending changes are kept in the ignored `data/` directory.
+
+Start the mock with `MOCK_HA_MOTION_OBSERVATION=1` to try the recorded check in
+**Rooms → Hallway → Check motion and light patterns**. Select **Hall PIR** and
+the ceiling light. The invented history repeats every 75 minutes with the light
+on for four minutes.
 
 To work against your own Home Assistant instead, copy `.env.example` to `.env`,
 fill in `HA_URL` and a long-lived `HA_TOKEN`, then run `npm run dev`. The token

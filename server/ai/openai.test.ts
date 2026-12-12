@@ -115,6 +115,23 @@ describe("openAiProvider.complete", () => {
     expect(out.usage).toEqual({ input: 0, output: 0, missing: true });
   });
 
+  it.each([
+    [{}, { input: 0, output: 0, missing: true }],
+    [{ completion_tokens: 7 }, { input: 0, output: 7, missing: true }],
+    [
+      { prompt_tokens: -1, completion_tokens: "3" },
+      { input: 0, output: 0, missing: true },
+    ],
+    [
+      { prompt_tokens: 0, completion_tokens: 0 },
+      { input: 0, output: 0 },
+    ],
+  ])("prices only complete token usage %#", async (usage, expected) => {
+    const f = fakeFetch({ body: chatCompletion({ usage }) });
+    const result = await openAiProvider({ baseUrl: "http://localhost:1234/v1", fetch: f.fetch }).complete(req());
+    expect(result.usage).toEqual(expected);
+  });
+
   it("refuses a base URL that isn't allowed, before anything is sent", () => {
     const t = fakeFetch({ body: chatCompletion() });
     expect(() => openAiProvider({ baseUrl: "http://api.example.com/v1", fetch: t.fetch })).toThrow(/https/);
@@ -124,7 +141,9 @@ describe("openAiProvider.complete", () => {
 
   it("keeps the key out of errors, even when the service echoes it", async () => {
     const t = fakeFetch({ status: 401, body: { error: { message: `Incorrect API key provided: ${TEST_KEY}. Find your key at ...` } } });
-    const e = await openAiProvider({ baseUrl: "https://api.openai.com/v1", key: TEST_KEY, fetch: t.fetch }).complete(req()).catch((x: Error) => x);
+    const e = await openAiProvider({ baseUrl: "https://api.openai.com/v1", key: TEST_KEY, fetch: t.fetch })
+      .complete(req())
+      .catch((x: Error) => x);
     expect((e as Error).message).toMatch(/api\.openai\.com answered 401/);
     expect((e as Error).message).not.toContain(TEST_KEY);
   });
@@ -137,16 +156,21 @@ describe("openAiProvider.complete", () => {
 
 describe("openAiProvider.listModels", () => {
   it("recovers from a temporary HTML gateway timeout on the model list", async () => {
-    const t = fakeFetch((_call, index) => index === 0 ? { status: 504, text: "<!DOCTYPE html><title>Gateway time-out</title>" } : { body: { data: [{ id: "example-model" }] } });
+    const t = fakeFetch((_call, index) =>
+      index === 0 ? { status: 504, text: "<!DOCTYPE html><title>Gateway time-out</title>" } : { body: { data: [{ id: "example-model" }] } },
+    );
     const models = await openAiProvider({ baseUrl: "https://api.openai.com/v1", key: TEST_KEY, fetch: t.fetch }).listModels();
     expect(models).toEqual([{ id: "example-model", name: "example-model" }]);
     expect(t.calls).toHaveLength(2);
-    expect(t.calls.every(call => call.method === "GET" && call.url === "https://api.openai.com/v1/models")).toBe(true);
+    expect(t.calls.every((call) => call.method === "GET" && call.url === "https://api.openai.com/v1/models")).toBe(true);
   });
 
   it("reads GET /models, drops what isn't a chat model and keeps the service's order", async () => {
     const t = fakeFetch({
-      body: { object: "list", data: [{ id: "qwen2.5:7b" }, { id: "text-embedding-3-small" }, { id: "llama3.2:3b" }, { id: "whisper-1" }, { id: "qwen2.5:7b" }, { id: "gpt-image-1" }] },
+      body: {
+        object: "list",
+        data: [{ id: "qwen2.5:7b" }, { id: "text-embedding-3-small" }, { id: "llama3.2:3b" }, { id: "whisper-1" }, { id: "qwen2.5:7b" }, { id: "gpt-image-1" }],
+      },
     });
     const models = await openAiProvider({ baseUrl: "http://192.168.1.20:11434/v1", fetch: t.fetch }).listModels();
     expect(models).toEqual([

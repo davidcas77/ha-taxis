@@ -78,7 +78,7 @@ export function AiAdminPanel() {
             </>
           ),
           trigger: "You send a question in Ask Taxis",
-          data: "Reviewed page context, question, up to six recent messages",
+          data: "Reviewed page context and question with up to six recent messages. Anonymous whole-home reports require approval per question and omit chat history.",
           authority: "Text advice only",
         };
       }),
@@ -91,6 +91,47 @@ export function AiAdminPanel() {
         data: "Typed notes and public checklist criteria",
         authority: "Working / problem / not established; no saved observation or readiness change",
       },
+      {
+        key: "jev-floor-plan",
+        name: "Floor-plan room planning review",
+        engine: jevEngine,
+        engineText: jevEngine,
+        trigger: "Floor plan → room planning → Ask Jev to compare",
+        data: "Anonymous equipment counts, evidence categories and locally offered outcomes. Each new request counts toward Jev usage.",
+        authority: "Suggests where to start and one check. Changes nothing in Home Assistant.",
+      },
+      {
+        key: "jev-home-investigation",
+        name: "Jev background Home investigation",
+        engine: `Jev · ${jevConfigured ? "Optional" : "Needs setup"}`,
+        engineText: `Jev · ${jevConfigured ? "Optional" : "Needs setup"}`,
+        trigger: "Local Home monitoring is on and you allow Jev ranking, at most once per 24 hours across Jev and Strong",
+        data: "Anonymous case and path numbers, issue categories, counts and possible checks",
+        authority: "Ranks read-only checks from local evidence",
+      },
+      ...[
+        {
+          key: "home-ranking",
+          name: "Home ranking",
+          trigger: "Home is open with automatic analysis enabled, at most once per 24 hours",
+          data: "Up to eight anonymous case numbers with issue types, severity, counts and coverage",
+          authority: "Priority advice only",
+        },
+        {
+          key: "home-investigation",
+          name: "AI-assisted Home investigation",
+          trigger: "Local Home monitoring is on and you allow AI planning, at most once per 24 hours across Jev and Strong",
+          data: "Case numbers, issue categories, counts and possible check sequences",
+          authority: "Selects read-only checks from local evidence",
+        },
+        {
+          key: "night-route-draft",
+          name: "Night-route draft",
+          trigger: "Floor plan → night route → Draft with AI",
+          data: "Plan source category, rule coverage category and whether motion and illuminance are linked",
+          authority: "Suggests a shadow test or thresholds for review",
+        },
+      ].map((row) => ({ ...row, engine: `Strong · ${missing(data.ai.models.strong)}`, engineText: `Strong · ${missing(data.ai.models.strong)}` })),
       ...jevChecks.map((check) => ({ ...check, engine: automaticJev, engineText: automaticJev, authority: "Advisory assessment of scoped evidence" })),
       {
         key: "tests",
@@ -188,8 +229,8 @@ export function AiAdminPanel() {
                 </Badge>
               </h3>
               <p className="mt-2 text-[13px] text-muted">
-                Standard checks work without an API key. When enabled, Jev ({data.jev.model}) checks supported items you open or refresh. Room-note review is
-                manual.
+                Standard checks work without an API key. When enabled, Jev ({data.jev.model}) checks supported items you open or refresh. Floor-plan planning
+                and room-note reviews run on request.
               </p>
               <p className="mt-2 text-[13px]">
                 {data.jevUsage.attempts} / {data.jevUsage.limit} monthly requests · {data.jevUsage.completed} completed · estimated $

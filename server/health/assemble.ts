@@ -39,7 +39,7 @@ export async function readBlueprints(ha: Pick<RecipeWs, "command">): Promise<Rec
 // What the recipes page learns from reading Home Assistant again, taken from what
 // is already in hand: the Taxis automations are among the stored configs, and
 // the timers' lengths are in the states.
-export function installedFrom(states: readonly RawState[], snap: Snapshot, blueprints: Record<string, number | null>): RecipeInstalled {
+export function installedFrom(states: readonly RawState[], snap: Pick<Snapshot, "items">, blueprints: Record<string, number | null>): RecipeInstalled {
   const out: RecipeInstalled = { blueprints, automations: {}, scripts: {}, timers: {}, controllers: {} };
   for (const s of states) {
     if (s.entity_id.startsWith("timer.")) out.timers[s.entity_id] = parseDuration(s.attributes?.duration);
@@ -55,7 +55,7 @@ export function installedFrom(states: readonly RawState[], snap: Snapshot, bluep
 export function healthSnapshot(
   raw: Pick<RawRegistry, "states">,
   hierarchy: Hierarchy,
-  snap: Snapshot,
+  snap: Pick<Snapshot, "items" | "notes">,
   blueprints: Record<string, number | null> | null,
 ): HealthSnapshot {
   const items: HealthItem[] = snap.items.map((i) => ({ kind: i.kind, id: i.id, entityId: i.entityId, name: i.name, config: i.config, yaml: i.yaml }));

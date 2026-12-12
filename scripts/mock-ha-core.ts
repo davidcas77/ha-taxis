@@ -3,16 +3,31 @@
 // Taxis uses and applies the registry edits it sends, keeping the same shapes
 // and ids Home Assistant would.
 
+import { isFloorPlanLinkHistoryPath } from "../server/ha/floor-plan-link-history.ts";
+import { isRoomWalkthroughHistoryPath } from "../server/ha/room-walkthrough-history.ts";
 import type { RawCategory, RawRegistry, RawState } from "../server/model/hierarchy.ts";
 import { BLUEPRINTS } from "../shared/blueprints.ts";
 import { ENTITY_ID_RE } from "../shared/changes.ts";
 
 type Config = Record<string, unknown>;
 type MockDashboard = { url_path: string | null; title: string; mode: "storage" | "yaml"; config: Config | null };
+type MockTrace = {
+  summary: {
+    domain: "automation";
+    item_id: string;
+    run_id: string;
+    timestamp: { start: string; finish: string };
+    state: "stopped";
+    script_execution: "finished" | "failed_conditions";
+  };
+  detail: Config;
+};
 
 // The registry plus the configs behind automations, scripts, scenes and
 // dashboards: what Taxis 0.4 reads (and rewrites) when it renames an entity.
 export type MockHome = RawRegistry & {
+  diagnostics?: { traces: MockTrace[]; repairs: Config[] };
+  motionHistory?: Record<string, { at: number; state: "on" | "off" | "active" | "idle" }[]>;
   // UI automations as in automations.yaml, by their id.
   automations: Record<string, Config>;
   // Automations from YAML packages, by attributes.id. They have states but the
@@ -577,6 +592,58 @@ export function buildMockRegistry(): MockHome {
 
 export type MockReply = { success: true; result: unknown } | { success: false; message: string };
 
+export function withDiagnosticsDemo(reg: MockHome, now = Date.now()): MockHome {
+  const itemId = "1700000000002";
+  const target = { entity_id: "light.kitchen_main" };
+  const condition = { condition: "numeric_state", entity_id: "sensor.kitchen_illuminance", below: 65 };
+  const config = { ...reg.automations[itemId], conditions: [condition] };
+  reg.automations[itemId] = config;
+  const runs: MockTrace[] = [true, false].map((passed) => {
+    const begun = now - (passed ? 42 : 16) * 60_000;
+    const at = (offset: number) => new Date(begun + offset).toISOString();
+    const record = (path: string, offset: number, result?: Config) => [{ path, timestamp: at(offset), ...(result ? { result } : {}) }];
+    const trace: Config = {
+      "trigger/0": record("trigger/0", 0),
+      "condition/0": record("condition/0", 20, { result: passed }),
+      "condition/0/entity_id/0": record("condition/0/entity_id/0", 21, {
+        result: passed,
+        state: passed ? 34 : 122,
+        ...(passed ? {} : { wanted_state_below: 65 }),
+      }),
+    };
+    if (passed) {
+      trace["action/0"] = record("action/0", 60, { params: { domain: "light", service: "turn_on", target, service_data: {} } });
+    }
+    return {
+      summary: {
+        domain: "automation",
+        item_id: itemId,
+        run_id: (passed ? "3" : "4").repeat(32),
+        timestamp: { start: at(0), finish: at(passed ? 85 : 25) },
+        state: "stopped",
+        script_execution: passed ? "finished" : "failed_conditions",
+      },
+      detail: { config: structuredClone(config), trace },
+    };
+  });
+  const automation = reg.states.find((state) => state.entity_id === "automation.kitchen_motion_light");
+  if (automation?.attributes) automation.attributes.last_triggered = runs[0].summary.timestamp.start;
+  reg.diagnostics = {
+    traces: runs,
+    repairs: [
+      {
+        domain: "zha",
+        issue_id: "demo_sensor_attention",
+        translation_key: "device_needs_attention",
+        severity: "warning",
+        is_fixable: false,
+        created: new Date(now - 4 * 3_600_000).toISOString(),
+      },
+    ],
+  };
+  return reg;
+}
+
 // True when `entityId` appears as a whole entity id anywhere in `value`: in a
 // string (templates too), an object key, or nested. "light.a" is not in
 // "light.a_2" or "xlight.a", but is in "states.light.a.state".
@@ -640,6 +707,16 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
       return ok(reg.config);
     case "get_states":
       return ok(reg.states);
+    case "repairs/list_issues":
+      return ok({ issues: home.diagnostics?.repairs ?? [] });
+    case "trace/list":
+      return p.domain === "automation" && typeof p.item_id === "string"
+        ? ok(home.diagnostics?.traces.filter((run) => run.summary.item_id === p.item_id).map((run) => run.summary) ?? [])
+        : fail("A specific automation is required.");
+    case "trace/get": {
+      const run = p.domain === "automation" && home.diagnostics?.traces.find((row) => row.summary.item_id === p.item_id && row.summary.run_id === p.run_id);
+      return run ? ok({ ...run.summary, ...run.detail }) : fail("Trace could not be found.");
+    }
     case "device_automation/trigger/list":
       return ok((reg as MockHome).buttonTriggers?.[String(p.device_id)] ?? []);
     case "get_services":
@@ -995,12 +1072,157 @@ const durationText = (d: string) => {
 
 export type MockRestReply = { status: number; body: unknown };
 
+const walkthroughWindow = "binary_sensor.demo_kitchen_window";
+const walkthroughLux = "sensor.kitchen_illuminance";
+
+export function withMotionObservationDemo(home: MockHome, now = Date.now()): MockHome {
+  const group = "binary_sensor.demo_motion_group";
+  const entry = "binary_sensor.demo_entry_motion";
+  const stairs = "binary_sensor.demo_stairs_motion";
+  const occupancy = "input_boolean.demo_hallway_occupied";
+  const presence = "binary_sensor.demo_hallway_presence";
+  const timer = "timer.demo_hallway_hold";
+  for (const [id, name] of [
+    [group, "Demo motion group"],
+    [entry, "Demo entry motion"],
+    [stairs, "Demo stairs motion"],
+  ]) {
+    home.entities.push({ entity_id: id, platform: id === group ? "group" : "mqtt", area_id: "hallway", original_name: name });
+    home.states.push({
+      entity_id: id,
+      state: "off",
+      attributes: {
+        friendly_name: name,
+        device_class: "motion",
+        ...(id === group ? { entity_id: [entry, stairs] } : {}),
+      },
+    });
+  }
+  home.entities.push(
+    { entity_id: occupancy, platform: "input_boolean", original_name: "Demo hallway occupancy flag" },
+    { entity_id: presence, platform: "template", area_id: "hallway", original_name: "Demo hallway presence" },
+    { entity_id: timer, platform: "timer", area_id: "hallway", original_name: "Demo hallway hold timer" },
+  );
+  home.states.push(
+    { entity_id: occupancy, state: "off", attributes: { friendly_name: "Demo hallway occupancy flag" } },
+    { entity_id: presence, state: "off", attributes: { friendly_name: "Demo hallway presence", device_class: "occupancy" } },
+    { entity_id: timer, state: "idle", attributes: { friendly_name: "Demo hallway hold timer" } },
+  );
+  home.entities.push({ entity_id: walkthroughWindow, platform: "mqtt", area_id: "kitchen", original_name: "Demo kitchen window" });
+  home.states.push({ entity_id: walkthroughWindow, state: "off", attributes: { friendly_name: "Demo kitchen window", device_class: "window" } });
+  const baseline = now - 8 * 24 * 60 * 60_000;
+  const earlier = now - 2 * 24 * 60 * 60_000;
+  const states = (on: number, off: number) => [
+    { at: baseline, state: "off" as const },
+    { at: now - on, state: "on" as const },
+    { at: now - off, state: "off" as const },
+  ];
+  const regularStarts = Array.from({ length: 8 }, (_, index) => now - 20 * 60 * 60_000 + index * 75 * 60_000);
+  const regularHistory = (delay: number, duration: number) => [
+    { at: baseline, state: "off" as const },
+    ...regularStarts.flatMap((start) => [
+      { at: start + delay, state: "on" as const },
+      { at: start + delay + duration, state: "off" as const },
+    ]),
+  ];
+  home.motionHistory = {
+    "binary_sensor.hall_motion": regularHistory(0, 40_000),
+    "light.hall_ceiling": regularHistory(1_200, 240_000),
+    [group]: states(1_199_800, 1_149_800),
+    [entry]: states(1_200_000, 1_160_000),
+    [stairs]: states(1_180_000, 1_150_000),
+    [occupancy]: [
+      { at: baseline, state: "off" },
+      { at: earlier + 200, state: "on" },
+      { at: earlier + 15 * 60_000, state: "off" },
+      ...states(30 * 60_000, 10 * 60_000).slice(1),
+    ],
+    [presence]: [
+      { at: baseline, state: "off" },
+      { at: earlier, state: "on" },
+      { at: earlier + 15 * 60_000, state: "off" },
+      ...states(12 * 60_000, 5 * 60_000).slice(1),
+    ],
+    [timer]: [
+      { at: baseline, state: "idle" },
+      { at: now - 30 * 60_000, state: "active" },
+      { at: now - 25 * 60_000, state: "idle" },
+    ],
+  };
+  return home;
+}
+
+function walkthroughDemoHistory(from: number, until: number): Record<string, { at: number; state: string }[]> {
+  // Synthetic demo events follow the requested interval so the demonstration
+  // remains useful long after the mock starts. Other comparisons keep their fixtures.
+  const states = (initial: string, ...changes: [seconds: number, state: string][]) => [
+    { at: from, state: initial },
+    ...changes.map(([seconds, state]) => ({ at: until - seconds * 1000, state })),
+  ];
+  return {
+    "binary_sensor.kitchen_motion": states("off", [90, "on"], [30, "off"]),
+    "binary_sensor.kitchen_presence": states("off"),
+    [walkthroughLux]: states("72", [75, "36"], [20, "44"]),
+    "light.kitchen_main": states("off", [80, "unavailable"], [40, "off"]),
+    [walkthroughWindow]: states("off", [100, "on"], [55, "off"]),
+  };
+}
+
+function linkHistoryDemo(from: number, until: number) {
+  const hour = 60 * 60_000;
+  const states = (initial: string, ...changes: [hours: number, state: string][]) => [
+    { at: from, state: initial },
+    ...changes.map(([hours, state]) => ({ at: until - hours * hour, state })),
+  ];
+  return {
+    "light.kitchen_main": states("off", [74, "on"], [73.9, "off"], [24, "on"], [23.9, "off"]),
+    "binary_sensor.kitchen_motion": states("off", [75, "on"], [74.9, "off"], [15, "unavailable"], [14, "on"], [13.9, "off"]),
+    "binary_sensor.kitchen_presence": states("off"),
+    [walkthroughWindow]: states("off", [41, "on"], [40.9, "off"]),
+    "binary_sensor.living_balcony_door": states("off", [61, "on"], [60.9, "off"]),
+    "switch.spare_plug": states("off"),
+  };
+}
+
+function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestReply {
+  if (method !== "GET") return { status: 405, body: { message: "Method not allowed" } };
+  if (!home.motionHistory) return { status: 404, body: { message: "History unavailable" } };
+  const from = Date.parse(decodeURIComponent(url.pathname.split("/").at(-1) ?? ""));
+  const until = Date.parse(url.searchParams.get("end_time") ?? "");
+  const ids = url.searchParams.get("filter_entity_id")?.split(",") ?? [];
+  if (!(until > from) || ids.length === 0) return { status: 400, body: { message: "Invalid history request" } };
+  const minimal = url.searchParams.has("minimal_response");
+  const path = url.pathname.slice("/api".length) + url.search;
+  const walkthrough = isRoomWalkthroughHistoryPath(path);
+  const histories: Record<string, { at: number; state: string }[]> = walkthrough
+    ? walkthroughDemoHistory(from, until)
+    : isFloorPlanLinkHistoryPath(path)
+      ? { ...home.motionHistory, ...linkHistoryDemo(from, until) }
+      : home.motionHistory;
+  const body = ids.flatMap((id) => {
+    const unit = walkthrough && id === walkthroughLux ? "lx" : undefined;
+    const attributes = url.searchParams.has("no_attributes") ? {} : { attributes: unit ? { unit_of_measurement: unit } : {} };
+    const history = Object.hasOwn(histories, id) ? histories[id] : [];
+    const previous = history.findLast(({ at }) => at <= from);
+    const rows = [...(previous ? [{ at: from, state: previous.state }] : []), ...history.filter(({ at }) => at > from && at < until)];
+    if (!rows.length) return [];
+    return [
+      rows.map(({ at, state }, index) => {
+        const time = new Date(at).toISOString().replace("Z", "+00:00");
+        return { ...(!minimal || index === 0 ? { entity_id: id, ...attributes, last_updated: time } : {}), state, last_changed: time };
+      }),
+    ];
+  });
+  return { status: 200, body };
+}
+
 // HA's REST config API for automations, scripts and scenes. Posting an id that
 // has no automation yet makes one, like Home Assistant does; scripts and scenes
 // are simplified: only existing ids can be posted, and unknown ids answer 404,
 // except a script made from a blueprint (a body with use_blueprint), which is
 // created the way an automation is. YAML automations answer 404 to everything.
 export function handleMockRest(home: MockHome, method: string, path: string, body: unknown): MockRestReply {
+  if (path.startsWith("/api/history/period/")) return mockMotionHistory(home, method, new URL(path, "http://localhost"));
   const flow = handleMockFlow(home, method, path, body);
   if (flow) return flow;
   const m = /^\/api\/config\/(automation|script|scene)\/config\/([^/]+)$/.exec(path);
@@ -1803,6 +2025,63 @@ export function withHealthDemo(reg: MockHome, now = Date.now()): MockHome {
   ] as const) {
     touch(id, { ago: hours * H });
   }
+  return reg;
+}
+
+export function withIntegrationOutageDemo(reg: MockHome): MockHome {
+  const failingEntry = "01JBROKENBRIDGE";
+  const healthyEntry = "01JWORKINGBRIDGE";
+  (reg.integrations ??= []).push({ entry_id: healthyEntry, domain: "mqtt", title: "Workshop MQTT bridge", state: "loaded" });
+  const stoppedAt = new Date(Date.now() - 50 * 3_600_000).toISOString();
+  for (const [areaId, id, name, entry, readings] of [
+    [
+      "cellar",
+      "demo_cellar_monitor",
+      "Cellar climate monitor",
+      failingEntry,
+      [
+        ["sensor.cellar_bridge_humidity", "Cellar bridge humidity", "humidity", "%", "unavailable"],
+        ["sensor.cellar_bridge_pressure", "Cellar bridge pressure", "pressure", "hPa", "unavailable"],
+      ],
+    ],
+    [
+      "garage",
+      "demo_garage_monitor",
+      "Garage climate monitor",
+      failingEntry,
+      [
+        ["sensor.garage_bridge_temperature", "Garage bridge temperature", "temperature", "°C", "unavailable"],
+        ["sensor.garage_bridge_humidity", "Garage bridge humidity", "humidity", "%", "unavailable"],
+        ["sensor.garage_bridge_pressure", "Garage bridge pressure", "pressure", "hPa", "unavailable"],
+      ],
+    ],
+    [
+      "garage",
+      "demo_workshop_monitor",
+      "Workshop climate monitor",
+      healthyEntry,
+      [["sensor.workshop_bridge_temperature", "Workshop bridge temperature", "temperature", "°C", "19.4"]],
+    ],
+  ] as const) {
+    reg.devices.push({ id, name, area_id: areaId, manufacturer: "Demo" });
+    for (const [entityId, label, deviceClass, unit, state] of readings) {
+      reg.entities.push({ entity_id: entityId, platform: "mqtt", device_id: id, original_name: label, config_entry_id: entry });
+      reg.states.push({
+        entity_id: entityId,
+        state,
+        ...(state === "unavailable" ? { last_changed: stoppedAt } : {}),
+        attributes: { friendly_name: label, device_class: deviceClass, unit_of_measurement: unit },
+      });
+    }
+  }
+  reg.entities.push({
+    entity_id: "sensor.garage_bridge_signal",
+    platform: "mqtt",
+    device_id: "demo_garage_monitor",
+    config_entry_id: failingEntry,
+    original_name: "Garage bridge signal strength",
+    disabled_by: "user",
+  });
   return reg;
 }
 // ---------------------------------------------------------------------------

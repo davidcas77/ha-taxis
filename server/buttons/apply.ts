@@ -1,5 +1,5 @@
 import { checkButtonAction } from "../../shared/button-actions.ts";
-import { buttonInputLoop, buttonOutput, validButtonMap } from "../../shared/buttons.ts";
+import { buttonInputLoop, buttonOutput, existingForButtonCoexistence, validButtonMap } from "../../shared/buttons.ts";
 import type { Change } from "../../shared/types.ts";
 import { READS } from "../ha/registry.ts";
 import { buildHierarchy } from "../model/hierarchy.ts";
@@ -57,7 +57,7 @@ export async function applyButtonChanges(changes: Change[], io: RecipeIO): Promi
         if (!b.action.entityId && read.inventory.targetServices.includes(b.action.service)) throw new Error("An action needs an explicit entity target.");
         if (b.action.entityId && read.inventory.managed.some((m) => m.entityId === b.action.entityId))
           throw new Error("A button-map automation cannot trigger another button-map automation.");
-        const conflicts = (source.existing[gesture.key] ?? []).filter((a) => a.id !== c.targetId && !a.managed && a.enabled !== false);
+        const conflicts = existingForButtonCoexistence(source, gesture).filter((a) => a.id !== c.targetId && !a.managed && a.enabled !== false);
         if (b.enabled && !map.allowExisting && (conflicts.length || read.inventory.coverage.unreadable > 0))
           throw new Error("Existing or unreadable automations may also handle this button. Review coexistence first.");
       }

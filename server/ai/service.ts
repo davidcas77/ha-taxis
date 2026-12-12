@@ -1,4 +1,16 @@
-import { AI_TASK_TIERS, TIER_LABEL, costUsd, formatUsd, priceFor, type AiTask, type AiTier, type AiProviderId, type AiTestResult, type LedgerJob, type ModelInfo } from "../../shared/ai.ts";
+import {
+  AI_TASK_TIERS,
+  TIER_LABEL,
+  costUsd,
+  formatUsd,
+  priceFor,
+  type AiTask,
+  type AiTier,
+  type AiProviderId,
+  type AiTestResult,
+  type LedgerJob,
+  type ModelInfo,
+} from "../../shared/ai.ts";
 import { checkBaseUrl } from "../../shared/ai-url.ts";
 import type { settingsStore } from "../settings.ts";
 import type { FetchLike } from "./http.ts";
@@ -13,6 +25,7 @@ import { AiError, type CompleteRequest, type CompleteResult } from "./types.ts";
 
 export type AiCall = Omit<CompleteRequest, "model" | "effort" | "maxOutputTokens"> & { maxOutputTokens?: number };
 export type AiAnswer = CompleteResult & { tier: AiTier; provider: AiProviderId; costUsd: number | null };
+export type BackgroundAiResult = { status: "complete"; answer: AiAnswer } | { status: "setup" | "unpriced" | "budget" | "busy" };
 
 export type AiServiceDeps = {
   settings: ReturnType<typeof settingsStore>;
@@ -27,9 +40,18 @@ export const TEST_PROMPT = "Reply with the single word: ready";
 export function aiService(deps: AiServiceDeps) {
   const make = deps.makeProvider ?? makeProvider;
   const now = deps.clock ?? Date.now;
+  type Settings = ReturnType<typeof deps.settings.ai>;
+  const pending = new Set<{ reserved: number | null }>();
+  let background: Promise<AiAnswer> | null = null;
+  const upperCost = (s: Settings, model: string, call: AiCall) => {
+    const input = Buffer.byteLength(JSON.stringify(call)) + 512;
+    const output = Math.min(call.maxOutputTokens ?? s.maxOutputTokens, s.maxOutputTokens);
+    const price = priceFor(s, s.provider, model, input);
+    return price ? costUsd(price.price, { input, output }) : null;
+  };
 
   // Only this function can select a model; tasks cannot bypass tier routing.
-  async function run(job: LedgerJob, tier: AiTier, call: AiCall): Promise<AiAnswer> {
+  async function run(job: LedgerJob, tier: AiTier, call: AiCall, automatic = false): Promise<AiAnswer> {
     const s = deps.settings.ai();
     if (!s.enabled) throw new AiError("disabled", "AI is off. Turn it on in Settings first.");
     const model = s.models[tier];
@@ -47,19 +69,58 @@ export function aiService(deps: AiServiceDeps) {
       );
     }
 
-    const provider = make({ provider: s.provider, baseUrl: s.baseUrl, key, fetch: deps.fetch });
-    const result = await provider.complete({ ...call, model, effort: s.effort, maxOutputTokens: Math.min(call.maxOutputTokens ?? s.maxOutputTokens, s.maxOutputTokens) });
+    const reserved = automatic || background ? upperCost(s, model, call) : null;
+    if (!automatic && background) {
+      const alreadyReserved = [...pending].reduce((total, entry) => total + (entry.reserved ?? Infinity), 0);
+      if (reserved === null || spent + alreadyReserved + reserved > s.monthlyCapUsd) {
+        await background.catch(() => {});
+        return run(job, tier, call);
+      }
+    }
 
-    const found = result.usage.missing ? null : priceFor(s, s.provider, model, result.usage.input);
-    const cost = found ? costUsd(found.price, result.usage) : null;
-    deps.ledger.record({ job, provider: s.provider, model, inputTokens: result.usage.input, outputTokens: result.usage.output, costUsd: cost });
-    return { ...result, tier, provider: s.provider, costUsd: cost };
+    const entry = { reserved };
+    pending.add(entry);
+    try {
+      const provider = make({ provider: s.provider, baseUrl: s.baseUrl, key, fetch: deps.fetch });
+      const request = { ...call, model, effort: s.effort, maxOutputTokens: Math.min(call.maxOutputTokens ?? s.maxOutputTokens, s.maxOutputTokens) };
+      const source = { job, provider: s.provider, model };
+      const row = automatic ? deps.ledger.reserve(source) : null;
+      const result = await provider.complete(request);
+      const found = result.usage.missing ? null : priceFor(s, s.provider, model, result.usage.input);
+      const cost = found ? costUsd(found.price, result.usage) : null;
+      const usage = { inputTokens: result.usage.input, outputTokens: result.usage.output, costUsd: cost };
+      if (row === null) deps.ledger.record({ ...source, ...usage });
+      else deps.ledger.settle(row, usage);
+      return { ...result, tier, provider: s.provider, costUsd: cost };
+    } finally {
+      pending.delete(entry);
+    }
   }
 
   return {
     async complete(task: AiTask, call: AiCall): Promise<AiAnswer> {
       if (!Object.hasOwn(AI_TASK_TIERS, task)) throw new AiError("config", "Choose a supported AI task.");
       return run(task, AI_TASK_TIERS[task], call);
+    },
+
+    // Automatic work yields to requests already underway and uses the same
+    // budget and ledger as a manual request. onStart persists the cooldown
+    // before the provider gets anything.
+    async completeBackground(call: AiCall, onStart: () => void): Promise<BackgroundAiResult> {
+      if (pending.size || background) return { status: "busy" };
+      const s = deps.settings.ai();
+      const model = s.models.strong;
+      if (!s.enabled || !model || !deps.settings.aiKey(s.provider)) return { status: "setup" };
+      const reserved = upperCost(s, model, call);
+      if (reserved === null) return { status: "unpriced" };
+      const usage = deps.ledger.monthToDate(s.monthlyCapUsd);
+      if (usage.unpricedCalls || usage.spentUsd >= s.monthlyCapUsd || usage.spentUsd + reserved > s.monthlyCapUsd) return { status: "budget" };
+      onStart();
+      const request = run("planning", "strong", call, true).finally(() => {
+        background = null;
+      });
+      background = request;
+      return { status: "complete", answer: await request };
     },
 
     // The models a service offers. Uses the saved provider, address and key, or

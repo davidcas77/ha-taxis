@@ -8,6 +8,7 @@ import type { RecipeCell } from "../../shared/recipes.ts";
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import { api } from "./api.ts";
 import { useDraftGuard } from "./draft-guard.ts";
+import { RoomLightBehavior } from "./room-light-behavior.tsx";
 import { useTaxis, type Route } from "./state.tsx";
 import { Button, inputClass } from "./ui.tsx";
 
@@ -250,14 +251,15 @@ export function ExistingLightControllers({
   onChecking: (checking: boolean) => void;
 }) {
   const { inventory } = useTaxis();
-  const [result, setResult] = useState<RoomLightControllersResponse | null>(null);
+  const [coverage, setCoverage] = useState<{ areaId: string; fetchedAt: string; result: RoomLightControllersResponse } | null>(null);
+  const result = coverage?.areaId === area.areaId && coverage.fetchedAt === h.fetchedAt ? coverage.result : null;
   useEffect(() => {
     let stale = false;
-    setResult(null);
+    setCoverage(null);
     onChecking(true);
     void api.roomLightControllers(area.areaId).then((response) => {
       if (stale) return;
-      setResult(response);
+      setCoverage({ areaId: area.areaId, fetchedAt: h.fetchedAt, result: response });
       onChecking(false);
     });
     return () => {
@@ -269,30 +271,32 @@ export function ExistingLightControllers({
   return (
     <section aria-label="Existing light automations" className="rounded-lg border border-line p-4 text-sm">
       <h3 className="font-semibold">Existing light automations</h3>
-      {result?.ok ? (
-        result.controllers.length > 0 ? (
-          <ul className="mt-2 list-inside list-disc space-y-1 text-warn">
-            {result.controllers.map((controller) => (
-              <li key={controller.id} className="break-words">
-                {controller.name} controls {names(h, controller.lights)}.
+      <div className="mt-2 text-xs">
+        <RoomLightBehavior h={h} result={result} go={go} />
+      </div>
+      {unverified.length > 0 && (
+        <details className="mt-2 text-xs">
+          <summary className="cursor-pointer text-accent">Other light references ({unverified.length})</summary>
+          <p className="mt-1 text-muted">Check whether these references are actions or inputs.</p>
+          <ul className="mt-1 grid gap-1">
+            {unverified.map(({ entityId, name }) => (
+              <li key={entityId}>
+                {entityId && Object.hasOwn(h.entities, entityId) ? (
+                  <button
+                    type="button"
+                    className="text-left text-accent hover:underline"
+                    onClick={() => go({ page: "organize", type: "automations", id: entityId })}
+                  >
+                    {name}
+                  </button>
+                ) : (
+                  name
+                )}
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="mt-2 text-muted">No other active controller was found in the readable actions.</p>
-        )
-      ) : (
-        <p className="mt-2 text-muted">{result ? `The controller check could not finish. ${result.error}` : "Checking existing automation actions…"}</p>
+        </details>
       )}
-      {unverified.length > 0 && (
-        <p className="mt-2 break-words text-warn">
-          Home Assistant also lists references from {unverified.map((item) => item.name).join(", ")}. Open them to check whether they switch the lights.
-        </p>
-      )}
-      <p className="mt-2 text-xs text-muted">
-        {result?.ok && result.unreadable > 0 ? `${result.unreadable} automations or scripts were unreadable. ` : ""}
-        Templates, scene calls and external blueprints can control lights indirectly. Review the existing controllers before adding another.
-      </p>
       <Button className="mt-3" onClick={() => go({ page: "organize", type: "automations", id: null })}>
         Inspect automations
       </Button>

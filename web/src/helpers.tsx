@@ -20,16 +20,15 @@ import type { AreaCode } from "../../shared/naming.ts";
 import type { AreaNode, EntityItem, Hierarchy } from "../../shared/types.ts";
 import { CapabilityIcon } from "./capability-icons.tsx";
 import { DataTable, type Column } from "./data-table.tsx";
+import { HelperEvidence } from "./helper-evidence.tsx";
+import { helperPurpose } from "./helper-evidence-data.ts";
 import { HelpDisclosure, HelpTopic } from "./help.tsx";
 import { useTaxis, type Route } from "./state.tsx";
 import { Button, Chip, EmptyState, Section, Tabs, Toolbar, inputClass, tabPanelId } from "./ui.tsx";
 
 // Canonical helpers: what Taxis proposes per area, from the capabilities. One
 // table on the Parameters page (every area), and under each capability of an
-// area's Capabilities tab, its combined entity. Adding rows puts changes in the
-// list; nothing reaches Home Assistant until the list is applied.
-
-export const HELPERS_NOTE = "Helpers Taxis proposes per area, from the capabilities. Nothing is written until you apply the change list.";
+// area's Capabilities tab, its combined entity.
 
 export const UPPER_NOTE =
   "The light group of each floor gathers the light groups of its areas, and the house's gathers the floors' (and those of areas on no floor). Only groups that exist, or are in the change list, are members: add the areas' groups first, then these. They go in no area.";
@@ -72,54 +71,76 @@ function usePlan(h: Hierarchy): { ready: boolean; lines: Line[] } {
 
 const change = (added: number, removed: number) => `add ${added} and remove ${removed}`;
 const membershipSummary = (row: HelperRow) =>
-  row.membersUnreadable ? "Replace the group's members with the selected entities" : `Change group membership: ${change(row.added.length, row.removed.length)}`;
+  row.membersUnreadable ? "Review membership before replacing it" : `Change group membership · ${change(row.added.length, row.removed.length)}`;
 
 // The same explanation is shown in the area capability card and Helpers table.
-function MembershipExplanation({ h, row }: { h: Hierarchy; row: HelperRow }) {
-  if (row.status !== "update-members" && !(row.status === "adopt" && row.membersDiffer)) return null;
-  const noun = row.key === "lights" ? "lights" : "entities";
+function HelperPlanExplanation({ h, row, go }: { h: Hierarchy; row: HelperRow; go: (r: Route) => void }) {
+  const [open, setOpen] = useState(false);
+  const currentId = row.adoptFrom ?? row.canonicalId;
+  const current = h.entities[currentId];
+  const membershipEdit = row.status === "update-members" || (row.status === "adopt" && row.membersDiffer);
   const list = (ids: string[]) => (
-    <ul className="ml-4 list-disc">
+    <ul className="ml-4 list-disc wrap-anywhere">
       {ids.map((id) => (
         <li key={id}>
           {h.entities[id]?.name ?? id} <code className="font-mono text-[11px] text-muted">{id}</code>
+          {!h.entities[id] && row.missing?.includes(id) && <span className="text-warn"> · Missing in Home Assistant</span>}
+          {h.entities[id]?.state === "unavailable" && <span className="text-warn"> · Unavailable</span>}
         </li>
       ))}
     </ul>
   );
   return (
-    <div className="text-xs text-muted">
-      <p>
-        Updates which {noun} belong to this group. No {noun} are deleted. Nothing changes in Home Assistant until you apply the change list.
-      </p>
-      <details className="mt-1">
-        <summary className="cursor-pointer text-accent">See exactly what changes</summary>
+    <details className="text-xs text-muted" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer rounded text-accent">Purpose and impact</summary>
+      {open && (
         <div className="mt-2 flex flex-col gap-2">
-          {row.added.length > 0 ? (
-            <div>
-              <p className="font-medium text-fg">Add to the group ({row.added.length})</p>
-              {list(row.added)}
-            </div>
-          ) : (
-            <p>No {noun} will be added.</p>
+          <p>{helperPurpose(row)}</p>
+          {row.status === "in-place" && !row.actionable && (
+            <p>
+              {row.membersUnknown
+                ? "The helper already exists. Verify its sources before reusing it."
+                : "Reuse the existing helper when its members and state suit the rule."}
+            </p>
           )}
-          {row.membersUnreadable ? (
-            <p>Home Assistant cannot report the current members, so the removals cannot be determined.</p>
-          ) : row.removed.length > 0 ? (
-            <div>
-              <p className="font-medium text-fg">Remove from the group ({row.removed.length})</p>
-              {list(row.removed)}
-            </div>
-          ) : (
-            <p>No {noun} will be removed.</p>
+          {row.status === "create" && <p>Creating it gives future rules a target. Existing rules need to reference this ID to use it.</p>}
+          {row.status === "adopt" && (
+            <p className="wrap-anywhere">
+              Adoption changes the entity ID from <code>{row.adoptFrom}</code> to <code>{row.canonicalId}</code>. Review each consumer before renaming.
+            </p>
           )}
-          <div>
-            <p className="font-medium text-fg">Group after applying ({row.sources.length})</p>
-            {list(row.sources)}
-          </div>
+          {membershipEdit && (
+            <details>
+              <summary className="cursor-pointer rounded text-accent">See exactly what changes</summary>
+              <div className="mt-2 grid gap-2">
+                {row.status === "update-members" && <p>The helper keeps its entity ID. Rules using it can respond differently to the new membership.</p>}
+                {row.added.length > 0 && (
+                  <div>
+                    <p className="font-medium text-fg">Add to the helper ({row.added.length})</p>
+                    {list(row.added)}
+                  </div>
+                )}
+                {row.membersUnreadable ? (
+                  <p>Home Assistant could not report the current members. Verify the current membership and intended replacements before updating.</p>
+                ) : (
+                  row.removed.length > 0 && (
+                    <div>
+                      <p className="font-medium text-fg">Remove from the helper ({row.removed.length})</p>
+                      {list(row.removed)}
+                    </div>
+                  )
+                )}
+                <div>
+                  <p className="font-medium text-fg">Members after applying ({row.sources.length})</p>
+                  {list(row.sources)}
+                </div>
+              </div>
+            </details>
+          )}
+          {current && row.status !== "conflict" && <HelperEvidence h={h} entity={current} go={go} />}
         </div>
-      </details>
-    </div>
+      )}
+    </details>
   );
 }
 
@@ -163,11 +184,11 @@ function StatusCell({ h, line, go }: { h: Hierarchy; line: Line; go: (r: Route) 
           row.scopeBlocked
         ) : row.conflict === "not-editable" ? (
           <>
-            Conflict: <code className="font-mono text-xs">{row.heldBy}</code> is a group written in YAML, so its members can't be changed here
+            Conflict · <code className="font-mono text-xs">{row.heldBy}</code> is a group written in YAML. Check its Home Assistant configuration.
           </>
         ) : (
           <>
-            Conflict: held by <code className="font-mono text-xs">{row.heldBy}</code> ({row.heldByName}); {settings}
+            Conflict · held by <code className="font-mono text-xs">{row.heldBy}</code> ({row.heldByName}). Check the existing entity or {settings}.
           </>
         );
         tone = "text-danger";
@@ -177,14 +198,14 @@ function StatusCell({ h, line, go }: { h: Hierarchy; line: Line; go: (r: Route) 
   const notes: string[] = [];
   if (!line.pending && row.status === "in-place" && row.membersUnknown) notes.push("members not checked");
   if (!line.pending && row.status === "update-members" && row.membersUnreadable)
-    notes.push("Current members could not be read because the group is unavailable; the exact removals are unknown");
+    notes.push("This group is unavailable and its current membership could not be read");
   else if (!line.pending && row.status === "update-members" && row.missing && row.missing.length > 0)
     notes.push(`members that don't exist: ${row.missing.join(", ")}`);
   if (row.areaSensor) notes.push(`Area ${row.key} sensor: ${row.areaSensor.current ?? "not set"} → ${row.canonicalId}`);
   return (
     <div className="flex flex-col gap-0.5">
       <span className={tone}>{main}</span>
-      {!line.pending && <MembershipExplanation h={h} row={row} />}
+      <HelperPlanExplanation h={h} row={row} go={go} />
       {notes.length > 0 && <span className="text-[11px] text-muted">{notes.join("; ")}</span>}
     </div>
   );
@@ -346,7 +367,7 @@ function HelperTable({ h, lines, showArea, go, tableId }: { h: Hierarchy; lines:
         actions={
           chosen.length > 0 && (
             <Button tone="primary" disabled={busy} onClick={() => void add()}>
-              {reviewChanges ? `Add ${chosen.length} to changes` : `Apply ${chosen.length} helpers`}
+              {reviewChanges ? `Add ${chosen.length} to changes` : `Preview ${chosen.length} helper changes`}
             </Button>
           )
         }
@@ -371,6 +392,7 @@ function matches(l: Line, f: (typeof FILTERS)[number]["key"]): boolean {
 type OverviewFilters = { hideNotNeeded: boolean; capability: Capability | "all"; hideEmpty: boolean };
 
 export function HelpersTab({ h, go }: { h: Hierarchy; go: (r: Route) => void }) {
+  const { reviewChanges } = useTaxis();
   const [view, setView] = useState<"overview" | "details">("overview");
   const [filters, setFilters] = useState<OverviewFilters>({ hideNotNeeded: true, capability: "all", hideEmpty: false });
   const { ready, lines } = usePlan(h);
@@ -378,7 +400,15 @@ export function HelpersTab({ h, go }: { h: Hierarchy; go: (r: Route) => void }) 
   const upper = useMemo(() => lines.filter((l) => l.row.level !== "area"), [lines]);
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <p className="max-w-[68ch] text-[13px] text-muted">{HELPERS_NOTE}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="max-w-[68ch] text-[13px] text-muted">
+          Review the purpose, sources and impact of each proposal.{" "}
+          {reviewChanges ? "Add selected proposals to Changes for review." : "Preview selected changes before confirming in Home Assistant."}
+        </p>
+        <Button tone="ghost" onClick={() => go({ page: "organize", type: "helpers", id: null })}>
+          Browse existing helpers
+        </Button>
+      </div>
       <Tabs
         label="Helper view"
         value={view}
@@ -566,10 +596,10 @@ function HelpersOverview({
                   {line.selectable && (
                     <Button
                       disabled={busy}
-                      title={reviewChanges ? "Add this helper to the changes for review." : "Apply this helper to Home Assistant."}
+                      title={reviewChanges ? "Add this helper to the changes for review." : "Preview the effect in Home Assistant before confirming."}
                       onClick={() => void propose(helperChangeInputs(line.row))}
                     >
-                      {reviewChanges ? "Add to changes" : "Apply helper"}
+                      {reviewChanges ? "Add to changes" : "Preview helper change"}
                     </Button>
                   )}
                 </div>
@@ -595,8 +625,8 @@ function HelpersOverview({
     <section aria-label="Helper coverage" className="flex min-w-0 flex-col gap-3">
       <p className="text-xs text-muted">
         Each cell shows the configured helper ID and its status. Create means the helper is missing.{" "}
-        {reviewChanges ? "Add helpers to Changes for review before applying." : "Apply creates or updates helpers in Home Assistant."} Speakers and TVs share
-        one media helper.
+        {reviewChanges ? "Add helpers to Changes for review before applying." : "Open a change preview before confirming."} Speakers and TVs share one media
+        helper.
       </p>
       <Toolbar label="Helper overview filters" className="text-[13px]">
         <label className="flex cursor-pointer items-center gap-2">
@@ -715,12 +745,12 @@ export function CombinedHelperRow({
         status = row.scopeBlocked ? (
           row.scopeBlocked
         ) : row.conflict === "not-editable" ? (
-          `Conflict: ${row.heldBy} is a group written in YAML, so its members can't be changed here`
+          `Conflict · ${row.heldBy} is a group written in YAML. Check its Home Assistant configuration.`
         ) : (
           <>
-            Conflict: held by {row.heldBy} ({row.heldByName});{" "}
+            Conflict · held by {row.heldBy} ({row.heldByName}). Check the existing entity or{" "}
             <button type="button" className="text-accent hover:underline" onClick={() => go({ page: "settings", tab: "general" })}>
-              change it in Settings → Type words and Aggregation markers
+              revise the proposed name in Settings → Type words and Aggregation markers
             </button>
           </>
         );
@@ -748,11 +778,11 @@ export function CombinedHelperRow({
       <div className="flex min-w-[10rem] flex-1 flex-col gap-1">
         <span className={tone}>{status}</span>
         {note && <span className="text-[11px] text-muted">{note}</span>}
-        {row && !line?.pending && <MembershipExplanation h={h} row={row} />}
+        {row && <HelperPlanExplanation h={h} row={row} go={go} />}
       </div>
       {line?.selectable && (
         <Button tone="primary" disabled={busy} onClick={() => void add()}>
-          {reviewChanges ? "Add to changes" : "Apply helper"}
+          {reviewChanges ? "Add to changes" : "Preview helper change"}
         </Button>
       )}
     </div>

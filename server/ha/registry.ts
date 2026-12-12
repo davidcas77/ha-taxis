@@ -52,9 +52,9 @@ export async function readRegistry(ha: Pick<HaSocket, "command">, scope: ReadSco
     ask<RawState>("states", "get_states"),
     // Which integrations work, to say why an entity does not. Not needed for anything
     // else, so an answer that doesn't come leaves the rest of the read as it was.
-    want.has("integrations") ? ha.command<RawConfigEntry[]>("config_entries/get").catch(() => [] as RawConfigEntry[]) : Promise.resolve([] as RawConfigEntry[]),
+    want.has("integrations") ? ha.command<RawConfigEntry[]>("config_entries/get").catch(() => undefined) : Promise.resolve([] as RawConfigEntry[]),
     ...CATEGORY_SCOPES.map((scope) => ask<RawCategory>("categories", "config/category_registry/list", { scope })),
   ]);
   const categories = Object.fromEntries(CATEGORY_SCOPES.map((scope, i) => [scope, categoryLists[i] as RawCategory[]])) as Record<CategoryScope, RawCategory[]>;
-  return { config, floors, areas, devices, entities, labels, categories, integrations: Array.isArray(integrations) ? integrations : [], states };
+  return { config, floors, areas, devices, entities, labels, categories, integrations: Array.isArray(integrations) ? integrations : undefined, states };
 }

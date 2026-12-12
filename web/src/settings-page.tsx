@@ -1,12 +1,12 @@
 import { Bot, SlidersHorizontal } from "lucide-react";
 
 import type { Hierarchy } from "../../shared/types.ts";
-import { AiAdminPanel } from "./ai-admin.tsx";
-import { AiSection } from "./ai.tsx";
-import { JevSection } from "./jev.tsx";
+import { deferredView } from "./deferred-view.tsx";
 import { ChangeModeSettings, GeneralSettings } from "./naming.tsx";
 import { AI_SETTINGS, SETTINGS, type Route, type SettingsTab } from "./route.ts";
 import { EmptyState, Page, PageHeader, Tabs, tabPanelId, type TabItem } from "./ui.tsx";
+
+const AiSettings = deferredView("AI settings", async () => (await import("./settings-ai.tsx")).AiSettings);
 
 // Settings: what Taxis itself is set up with. General is how entities and
 // helpers are named; AI is the optional models and keys, and an overview of
@@ -33,11 +33,7 @@ export function SettingsPage({ h, tab, focus, go }: { h: Hierarchy | null; tab: 
             )}
           </>
         ) : (
-          <>
-            <AiAdminPanel />
-            <AiSection />
-            <JevSection focus={focus === "jev"} />
-          </>
+          <AiSettings focusJev={focus === "jev"} />
         )}
       </div>
     </Page>

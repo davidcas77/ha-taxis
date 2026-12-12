@@ -20,7 +20,7 @@ export function jevCheckSessions(deps: {
   check: (request: JevProviderRequest) => Promise<JevCheckReview>;
   redact: (s: string) => string;
   clock?: () => number;
-  authorizationGeneration?: () => number;
+  authorizationGeneration?: () => string;
 }) {
   const clock = deps.clock ?? Date.now;
   const salt = randomBytes(32);

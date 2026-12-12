@@ -1,0 +1,45 @@
+import type { HealthFinding, Severity } from "../../shared/health.ts";
+
+export const HEALTH_SEVERITY_RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
+
+export type FindingRow = HealthFinding & { related?: readonly HealthFinding[] };
+
+export function homeAssistantFindingPath(item: NonNullable<HealthFinding["item"]>): string | null {
+  if (!/^[a-z0-9][a-z0-9_.-]*$/i.test(item.id)) return null;
+  return item.kind === "dashboard" ? `/${item.id}` : `/config/${item.kind}/edit/${item.id}`;
+}
+
+export function groupMissingReferences(findings: readonly HealthFinding[]): FindingRow[] {
+  const byEntity = new Map<string, HealthFinding[]>();
+  for (const finding of findings) {
+    if (finding.check !== "references" || !finding.item) continue;
+    const entities = finding.entities ?? (finding.entity ? [finding.entity] : []);
+    for (const entity of new Set(entities)) {
+      const related = byEntity.get(entity) ?? [];
+      related.push(finding);
+      byEntity.set(entity, related);
+    }
+  }
+
+  const grouped = new Set<string>();
+  const rows: FindingRow[] = [];
+  for (const [entity, related] of byEntity) {
+    if (related.length < 2) continue;
+    let severity = related[0].severity;
+    for (const finding of related) {
+      grouped.add(finding.id);
+      if (HEALTH_SEVERITY_RANK[finding.severity] < HEALTH_SEVERITY_RANK[severity]) severity = finding.severity;
+    }
+    rows.push({
+      id: `missing-reference:${entity}`,
+      check: "references",
+      severity,
+      entity,
+      title: `Missing ${entity}`,
+      detail:
+        "Taxis could not find this entity in the Home Assistant registry or current states. If it was renamed, update the reference in each affected item. If the device or integration was removed, restore it or remove the references, then run the checks again.",
+      related,
+    });
+  }
+  return [...rows, ...findings.filter((finding) => !grouped.has(finding.id))];
+}

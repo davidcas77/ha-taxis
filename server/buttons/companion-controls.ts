@@ -4,9 +4,8 @@ import type { RawDevice } from "../model/hierarchy.ts";
 const serialPattern = /^[a-f0-9]{16}$/i;
 const lanlinkPattern = /^lumi\.([a-fA-F0-9]{16})$/;
 
-// The same switch can be registered under separate integrations. Describe the
-// registry proof without joining gestures, copying mappings or exposing serials.
-export function linkCompanionControls(devices: readonly RawDevice[], controls: Map<string, ButtonControl>): void {
+// Keep one display control while retaining the registry identity of each input.
+export function mergeCompanionControls(devices: readonly RawDevice[], controls: Map<string, ButtonControl>): void {
   const bySerial = new Map<string, { lanlink: string[]; homekit: string[] }>();
   const ambiguous = new Set<string>();
   const add = (serial: string, integration: "lanlink" | "homekit", id: string) => {
@@ -50,8 +49,19 @@ export function linkCompanionControls(devices: readonly RawDevice[], controls: M
     }
   }
   for (const [aqara, hk] of pairs) {
-    if (partners.get(aqara.id)?.size !== 1 || partners.get(hk.id)?.size !== 1) continue;
-    aqara.companionControl = { id: hk.id, name: hk.name, integration: "homekit_controller" };
-    hk.companionControl = { id: aqara.id, name: aqara.name, integration: "aqara_lanlink" };
+    if (partners.get(aqara.id)?.size !== 1 || partners.get(hk.id)?.size !== 1 || !controls.has(aqara.id) || !controls.has(hk.id)) continue;
+    hk.companionControl = { id: aqara.id, name: aqara.name, areaId: aqara.areaId, integration: "aqara_lanlink" };
+    hk.areaId ??= aqara.areaId;
+    hk.manufacturer ??= aqara.manufacturer;
+    hk.model ??= aqara.model;
+    hk.integrations = [...new Set(["homekit_controller", "aqara_lanlink", ...hk.integrations, ...aqara.integrations])];
+    hk.gestures.push(...aqara.gestures.map((gesture) => ({ ...gesture, sourceControlId: aqara.id })));
+    Object.assign(hk.existing, aqara.existing);
+    hk.notes = [...new Set([...hk.notes, ...aqara.notes])];
+    if (hk.maintenanceOnly && !aqara.maintenanceOnly) delete hk.maintenanceOnly;
+    const matched = new Set(Object.values(hk.existing).flatMap((handlers) => handlers.map(({ id }) => id)));
+    const related = new Map([...(hk.related ?? []), ...(aqara.related ?? [])].filter(({ id }) => !matched.has(id)).map((item) => [item.id, item]));
+    if (related.size || hk.related || aqara.related) hk.related = [...related.values()];
+    controls.delete(aqara.id);
   }
 }

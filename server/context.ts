@@ -6,6 +6,7 @@ import type { AiLedger } from "./ai/ledger.ts";
 import type { AiService } from "./ai/service.ts";
 import type { FetchLike } from "./ai/http.ts";
 import type { JevLedger } from "./jev/ledger.ts";
+import type { jevService } from "./jev/service.ts";
 import type { HaTargetResult } from "./config.ts";
 import type { HaReader } from "./ha/reader.ts";
 import type { HaRest } from "./ha/rest.ts";
@@ -35,6 +36,8 @@ export type AppDeps = {
   // Null when Home Assistant is not configured.
   ha: HaClient | null;
   rest: RestClient | null;
+  // Set explicitly by the production entry point. In-process fixtures may supply fake transports.
+  homeAssistantWrites?: boolean;
   // Optional legacy injection, never called during Apply.
   backup?: (name: string) => Promise<BackupResult>;
   // The local database, and the stores built on it.
@@ -55,6 +58,7 @@ export type AppDeps = {
 
 // What the route groups share, built once by createApp().
 export type AppContext = AppDeps & {
+  homeAssistantWrites: boolean;
   reader: HaReader;
   // Takes every secret out of a message (see redact.ts).
   redact: (text: string) => string;
@@ -64,6 +68,7 @@ export type AppContext = AppDeps & {
   ai: AiService;
   aiLedger: AiLedger;
   jevLedger: JevLedger;
+  jev: ReturnType<typeof jevService>;
   // Why Home Assistant can't be used, for the 503 answers.
   notConfigured: string;
 };

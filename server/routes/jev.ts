@@ -19,7 +19,7 @@ export function jevPageRoutes(ctx: AppContext): Hono {
       ledger: ctx.jevLedger,
       protect: ctx.protectSecret ?? (() => {}),
       redact: ctx.redact,
-      fetch: ctx.jevFetch,
+      service: ctx.jev,
       clock: ctx.clock,
       checkReaders: {
         buttons: (fresh) => ctx.reader.buttons(fresh),

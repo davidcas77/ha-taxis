@@ -1,6 +1,6 @@
 import type { AiEffort, ModelInfo } from "../../shared/ai.ts";
 import { failure, httpJson, mentions, type FetchLike, type HttpResult } from "./http.ts";
-import { AiError, type AiProvider, type ChatMessage, type CompleteRequest, type CompleteResult, type StopReason, type ToolCall } from "./types.ts";
+import { AiError, tokenUsage, type AiProvider, type ChatMessage, type CompleteRequest, type CompleteResult, type StopReason, type ToolCall } from "./types.ts";
 
 // Anthropic's Messages API and Models API over plain fetch.
 // https://platform.claude.com/docs/en/api/messages
@@ -39,7 +39,6 @@ type Block = Record<string, unknown>;
 type WireMessage = { role: "user" | "assistant"; content: string | Block[] };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
-const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 
 // Tool results go back in one user message together, which is how Anthropic
 // wants parallel tool calls answered.
@@ -99,7 +98,7 @@ export function parseAnthropicMessage(body: unknown): CompleteResult {
     text: texts.join(""),
     toolCalls,
     stop: stopReason(body.stop_reason),
-    usage: usage ? { input: count(usage.input_tokens), output: count(usage.output_tokens) } : { input: 0, output: 0, missing: true },
+    usage: tokenUsage(usage?.input_tokens, usage?.output_tokens),
     model: typeof body.model === "string" ? body.model : "",
     raw: body.content,
   };
@@ -116,7 +115,12 @@ export function anthropicProvider(cfg: { key: string; fetch?: FetchLike }): AiPr
       let after: string | undefined;
       // Newest first. A few pages are plenty: Anthropic lists tens of models.
       for (let page = 0; page < 5; page++) {
-        const res = await httpJson(f, `${ANTHROPIC_URL}/v1/models?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ""}`, { method: "GET", headers }, { ...opts, timeoutMs: 30_000, retryTransient: true });
+        const res = await httpJson(
+          f,
+          `${ANTHROPIC_URL}/v1/models?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ""}`,
+          { method: "GET", headers },
+          { ...opts, timeoutMs: 30_000, retryTransient: true },
+        );
         if (!res.ok) throw failure(res, opts);
         const body = res.body;
         if (!isRecord(body) || !Array.isArray(body.data)) throw new AiError("upstream", "Anthropic's model list wasn't in the shape Taxis expects.");

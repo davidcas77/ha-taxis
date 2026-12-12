@@ -191,7 +191,8 @@ function describe(h: Hierarchy, c: Change, key: string): { label: string; from: 
 }
 
 export function ChangesPage({ h }: { h: Hierarchy }) {
-  const { changes, version, removeChange, clearChanges, reload, busy } = useTaxis();
+  const { changes, version, removeChange, clearChanges, reload, busy, directEditingAvailable, generalLoaded } = useTaxis();
+  const readOnly = generalLoaded && !directEditingAvailable;
   const hasRename = changes.some((c) => c.kind === "entity" && c.after.new_entity_id !== undefined);
   const hasHelper = changes.some((c) => c.kind === "helper");
   const hasRecipe = changes.some((c) => (c.kind === "blueprint" || c.kind === "automation" || c.kind === "script") && !c.after.button_map);
@@ -221,7 +222,7 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
 
   const [historyVersion, setHistoryVersion] = useState(0);
   const apply = async () => {
-    if (busy || step === "applying") return;
+    if (busy || !directEditingAvailable || step === "applying") return;
     const titles = new Map(changes.map((c) => [c.id, title(h, c)]));
     setStep("applying");
     setError(null);
@@ -247,7 +248,11 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
     <Page width="3xl">
       <PageHeader
         title="Changes"
-        description="Edits made in Taxis wait here. Taxis shows the house as if they were done, but Home Assistant doesn't change until you apply them."
+        description={
+          readOnly
+            ? "Review proposed edits here. The local Taxis preview has read-only access to Home Assistant."
+            : "Edits made in Taxis wait here. Taxis shows the house as if they were done, but Home Assistant doesn't change until you apply them."
+        }
         actions={changes.length > 0 ? <Badge tone="warn">{changes.length} waiting</Badge> : undefined}
       />
 
@@ -268,7 +273,7 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
               const needed = closureFor(changes, [c.id]);
               const extra = needed.filter((x) => x.id !== c.id);
               const gate = gateFor(needed);
-              const blocked = busy || step !== "list" || gate.waiting.length > 0 || gate.unacknowledged.length > 0;
+              const blocked = !directEditingAvailable || busy || step !== "list" || gate.waiting.length > 0 || gate.unacknowledged.length > 0;
               const mine = only !== null && only.length === needed.length && needed.every((x) => only.includes(x.id)) && only.includes(c.id);
               return (
                 <li key={c.id}>
@@ -280,11 +285,13 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
                         disabled={blocked}
                         aria-label={`Apply: ${title(h, c)}${extra.length > 0 ? ` with ${extra.length} more` : ""}`}
                         title={
-                          gate.waiting.length > 0
-                            ? "Taxis is still looking for what uses the old id."
-                            : gate.unacknowledged.length > 0
-                              ? "Tick I understand first: some places have to be updated by hand."
-                              : "Apply just this change"
+                          readOnly
+                            ? "Home Assistant is read-only in this local preview."
+                            : gate.waiting.length > 0
+                              ? "Taxis is still looking for what uses the old id."
+                              : gate.unacknowledged.length > 0
+                                ? "Tick I understand first: some places have to be updated by hand."
+                                : "Apply just this change"
                         }
                         onClick={() => {
                           setOnly(needed.map((x) => x.id));
@@ -334,7 +341,7 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 tone="primary"
-                disabled={busy || gateAll.waiting.length > 0 || gateAll.unacknowledged.length > 0}
+                disabled={!directEditingAvailable || busy || gateAll.waiting.length > 0 || gateAll.unacknowledged.length > 0}
                 onClick={() => {
                   setOnly(null);
                   setStep("confirm");

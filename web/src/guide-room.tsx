@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, CircleCheck, LampDesk } from "lucide-react";
 import { GUIDE_GOALS, ROOM_PROFILES, type AreaGuideChoice, type AreaReadiness, type RoomAutomation, type RoomAutomationKey } from "../../shared/guide.ts";
 import type { GuideTestRecord } from "../../shared/guide-checks.ts";
@@ -84,6 +84,7 @@ export function RoomGuide({
   saveChoice,
   saveTest,
   saveAutomationTest,
+  overview,
 }: {
   h: Hierarchy;
   area: AreaReadiness;
@@ -96,6 +97,7 @@ export function RoomGuide({
   saveChoice: (choice: AreaGuideChoice) => Promise<string | null>;
   saveTest: (record: GuideTestRecord) => Promise<string | null>;
   saveAutomationTest: (automation: RoomAutomation, record: GuideTestRecord) => Promise<string | null>;
+  overview?: (open: (record: RoomRecord) => void) => ReactNode;
 }) {
   const { busy, changes, inventorySaving, parametersSaving } = useTaxis();
   const [selection, setSelection] = useState(() => initialSelection(area));
@@ -105,22 +107,31 @@ export function RoomGuide({
   const [viewVersion, setViewVersion] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const setup = useRef<HTMLDivElement>(null);
   const automation = area.automations.find(({ key }) => key === selection.record);
   const lockNavigation = busy || saving || inventorySaving || parametersSaving;
   const move = (next: RoomSelection, force = false) => {
-    if (!force && (lockNavigation || !confirmDraftNavigation())) return;
+    if (!force && (lockNavigation || !confirmDraftNavigation())) return false;
     setSelection(next);
     setShowDetails(true);
     setError(null);
     rememberRoomAutomationSelection(area.areaId, next);
+    return true;
   };
   const select = (record: RoomRecord) => {
     if (record === selection.record) {
       setShowDetails(true);
       rememberRoomAutomationSelection(area.areaId, selection);
-      return;
+      return true;
     }
-    move({ record, step: area.automations.find(({ key }) => key === record)?.stage === "changes" ? "review" : "equipment" });
+    return move({ record, step: area.automations.find(({ key }) => key === record)?.stage === "changes" ? "review" : "equipment" });
+  };
+  const openFromOverview = (record: RoomRecord) => {
+    if (!select(record)) return;
+    requestAnimationFrame(() => {
+      setup.current?.focus({ preventScroll: true });
+      setup.current?.scrollIntoView({ block: "start" });
+    });
   };
   const step = (next: RoomStep) => move({ ...selection, step: next });
   const backToList = () => {
@@ -152,6 +163,7 @@ export function RoomGuide({
   return (
     <>
       <PageHeader title={area.name} description={area.floor} icon={<LampDesk className="size-5 text-accent" aria-hidden />} />
+      {overview?.(openFromOverview)}
       <RecordsSplit
         paneDefault={300}
         paneMin={222}
@@ -218,7 +230,7 @@ export function RoomGuide({
                 <ChevronLeft className="size-4" aria-hidden /> Automations
               </Button>
             </div>
-            <div key={`${selection.record}:${selection.step}:${viewVersion}`} className="grid min-w-0 content-start gap-4 p-3 md:p-4">
+            <div key={`${selection.record}:${selection.step}:${viewVersion}`} ref={setup} tabIndex={-1} className="grid min-w-0 content-start gap-4 p-3 md:p-4">
               {automation ? (
                 <>
                   <div>

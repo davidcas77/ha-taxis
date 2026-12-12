@@ -1,5 +1,4 @@
 import type { AreaReadiness, GuideStage } from "../../shared/guide.ts";
-import type { HealthCheck, HealthFinding } from "../../shared/health.ts";
 import { helperExclusions } from "../../shared/helpers.ts";
 import { areaChoice, areaInventory, recipeWanted, tvOccupancyNotApplicable, type InventoryRow, type InventorySettings } from "../../shared/inventory.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
@@ -28,6 +27,8 @@ export function groupHomeRooms(h: Hierarchy, query: string): { id: string | null
     .filter((group) => group.rooms.length > 0)
     .map((group) => ({ ...group, rooms: group.rooms.sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.id, b.id)) }));
 }
+
+export const isEmptyRoom = (room: AreaNode) => room.deviceIds.length === 0 && room.entityIds.length === 0;
 
 const workOrder: readonly GuideStage[] = ["changes", "test", "recipes", "check", "helpers", "equipment", "unread"];
 
@@ -104,6 +105,11 @@ export function suggestHomeRooms(
           ? "a TV chosen to start occupancy"
           : null;
     const lights = inv.lights.some(available);
+    const lighting = room.automations.find(({ key }) => key === "motion_lights");
+    const existingLighting =
+      lighting?.installed ||
+      (lighting !== undefined && lighting.runtime !== "unknown") ||
+      lighting?.recipes.some(({ cell }) => Boolean(cell?.controlledBy.length));
     const canUse = (key: Parameters<typeof recipeWanted>[2]) => recipeWanted(inventory, room.areaId, key, h);
     const reasons: Pick<RoomSuggestion, "title" | "reason">[] = [];
     if (
@@ -113,7 +119,7 @@ export function suggestHomeRooms(
     )
       reasons.push({ title: "Explore humidity-controlled ventilation", reason: "A controllable fan and a humidity sensor are already reporting here." });
     if (sources && canUse("occupancy")) {
-      if (lights && canUse("motion_lights"))
+      if (lights && canUse("motion_lights") && !existingLighting)
         reasons.push({ title: "Explore automatic lighting", reason: `Controllable lights and ${sources} are already in this room.` });
       if (inv.thermostat.some(available) && canUse("area_climate"))
         reasons.push({ title: "Explore room climate", reason: `A climate control and ${sources} are already in this room.` });
@@ -126,31 +132,4 @@ export function suggestHomeRooms(
   }
   opportunities.sort((a, b) => b.matches - a.matches);
   return [...work, ...opportunities].slice(0, 3);
-}
-
-const priorityChecks = [
-  "references",
-  "conditions",
-  "automation-ids",
-  "automation-startup",
-  "groups",
-  "unavailable",
-  "automation-conflicts",
-  "lights",
-  "away-people",
-  "climate",
-  "setup",
-] as const satisfies readonly HealthCheck[];
-
-type HomeHealthGroup = { check: HealthCheck; count: number; errors: number; example: HealthFinding };
-
-export function groupHomeHealth(findings: readonly HealthFinding[]): HomeHealthGroup[] {
-  const groups: HomeHealthGroup[] = [];
-  for (const check of priorityChecks) {
-    const matching = findings.filter((finding) => finding.check === check && finding.severity !== "info");
-    if (matching.length === 0) continue;
-    const errors = matching.filter((finding) => finding.severity === "error");
-    groups.push({ check, count: matching.length, errors: errors.length, example: errors[0] ?? matching[0] });
-  }
-  return groups.sort((a, b) => Number(b.errors > 0) - Number(a.errors > 0));
 }

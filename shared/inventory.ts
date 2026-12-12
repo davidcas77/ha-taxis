@@ -175,7 +175,7 @@ function isHelper(e: EntityItem): boolean {
   return e.members.length > 0 || HELPER_PLATFORMS.has(e.platform);
 }
 
-function onCameraDevice(h: Hierarchy, e: EntityItem): boolean {
+export function onCameraDevice(h: Hierarchy, e: EntityItem): boolean {
   const device = e.deviceId ? h.devices[e.deviceId] : undefined;
   return Boolean(device?.entityIds.some((id) => h.entities[id]?.domain === "camera"));
 }

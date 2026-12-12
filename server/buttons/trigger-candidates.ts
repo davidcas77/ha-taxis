@@ -38,6 +38,7 @@ export const BUTTON_TRIGGER_INTEGRATIONS: ReadonlySet<string> = new Set([
   "zwave_js",
   "matter",
   "xiaomi_aqara",
+  "aqara_lanlink",
   "aqara", // custom Aqara integrations
   "xiaomi_ble",
   "bthome",

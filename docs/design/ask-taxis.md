@@ -27,16 +27,16 @@ Opening the panel and refreshing context are local Taxis requests, not provider
 calls. Page data is off by default. An area selector follows the selected area
 or an organized entity/device's effective area; users can change it. A projected
 JSON context can be inspected in the context chip's options. Pressing Send or
-Enter explicitly submits the message and selected context; no extra confirmation
-checkbox is required. Shift+Enter adds a newline. Context controls, model and
+Enter submits the message and selected context. The anonymous whole-home mode
+requires a separate approval for each question. Shift+Enter adds a newline. Context controls, model and
 token/cost details and administrative links are collapsed out of the main chat.
 The server authors that projection; callers cannot supply raw context, a system
 prompt, model, tools or URLs. A SHA-256 fingerprint rejects changes between
 preview and send. The fingerprint is a freshness check, not authentication;
 Ingress and the existing request-header guard remain the access boundary.
 
-General context includes public page instructions only. Data-enabled house
-context includes registry counts, not all rooms. Selected-area context includes
+General context includes public page instructions only. **House counts** includes
+registry totals. Selected-area context includes
 names/IDs, roles, availability/disabled/restored flags (60 entities maximum),
 capability counts, canonical helper plans and the guide's room type, selected
 goals and equipment assessment. Installed recipes are deliberately unverified.
@@ -47,8 +47,19 @@ characters, dropping entity and guide details if needed rather than silently
 expanding the scope. No raw state values, attributes, coordinates, YAML,
 credentials, device configuration or saved room-test notes are gathered.
 
-The user's question (2,000 characters maximum) and up to six recent conversation
-messages (2,000 characters each) are included. Context, questions, history and
+In Rooms, **Anonymous whole-home report** uses a separate projection from the
+live hierarchy and local readiness rules. Room numbers stay stable for the
+snapshot. The local key maps numbers to names and never goes to the provider.
+Up to 64 registered rooms fit in the report. Coverage, caps and any omitted goal
+or helper details are explicit. Numbers, equipment counts, fixed issue and goal
+categories and next-check kinds are the shared evidence. This route excludes
+Changes and other page data. The provider receives the current question without
+chat history. The context fingerprint covers the local key, the projected
+context and provider settings so a changed room mapping or model requires review.
+Installed recipe configuration and physical outcomes are unverified.
+
+The user's question is limited to 2,000 characters. Ordinary follow-ups include
+up to six recent messages, each limited to 2,000 characters. Context, questions, history and
 answers redact configured HA, AI and Jev credentials and common key patterns.
 User-provided text may contain other private information: the UI makes explicit
 that it is sent to the configured provider. This is not a complete DLP system.
@@ -81,7 +92,11 @@ adds `assistant_activity` without touching keys, guide records or Changes.
 `POST /api/assistant/context` prepares the local preview;
 `POST /api/assistant/ask` validates input and freshness and makes one model call.
 Both have 32 KiB body limits and the shared cross-site header guard. There is
-no background worker or scheduled AI analysis.
+no scheduled Ask Taxis worker. The opt-in Strong Home ranking and AI-assisted
+Home investigation use separate triggers and anonymous case projections. Home
+monitoring, local planning and retained trace checks need no provider. Optional
+night-route drafting sends only the plan source category, rule coverage category
+and whether two inputs are linked.
 
 Automated checks use fake provider responses and intercepted browser requests
 against the dummy HA. They validate contract, privacy, routing and UI behavior,

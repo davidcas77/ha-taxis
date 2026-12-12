@@ -6,7 +6,7 @@ import { jevCheckQueue } from "./jev-check-queue.ts";
 import { useTaxis } from "./state.tsx";
 import { Button, inputClass } from "./ui.tsx";
 
-export function JevSection({ focus = false }: { focus?: boolean }) {
+export function JevSection({ focus = false, onSettingsSaved }: { focus?: boolean; onSettingsSaved: () => void }) {
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     if (focus) section.current?.focus();
@@ -48,6 +48,7 @@ export function JevSection({ focus = false }: { focus?: boolean }) {
           saved={saved}
           onSaved={(value) => {
             jevCheckQueue.settingsChanged();
+            onSettingsSaved();
             setSaved(value);
             setGeneration((n) => n + 1);
           }}
@@ -173,7 +174,7 @@ function JevForm({ saved, onSaved, reload }: { saved: JevView; onSaved: (v: JevV
       </div>
       <p className="text-xs text-muted">
         The limit counts every outgoing attempt, including connection tests and failed requests, per calendar month (UTC). It is separate from the other AI
-        service's spending cap. Automatic checks run only for supported items you open or refresh.
+        service's spending cap. Item checks run when you open or refresh supported items. Background ranking needs separate permission in Home investigation.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button

@@ -248,6 +248,18 @@ describe("1: references to entities that do not exist", () => {
     expect(one(r, "references:automation:t").entities).toEqual(["light.c1", "light.c2", "sensor.t1", "sensor.t2"]);
   });
 
+  it("reports missing event and switch targets while accepting their dotted selectors", () => {
+    const config = (button: string, test: string) => ({
+      triggers: [{ trigger: "event.received", target: { entity_id: button }, options: { event_type: ["pressed"] } }],
+      conditions: [{ condition: "switch.is_on", target: { entity_id: test } }],
+    });
+    const r = check([autoEntity("present"), autoEntity("missing"), { id: "event.button", state: "unknown" }, { id: "switch.lamp", state: "unavailable" }], {
+      items: [automation("present", config("event.button", "switch.lamp")), automation("missing", config("event.gone", "switch.gone"))],
+    });
+    expect(ids(r, "references")).toEqual(["references:automation:missing"]);
+    expect(one(r, "references:automation:missing").entities).toEqual(["event.gone", "switch.gone"]);
+  });
+
   it("counts a disabled entity as there, and leaves the recipes' own automations to the setup check", () => {
     const r = check([light("living_spots", { disabled: true }), { id: "automation.taxis_occupancy_living", state: "on", area: null, triggered: H }], {
       items: [
@@ -374,6 +386,29 @@ describe("3: automation activity", () => {
   it("points at the stored automation when Taxis has read it", () => {
     const r = check([autoEntity("a", { state: "off" })], { items: [automation("a", {}, "Kitchen lights")] });
     expect(one(r, "activity:automation.a:off").item).toEqual({ kind: "automation", id: "a", name: "Kitchen lights", entityId: "automation.a" });
+  });
+});
+
+describe("Reference roles", () => {
+  it("identifies which missing entities appear as triggers and action targets", () => {
+    const r = check([autoEntity("a")], {
+      items: [
+        automation("a", {
+          trigger: [{ platform: "state", entity_id: "event.old" }],
+          action: [{ service: "light.turn_on", target: { entity_id: "light.gone" }, data: { brightness: "{{ states('sensor.level') }}" } }],
+        }),
+      ],
+    });
+    expect(one(r, "references:automation:a").referenceRoles).toEqual({
+      "event.old": ["trigger"],
+      "light.gone": ["target"],
+      "sensor.level": [],
+    });
+    expect(one(r, "references:automation:a").referenceReview).toEqual({
+      "event.old": { locations: [{ role: "trigger", path: "Trigger 1 · entity_id" }], otherUses: false },
+      "light.gone": { locations: [{ role: "target", path: "Action 1 · target · entity_id" }], otherUses: false },
+      "sensor.level": { locations: [], otherUses: true },
+    });
   });
 });
 
@@ -564,7 +599,7 @@ describe("6: several automations switching the same lights", () => {
     });
     const f = by(r, "lights")[0];
     expect(f).toMatchObject({ severity: "warning", area: "living_room", entity: "light.living_spots", entities: ["light.living_spots"] });
-    expect(f.detail).toMatch(/Sunset and Midnight both turn the same lights/);
+    expect(f.detail).toMatch(/Sunset and Midnight may both turn the same lights/);
     expect(by(r, "lights")).toHaveLength(1);
   });
 
@@ -1492,12 +1527,28 @@ describe("groups that point at entities that don't exist", () => {
     const f = one(r, "groups:light.balcony_all");
     expect(f.title).toBe("balcony all is unavailable and its members can't be read");
     expect(f.entities).toEqual(["light.balcony_all"]);
-    expect(f.detail).toMatch(/probably all gone/);
+    expect(f.detail).toMatch(/did not provide a member list/);
+    expect(f.fix).toBeUndefined();
   });
 
   it("is not raised for a group that works though it reports no members, or for one that is disabled", () => {
     expect(ids(check([group("quiet", undefined, { state: "on" })]), "groups")).toEqual([]);
     expect(ids(check([group("off", ["light.gone"], { disabled: true })]), "groups")).toEqual([]);
+  });
+
+  it("reports a missing member and an unavailable member even while the group is off", () => {
+    const r = check([
+      light("working", { state: "off" }),
+      light("down", { state: "unavailable" }),
+      light("unknown", { state: "unknown" }),
+      group("pair", ["light.working", "light.gone", "light.down", "light.unknown"], { state: "off" }),
+    ]);
+    const f = one(r, "groups:light.pair");
+    expect(f.title).toBe("pair has missing and unavailable members");
+    expect(f.entities).toEqual(["light.pair", "light.gone", "light.down"]);
+    expect(f.detail).toContain("The group currently reports off.");
+    expect(f.detail).toContain("light.gone is not in Home Assistant");
+    expect(f.detail).toContain("light.down exists but reports unavailable");
   });
 
   it("is raised for a group of any platform that lists members that are gone", () => {

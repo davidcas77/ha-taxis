@@ -9,7 +9,7 @@ fixed checkout directory.
 Start the fake Home Assistant and a built Taxis first, for example:
   npm run build
   MOCK_HA_PORT=8134 npx tsx scripts/mock-ha.ts &
-  HA_URL=http://localhost:8134 HA_TOKEN=mock PORT=8109 TAXIS_DATA_DIR=$(mktemp -d) node dist/server.js &
+  HA_URL=http://localhost:8134 HA_TOKEN=mock TAXIS_MOCK_WRITES=1 PORT=8109 TAXIS_DATA_DIR=$(mktemp -d) node dist/server.js &
   TAXIS_TEST_URL=http://localhost:8109 python3 scripts/browser-regression.py
 """
 import os

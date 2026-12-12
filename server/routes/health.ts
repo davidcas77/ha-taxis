@@ -1,14 +1,25 @@
 import { Hono } from "hono";
 
-import { runHealth, type HealthReportResponse } from "../../shared/health.ts";
-import { roomLightControllers, type RoomLightControllersResponse } from "../../shared/health/lights.ts";
+import type { HealthRepairsResponse, HealthReportResponse } from "../../shared/health.ts";
+import { reviewNightRoute, roomLightControllers, type RoomLightControllersResponse } from "../../shared/health/lights.ts";
+import {
+  nightRouteFields,
+  validNightRouteId,
+  type NightRouteField,
+  type NightRouteReviewRequest,
+  type NightRouteReviewResponse,
+} from "../../shared/night-route-review.ts";
 import type { HealthResponse } from "../../shared/types.ts";
 import type { AppContext } from "../context.ts";
 import { healthSnapshot } from "../health/assemble.ts";
-import { publicChange } from "../changes/store.ts";
+import { listHealthRepairs } from "../health/repairs.ts";
+import { homeObserverForContext } from "../health/home-observer.ts";
+import { readHealthReport } from "../health/read-report.ts";
+import { helperConsumersRoutes } from "./helper-consumers.ts";
+import { motionGroupObservationRoutes } from "./motion-group-observation.ts";
 
 export function healthRoutes(ctx: AppContext): Hono {
-  const { reader, settings, changes, ha, rest, target, mode, version } = ctx;
+  const { reader, settings, ha, rest, target, mode, version } = ctx;
   const app = new Hono();
 
   // Is Taxis up, and can it reach Home Assistant at all?
@@ -48,6 +59,52 @@ export function healthRoutes(ctx: AppContext): Hono {
     }
   });
 
+  app.get("/health/night-route-review", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!ha || !rest) return c.json<NightRouteReviewResponse>({ ok: false, error: ctx.notConfigured }, 503);
+    const fields = Object.keys(nightRouteFields) as NightRouteField[];
+    const query = c.req.queries();
+    const allowed = new Set(["from", "to", ...fields]);
+    const request = c.req.query() as NightRouteReviewRequest;
+    if (
+      Object.entries(query).some(([field, entries]) => !allowed.has(field) || entries.length !== 1) ||
+      [request.from, request.to].some((id) => !id || id.length > 255 || /[\x00-\x1f\x7f]/.test(id)) ||
+      request.from === request.to ||
+      fields.some((field) => (request[field] !== "" || field === "contact" || field === "strip") && !validNightRouteId(field, request[field] ?? ""))
+    )
+      return c.json<NightRouteReviewResponse>({ ok: false, error: "The night route links are invalid." }, 400);
+    const ids = fields.map((field) => request[field]).filter(Boolean);
+    if (new Set(ids).size !== ids.length) return c.json<NightRouteReviewResponse>({ ok: false, error: "Choose distinct entities for each signal." }, 400);
+    try {
+      const { read } = await reader.read(true);
+      const snapshot = await reader.references(read, true);
+      const changes = ctx.changes.list();
+      return c.json<NightRouteReviewResponse>(
+        reviewNightRoute(
+          {
+            snapshot: healthSnapshot(read.raw, read.live, snapshot, null),
+            inventory: settings.inventory(),
+            naming: settings.naming(),
+            parameters: settings.parameters(),
+            changes,
+            now: ctx.clock(),
+          },
+          request,
+        ),
+      );
+    } catch (e) {
+      ctx.logger.error("Reading night route controllers failed", ctx.errorText(e));
+      return c.json<NightRouteReviewResponse>({ ok: false, error: "Home Assistant could not verify the night route." }, 502);
+    }
+  });
+
+  app.get("/health/repairs", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!ha) return c.json<HealthRepairsResponse>({ ok: false, error: ctx.notConfigured }, 503);
+    const result = await listHealthRepairs(ha, ctx.redact);
+    return c.json<HealthRepairsResponse>(result, result.ok ? 200 : 502);
+  });
+
   // Health: rule-based checks over the home as Home Assistant holds it (not the
   // preview): entities nothing answers for, references to what is gone, forgotten
   // automations, and the state of Taxis's own setup. Read-only: it reads what the
@@ -59,19 +116,8 @@ export function healthRoutes(ctx: AppContext): Hono {
     const refresh = c.req.query("refresh") === "1";
     const num = (name: string) => (c.req.query(name) ? Number(c.req.query(name)) : undefined);
     try {
-      const { read, cached } = await reader.read(refresh);
-      const snap = await reader.references(read, refresh);
-      const blueprints = await reader.blueprints(read, refresh);
-      const report = runHealth({
-        snapshot: healthSnapshot(read.raw, read.live, snap, blueprints),
-        inventory: settings.inventory(),
-        naming: settings.naming(),
-        parameters: settings.parameters(),
-        changes: changes.list().map(publicChange),
-        now: ctx.clock(),
-        options: { unavailableHours: num("unavailableHours"), staleDays: num("staleDays") },
-      });
-      return c.json<HealthReportResponse>({ ok: true, report, cached: cached && !refresh });
+      const { report, cached } = await readHealthReport(ctx, refresh, { unavailableHours: num("unavailableHours"), staleDays: num("staleDays") });
+      return c.json<HealthReportResponse>({ ok: true, report, cached });
     } catch (e) {
       const message = ctx.errorText(e);
       ctx.logger.error("Running the health checks failed", message);
@@ -79,5 +125,8 @@ export function healthRoutes(ctx: AppContext): Hono {
     }
   });
 
+  app.route("/", homeObserverForContext(ctx));
+  app.route("/", helperConsumersRoutes(ctx));
+  app.route("/", motionGroupObservationRoutes(ctx));
   return app;
 }
