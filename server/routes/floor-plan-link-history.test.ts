@@ -68,6 +68,7 @@ describe("whole-drawing linked channel history", () => {
         summary(balcony, "contact", "living_room", "changed", 2),
         summary(relay, "switch", null, "steady"),
       ],
+      interruptions: { total: 0, recent: [] },
     });
     expect(t.read).toHaveBeenCalledExactlyOnceWith(true);
     expect(t.fetcher).toHaveBeenCalledExactlyOnceWith(
@@ -76,6 +77,88 @@ describe("whole-drawing linked channel history", () => {
     );
     expect(t.command).not.toHaveBeenCalled();
     expect(t.write).not.toHaveBeenCalled();
+  });
+
+  it("combines eligible transitions across Recorder chunks and preserves each channel's history and live flags", async () => {
+    const t = fixture();
+    const extras = ["switch.extra_first", "switch.extra_second"];
+    extras.forEach((id) => t.add(id));
+    const live = t.raw.states.find(({ entity_id }) => entity_id === presence)!;
+    live.state = "unavailable";
+    live.last_changed = "2026-03-06T00:00:04.000Z";
+    fixtureHistory(t, {
+      [main]: [recorded(main, "off", 0), recorded(main, "unavailable", 60), recorded(main, "unknown", 61), recorded(main, "off", 70)],
+      [balcony]: [recorded(balcony, "on", 0), recorded(balcony, "unavailable", 180)],
+      [presence]: [recorded(presence, "off", 0), recorded(presence, "unknown", 62), recorded(presence, "unknown", 62)],
+      [relay]: [recorded(relay, "off", 0), recorded(relay, "unavailable", 60)],
+    });
+    const result = await (await t.get([...fixtureIds, ...extras])).json();
+    expect(t.fetcher.mock.calls.map(([url]) => new URL(String(url)).searchParams.get("filter_entity_id")?.split(","))).toEqual([
+      expect.arrayContaining([main, balcony, relay]),
+      [presence],
+    ]);
+    expect(result.interruptions).toEqual({ total: 1, recent: [{ at: historyTime(60), channelCount: 3, areaCount: 2 }] });
+    expect(result.channels.find((row: { entityId: string }) => row.entityId === presence)).toEqual(
+      expect.objectContaining({ status: "steady", changeCount: 0, knownMs: 62_000, hasGaps: true, currentUnavailable: true }),
+    );
+    expect(t.command).not.toHaveBeenCalled();
+    expect(t.write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["carry-in outage", [recorded(balcony, "unavailable", 0), recorded(balcony, "unknown", 60)]],
+    ["first known timestamp missing", [recorded(balcony, "unavailable", 60)]],
+    ["attribute update", [recorded(balcony, "off", 0), { ...recorded(balcony, "unknown", 50), last_updated: historyTime(60) }]],
+    ["restored row", [recorded(balcony, "off", 0), { ...recorded(balcony, "unknown", 60), attributes: { restored: true } }]],
+    ["class mismatch", [recorded(balcony, "off", 0), { ...recorded(balcony, "unknown", 60), attributes: { device_class: "motion" } }]],
+    ["malformed time", [recorded(balcony, "off", 0), { ...recorded(balcony, "unknown", 60), last_changed: "bad time", last_updated: historyTime(60) }]],
+    ["ambiguous same-time rows", [recorded(balcony, "off", 0), recorded(balcony, "unavailable", 60), recorded(balcony, "unknown", 60)]],
+    ["unreliable previous state", [recorded(balcony, "off", 0), recorded(balcony, "bad state", 55), recorded(balcony, "unknown", 60)]],
+    ["invalid entire batch", [recorded(balcony, "off", 0), recorded(balcony, "unavailable", 60), recorded("light.foreign", "off", 61)]],
+  ])("excludes an interruption candidate with a %s", async (_label, balconyRows) => {
+    const t = fixture();
+    fixtureHistory(t, {
+      [presence]: [recorded(presence, "off", 0), recorded(presence, "unavailable", 60)],
+      [main]: [recorded(main, "off", 0), recorded(main, "unknown", 60)],
+      [balcony]: balconyRows,
+    });
+    const result = await (await t.get([presence, main, balcony])).json();
+    expect(result.interruptions).toEqual({ total: 0, recent: [] });
+  });
+
+  it("requires distinct channels with known areas and skips an unrelated early event without chaining the next event", async () => {
+    const t = fixture();
+    const first = [recorded(motion, "off", 0), recorded(motion, "unavailable", 30), recorded(motion, "off", 40), recorded(motion, "unavailable", 60)];
+    const second = [recorded(main, "off", 0), recorded(main, "unavailable", 150)];
+    fixtureHistory(t, {
+      [motion]: first,
+      [main]: second,
+      [contact]: [recorded(contact, "off", 0), recorded(contact, "unavailable", 90)],
+      [relay]: [recorded(relay, "off", 0), recorded(relay, "unavailable", 80)],
+      [balcony]: [recorded(balcony, "off", 0), recorded(balcony, "unavailable", 180)],
+      [presence]: [recorded(presence, "off", 0), recorded(presence, "unavailable", 181)],
+    });
+    const noMatch = await (await t.get([motion, main, relay])).json();
+    expect(noMatch.interruptions).toEqual({ total: 0, recent: [] });
+    const sameArea = await (await t.get([motion, main, contact])).json();
+    expect(sameArea.interruptions).toEqual({ total: 0, recent: [] });
+    const match = await (await t.get([motion, main, relay, balcony, presence])).json();
+    expect(match.interruptions).toEqual({ total: 1, recent: [{ at: historyTime(60), channelCount: 3, areaCount: 2 }] });
+  });
+
+  it("counts every matched window and includes only the ten newest timestamp-and-count summaries", async () => {
+    const t = fixture();
+    const ids = [balcony, main, motion];
+    const seconds = Array.from({ length: 12 }, (_, i) => (i + 1) * 600);
+    fixtureHistory(t, Object.fromEntries(ids.map((id) => [id, seconds.flatMap((at) => [recorded(id, "off", at - 5), recorded(id, "unavailable", at)])])));
+    const result = await (await t.get(ids)).json();
+    expect(result.interruptions).toEqual({
+      total: 12,
+      recent: seconds
+        .slice(2)
+        .reverse()
+        .map((at) => ({ at: historyTime(at), channelCount: 3, areaCount: 2 })),
+    });
   });
 
   it("checks bounds, header, media type and exact request shape before contacting HA", async () => {
@@ -290,6 +373,21 @@ function deferred<T>() {
     resolve = settle;
   });
   return { promise, resolve };
+}
+
+function historyTime(seconds: number) {
+  return new Date(Date.parse(from) + seconds * 1000).toISOString();
+}
+
+function recorded(entity_id: string, state: string, seconds: number) {
+  return { entity_id, state, last_changed: historyTime(seconds) };
+}
+
+function fixtureHistory(t: ReturnType<typeof fixture>, rows: Record<string, unknown[]>) {
+  t.fetcher.mockImplementation(async (url) => {
+    const ids = new URL(String(url)).searchParams.get("filter_entity_id")!.split(",");
+    return Response.json(ids.map((id) => rows[id] ?? []));
+  });
 }
 
 function summary(

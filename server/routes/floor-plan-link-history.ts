@@ -13,6 +13,7 @@ import type { EntityItem } from "../../shared/types.ts";
 import type { AppContext } from "../context.ts";
 import { floorPlanLinkHistoryPath, FLOOR_PLAN_LINK_HISTORY_WINDOW_MS, MAX_FLOOR_PLAN_LINK_HISTORY_CHUNK } from "../ha/floor-plan-link-history.ts";
 import { ROOM_OCCUPANCY_RECORDER_SETTLE_MS } from "../ha/room-occupancy-history.ts";
+import { summarizeFloorPlanInterruptions, type FloorPlanUnavailability } from "../health/floor-plan-interruptions.ts";
 import { observeRoomWalkthrough } from "../health/room-walkthrough.ts";
 
 type Context = Pick<AppContext, "ha" | "rest" | "clock" | "redact"> & { reader: Pick<AppContext["reader"], "read" | "backgroundReadGuard"> };
@@ -105,6 +106,7 @@ export function floorPlanLinkHistoryRoutes({ ha, rest, clock, reader, redact }: 
         const from = new Date(start).toISOString();
         const until = new Date(end).toISOString();
         const pending = historyBatches(eligible);
+        const unavailability: FloorPlanUnavailability[] = [];
         for (let count = 1; pending.length && count <= MAX_RECORDER_READS && !signal.aborted; count++) {
           if (!stillCurrent()) return c.json<FloorPlanLinkHistoryResponse>(duringApply, 409);
           const batch = pending.shift()!;
@@ -126,6 +128,10 @@ export function floorPlanLinkHistoryRoutes({ ha, rest, clock, reader, redact }: 
                   batch.map(({ entity }) => ({ entity, kind: "light" })),
                   start,
                   end,
+                  (entityId, at) => {
+                    const areaId = channels.get(entityId)?.areaId;
+                    if (areaId != null) unavailability.push({ entityId, areaId, at });
+                  },
                 )
               : null;
           const capped = response?.status === 206 || response?.status === 413 || evidence?.kind === "history-limited";
@@ -144,7 +150,13 @@ export function floorPlanLinkHistoryRoutes({ ha, rest, clock, reader, redact }: 
           }
         }
         if (!stillCurrent()) return c.json<FloorPlanLinkHistoryResponse>(duringApply, 409);
-        return c.json<FloorPlanLinkHistoryResponse>({ ok: true, from, until, channels: [...channels.values()] });
+        return c.json<FloorPlanLinkHistoryResponse>({
+          ok: true,
+          from,
+          until,
+          channels: [...channels.values()],
+          interruptions: summarizeFloorPlanInterruptions(unavailability),
+        });
       } catch {
         if (!stillCurrent()) return c.json<FloorPlanLinkHistoryResponse>(duringApply, 409);
         return c.json<FloorPlanLinkHistoryResponse>({ ok: false, error: "Taxis could not verify the linked Home Assistant channels." }, 502);

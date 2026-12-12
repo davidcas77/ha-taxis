@@ -4,6 +4,7 @@ import { isHelperEntity } from "./roles.ts";
 import type { EntityItem, Hierarchy } from "./types.ts";
 
 export const MAX_FLOOR_PLAN_LINK_HISTORY_CHANNELS = 64;
+export const MAX_FLOOR_PLAN_LINK_INTERRUPTION_SUMMARIES = 10;
 export type FloorPlanHistoryKind = "light" | "switch" | "motion" | "presence" | "contact" | "tilt";
 export type FloorPlanHistorySkipReason =
   | "missing"
@@ -77,4 +78,8 @@ export type FloorPlanLinkHistoryChannel = {
   currentUnavailable: boolean;
 };
 
-export type FloorPlanLinkHistoryResponse = { ok: false; error: string } | { ok: true; from: string; until: string; channels: FloorPlanLinkHistoryChannel[] };
+export type FloorPlanLinkInterruption = { at: string; channelCount: number; areaCount: number };
+export type FloorPlanLinkInterruptions = { total: number; recent: FloorPlanLinkInterruption[] };
+
+export type FloorPlanLinkHistoryResponse =
+  { ok: false; error: string } | { ok: true; from: string; until: string; channels: FloorPlanLinkHistoryChannel[]; interruptions: FloorPlanLinkInterruptions };
