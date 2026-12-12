@@ -1,9 +1,5 @@
-import type { PlanFloor, PlanRoom } from "../../shared/floor-plan.ts";
-import type { EntityItem, Hierarchy } from "../../shared/types.ts";
-import type { inspectFloor } from "./floor-plan-geometry.ts";
 import { DEFAULT_NIGHT_ROUTE, type NightRouteLimits, type NightRoutePolicy } from "./floor-plan-night-route-yaml.ts";
 
-type Geometry = ReturnType<typeof inspectFloor>;
 export type ShadowPlanStatus = "file" | "current" | "stale" | "unavailable";
 export type RuleCoverage = "unchecked" | "unknown" | "possible overlap" | "none reported";
 export type ShadowInputs = {
@@ -75,62 +71,5 @@ export function evaluateNightRoute(
   return {
     result: "Would turn on the strip" as const,
     reason: "The simulated route conditions passed. Review any indirect or unreadable controllers before changing behavior.",
-  };
-}
-
-function usable(h: Hierarchy, id: string | null, role: EntityItem["role"], domain: string) {
-  const item = id && Object.hasOwn(h.entities, id) ? h.entities[id] : undefined;
-  return item?.inRegistry && !item.disabled && !item.restored && !item.maintenance && item.role === role && item.domain === domain ? item : undefined;
-}
-
-export function nightRouteLinks(
-  h: Hierarchy,
-  floor: PlanFloor,
-  room: PlanRoom,
-  geometry: Geometry,
-  channels: ReadonlyMap<string, number>,
-  areas: ReadonlyMap<string, number>,
-  contacts: ReadonlyMap<string, number>,
-) {
-  const areaFor = (item: PlanRoom) => (item.areaId && Object.hasOwn(h.areas, item.areaId) && areas.get(item.areaId) === 1 ? h.areas[item.areaId] : undefined);
-  const destination = areaFor(room);
-  const routes = geometry.openings.flatMap(({ opening, roomIds, geometry }) => {
-    if (!destination || geometry !== "Shared span" || !roomIds.includes(room.id) || !["Door", "Sliding door"].includes(opening.kind)) return [];
-    const other = floor.rooms.find((item) => item.id !== room.id && roomIds.includes(item.id));
-    if (!other || !areaFor(other)) return [];
-    const linked = opening.signals.filter(({ kind }) => kind === "Contact");
-    if (linked.length !== 1) return [];
-    const contact = usable(h, linked[0].entityId, "opening", "binary_sensor");
-    return contact ? [{ id: opening.id, from: other, contact, inverted: linked[0].inverted === true, unique: contacts.get(contact.entityId) === 1 }] : [];
-  });
-  const fixtures = geometry.objects.filter(({ roomIds, object }) => roomIds.length === 1 && roomIds.includes(room.id) && object.fixture);
-  const strips = fixtures.flatMap(({ object }) => {
-    if (!destination || !object.strip || !object.entityId || channels.get(object.entityId) !== 1) return [];
-    const item = usable(h, object.entityId, "light", "light");
-    return item && item.areaId === destination.id && item.platform !== "group" && !item.members.length ? [item] : [];
-  });
-  const otherFixtures = fixtures.flatMap(({ object }) => {
-    if (object.strip || !object.entityId || channels.get(object.entityId) !== 1) return [];
-    const item = usable(h, object.entityId, "light", "light") ?? usable(h, object.entityId, "switch", "switch");
-    return item?.areaId === destination?.id && item ? [item] : [];
-  });
-  const sensors = (role: "motion" | "illuminance", domain: "binary_sensor" | "sensor") =>
-    (destination?.entityIds ?? []).flatMap((id) => {
-      const item = usable(h, id, role, domain);
-      return item?.areaId === destination?.id && item ? [item] : [];
-    });
-  const placed = new Set(geometry.objects.filter(({ roomIds }) => roomIds.length === 1 && roomIds.includes(room.id)).map(({ object }) => object.entityId));
-  const pauses = Object.values(h.entities).filter(
-    (item) => usable(h, item.entityId, item.role, "input_boolean") && (item.areaId === null || item.areaId === destination?.id),
-  );
-  return {
-    destination,
-    routes,
-    strips,
-    otherFixtures,
-    pauses,
-    motion: sensors("motion", "binary_sensor"),
-    illuminance: sensors("illuminance", "sensor"),
-    placed,
   };
 }

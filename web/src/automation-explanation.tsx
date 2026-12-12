@@ -13,6 +13,7 @@ import type {
 import { organizeEntityType } from "../../shared/organize.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
+import { LuxComparison } from "./automation-explanation-lux.tsx";
 import type { Route } from "./route.ts";
 import { Button } from "./ui.tsx";
 
@@ -190,7 +191,7 @@ function StepEvidence({ step, h, go }: { step: AutomationRunStep; h: Hierarchy; 
   );
 }
 
-function RunEvidence({ run, h, go }: { run: AutomationRun; h: Hierarchy; go: (route: Route) => void }) {
+function RunEvidence({ run, h, go, automationId }: { run: AutomationRun; h: Hierarchy; go: (route: Route) => void; automationId: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface px-3 py-2 wrap-anywhere">
       <div>
@@ -211,6 +212,17 @@ function RunEvidence({ run, h, go }: { run: AutomationRun; h: Hierarchy; go: (ro
           {run.steps.map((step, index) => (
             <li key={`${step.path}:${index}`}>
               <StepEvidence step={step} h={h} go={go} />
+              {step.kind === "condition" && step.canCompareLux && run.outcome !== "not_triggered" && (
+                <LuxComparison
+                  key={`${automationId}:${run.id}:${step.at}`}
+                  automationId={automationId}
+                  runId={run.id}
+                  startedAt={run.startedAt}
+                  step={step}
+                  areaId={run.lightingAreaId}
+                  h={h}
+                />
+              )}
             </li>
           ))}
         </ol>
@@ -312,7 +324,7 @@ export function AutomationExplanation({ h, entity, go }: { h: Hierarchy; entity:
                 {!busy &&
                   run &&
                   (run.ok ? (
-                    <RunEvidence run={run.run} h={h} go={go} />
+                    <RunEvidence run={run.run} h={h} go={go} automationId={entity.entityId} />
                   ) : (
                     <p role="status" className="text-sm text-muted">
                       {run.error}

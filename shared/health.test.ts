@@ -404,6 +404,11 @@ describe("Reference roles", () => {
       "light.gone": ["target"],
       "sensor.level": [],
     });
+    expect(one(r, "references:automation:a").referenceReview).toEqual({
+      "event.old": { locations: [{ role: "trigger", path: "Trigger 1 · entity_id" }], otherUses: false },
+      "light.gone": { locations: [{ role: "target", path: "Action 1 · target · entity_id" }], otherUses: false },
+      "sensor.level": { locations: [], otherUses: true },
+    });
   });
 });
 

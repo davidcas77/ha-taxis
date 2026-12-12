@@ -40,6 +40,20 @@ class HelperObservationRegression(unittest.TestCase):
             expect(result).to_contain_text("Group changes · On 1")
             expect(result).to_contain_text("local time")
             self.assertGreaterEqual(panel.locator("time[datetime]").count(), 5)
+
+            properties = page.get_by_role("region", name="Properties", exact=True)
+            launcher = page.get_by_role("button", name="Ask Taxis", exact=True)
+            expect(launcher).to_be_visible()
+            properties.evaluate("element => { element.scrollTop = element.scrollHeight; }")
+            clearance = launcher.bounding_box()["y"]
+            last_note = result.get_by_text("Compared the group with its current inputs.", exact=False)
+            registry = properties.get_by_text("Edit registry details", exact=True)
+            for content in [last_note, registry]:
+                expect(content).to_be_in_viewport(ratio=1)
+                bounds = content.bounding_box()
+                self.assertIsNotNone(bounds)
+                self.assertLessEqual(bounds["y"] + bounds["height"], clearance - 4)
+
             bounds = panel.bounding_box()
             self.assertIsNotNone(bounds)
             self.assertGreaterEqual(bounds["x"], 0)

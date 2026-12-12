@@ -22,6 +22,7 @@ import { RECIPES, SETTINGS, useTaxis, type Route } from "./state.tsx";
 import { DataTable, type Column } from "./data-table.tsx";
 import { groupMissingReferences, HEALTH_SEVERITY_RANK, homeAssistantFindingPath, type FindingRow } from "./health-findings.ts";
 import { HealthRepairsPanel, HealthRepairsProvider, useHealthRepairs } from "./health-repairs.tsx";
+import { MissingReferenceComparison, type MissingReferenceEvidence } from "./missing-reference-review.tsx";
 import { timeAgo } from "./time.ts";
 import { Badge, Button, EmptyState, Page, PageHeader, TONE_TEXT, Toolbar, inputClass, toneOfSeverity } from "./ui.tsx";
 
@@ -149,12 +150,14 @@ export function FindingsTable({
   go,
   showArea = true,
   search,
+  referenceEvidence,
 }: {
   h: Hierarchy;
   findings: HealthFinding[];
   go: (r: Route) => void;
   showArea?: boolean;
   search?: { value: string; onChange: (value: string) => void; placeholder?: string; label?: string };
+  referenceEvidence?: MissingReferenceEvidence & { findings: readonly HealthFinding[] };
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const rows = useMemo(() => groupMissingReferences(findings), [findings]);
@@ -269,7 +272,16 @@ export function FindingsTable({
       rowDetail={(f) =>
         open.has(f.id) ? (
           <div className="bg-sunken/50 px-3 pb-3 pt-1">
-            {f.related ? (
+            {f.related && f.entity && referenceEvidence && f.related.some((finding) => finding.referenceReview?.[f.entity!]) ? (
+              <MissingReferenceComparison
+                key={h.fetchedAt + ":" + referenceEvidence.reportRead + ":" + f.entity}
+                h={h}
+                id={f.entity}
+                findings={referenceEvidence.findings}
+                evidence={referenceEvidence}
+                go={go}
+              />
+            ) : f.related ? (
               <div className="flex max-w-[80ch] flex-col gap-2">
                 <p>{f.detail}</p>
                 <ul aria-label="Affected items" className="divide-y divide-line">
@@ -497,6 +509,7 @@ export function HealthPage({ h, go, initialCheck = "all" }: { h: Hierarchy; go: 
               findings={shown}
               go={go}
               search={{ value: query, onChange: setQuery, label: "Search health findings", placeholder: "Name or entity id" }}
+              referenceEvidence={{ reportRead: report.readAt, checking: loading || Boolean(error), findings }}
             />
           )}
 

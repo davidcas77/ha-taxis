@@ -1,3 +1,5 @@
+import type { EntityItem } from "./types.ts";
+
 export type AutomationTarget = { kind: "entity" | "device" | "area" | "floor" | "label"; id: string };
 
 export type AutomationConfiguration = {
@@ -20,6 +22,7 @@ export type AutomationRunStep = { at: string; path: string } & (
       error: boolean;
       reading: { value: number; below: number | null; above: number | null; unit: string | null } | null;
       state: { actual: string; wanted: string } | null;
+      canCompareLux?: true;
     }
   | { kind: "action"; service: string | null; targets: AutomationTarget[]; status: "sent" | "attempted" | "error"; otherTargets: boolean }
   | { kind: "branch"; branch: number | "default" | "then" | "else" }
@@ -29,6 +32,7 @@ export type AutomationRun = AutomationRunSummary & {
   origin: "configured" | "manual_or_service" | "unknown";
   steps: AutomationRunStep[];
   limited: boolean;
+  lightingAreaId?: string;
   // Only for navigation to the native viewer. Never a URL supplied by HA.
   homeAssistantPath: string;
 };
@@ -42,3 +46,26 @@ export type AutomationExplanationResponse =
   | { ok: false; error: string };
 
 export type AutomationRunResponse = { ok: true; run: AutomationRun } | { ok: false; error: string };
+
+export type LuxHistoryComparison =
+  | { kind: "compared"; observedAt: string; value: number; passed: boolean; changed: boolean }
+  | { kind: "stale" | "reading-unavailable" | "unit-unverified"; observedAt: string }
+  | { kind: "no-history" | "ambiguous" | "history-limited" | "history-unavailable" };
+
+export type LuxComparisonResponse = { ok: true; comparison: LuxHistoryComparison } | { ok: false; error: string };
+
+export function isLuxSensor(entity: EntityItem | undefined): entity is EntityItem {
+  return Boolean(
+    entity &&
+    entity.domain === "sensor" &&
+    entity.deviceClass === "illuminance" &&
+    entity.unit === "lx" &&
+    !entity.disabled &&
+    !entity.hidden &&
+    !entity.restored,
+  );
+}
+
+export function luxConditionMatches(value: number, { above, below }: { above: number | null; below: number | null }): boolean {
+  return (above === null || value > above) && (below === null || value < below);
+}

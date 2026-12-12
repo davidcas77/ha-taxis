@@ -122,9 +122,17 @@ function locateOpening(opening: PlanOpening, floor: PlanFloor, edges: readonly E
     }
   }
   const wholeRooms = roomCoverage(span, byRoom);
-  const touching = new Set([...(owner ? [owner] : []), ...byRoom.keys()]);
+  // Another polygon can reuse this wall on the same side as the owner. Its
+  // edge does not establish a crossing, but it does make the doorway ambiguous.
+  const competingRooms = opening.wallId
+    ? []
+    : edges.flatMap((edge) => (edge.roomId !== owner && !byRoom.has(edge.roomId) && spanIntersection(span, edge) ? [edge.roomId] : []));
+  const touching = new Set([...(owner ? [owner] : []), ...byRoom.keys(), ...competingRooms]);
   const fullyPlaced = new Set([...(owner ? [owner] : []), ...wholeRooms]);
-  if (touching.size !== fullyPlaced.size || touching.size > 2 || (opening.wallId && touching.size === 2))
+  const conflictingHeight = shared.some(
+    ({ rooms, kind, a, b }) => kind === "Wall height differs" && rooms.includes(owner ?? "") && spanIntersection(span, { a, b }),
+  );
+  if (touching.size !== fullyPlaced.size || touching.size > 2 || conflictingHeight || (opening.wallId && touching.size === 2))
     return { opening, span, roomIds: [...touching], geometry: "Ambiguous" };
   const roomIds = [...fullyPlaced];
   return { opening, span, roomIds, geometry: roomIds.length === 2 ? "Shared span" : roomIds.length ? "One room edge" : "Unplaced" };
@@ -133,10 +141,22 @@ function locateOpening(opening: PlanOpening, floor: PlanFloor, edges: readonly E
 export function inspectFloor(floor: PlanFloor) {
   const edges = floor.rooms.flatMap(edgesOf);
   const shared = roomBoundaries(edges);
+  const openings = floor.openings.map((opening) => locateOpening(opening, floor, edges, shared));
+  const overlappingOpenings = new Set<string>();
+  for (const [index, first] of openings.entries()) {
+    if (!first.span) continue;
+    for (let next = index + 1; next < openings.length; next++) {
+      const second = openings[next];
+      if (!second.span || !spanIntersection(first.span, second.span)) continue;
+      overlappingOpenings.add(first.opening.id);
+      overlappingOpenings.add(second.opening.id);
+    }
+  }
   return {
     edges,
     shared,
-    openings: floor.openings.map((opening) => locateOpening(opening, floor, edges, shared)),
+    openings,
+    overlappingOpenings,
     objects: floor.objects.map((object): LocatedObject => ({
       object,
       roomIds: floor.rooms.filter((room) => containsPoint(room, object.point)).map(({ id }) => id),

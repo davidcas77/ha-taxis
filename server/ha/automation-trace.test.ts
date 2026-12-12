@@ -7,12 +7,14 @@ import { applyHistory } from "../changes/history.ts";
 import { changeStore } from "../changes/store.ts";
 import { fakeHa } from "../references/fake-ha.ts";
 import { settingsStore } from "../settings.ts";
+import { HaRest } from "./rest.ts";
 import { assertReadCommand, assertWriteCommand } from "./socket.ts";
 
 const TOKEN = "private_example_token";
 const ITEM = "fixture_reading_lamp";
 const AUTOMATION = "automation.fixture_reading_lamp";
 const SENSOR = "sensor.fixture_illuminance";
+const KITCHEN_LUX = "sensor.kitchen_illuminance";
 const MOTION = "binary_sensor.fixture_motion";
 const LAMP = "light.fixture_reading_pair";
 const SECOND_LAMP = "light.fixture_desk_pair";
@@ -21,6 +23,7 @@ const MANUAL = "b".repeat(32);
 const UNRETAINED = "c".repeat(32);
 const MISSED = "d".repeat(32);
 const PATH = `/api/automation-explanation/${AUTOMATION}`;
+const COMPARE = `${PATH}/runs/${ID}/compare-lux`;
 const TIME = "2026-03-05T13:04:05.123456+00:00";
 const LATER = "2026-03-05T13:04:06.123456+00:00";
 const cleanups: (() => void)[] = [];
@@ -49,6 +52,8 @@ function setup(options: { list?: unknown; get?: unknown; commandError?: string; 
     variables: { private: "do_not_return_configuration_variables" },
   };
   const fake = fakeHa(home);
+  const fetchHistory = vi.fn<typeof fetch>(async () => Response.json([]));
+  const recorder = new HaRest("http://mock.test/api", TOKEN, fetchHistory);
   const commands = vi.fn((type: string, _payload?: Record<string, unknown>) => {
     if (options.commandError) throw Object.assign(new Error(`do_not_return_upstream_error ${TOKEN}`), { code: options.commandError });
     return type === "trace/list" ? (options.list ?? []) : options.get;
@@ -64,7 +69,8 @@ function setup(options: { list?: unknown; get?: unknown; commandError?: string; 
     version: "test",
     target: { ok: true, target: { wsUrl: "ws://ha.test/api/websocket", restUrl: "http://ha.test/api", token: TOKEN, mode: "dev" } },
     ha: fake.ha,
-    rest: fake.api,
+    rest: { get: fake.api.get.bind(fake.api), post: fake.api.post.bind(fake.api), request: recorder.request.bind(recorder) },
+    homeAssistantWrites: false,
     db: store.db,
     settings: settingsStore(store.db),
     changes: changeStore(store.db),
@@ -73,7 +79,7 @@ function setup(options: { list?: unknown; get?: unknown; commandError?: string; 
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     webRoot: null,
   });
-  return { app, fake, commands };
+  return { app, fake, commands, fetchHistory };
 }
 
 function run(id = ID, scriptExecution = "finished") {
@@ -327,5 +333,121 @@ describe("retained automation trace and configuration routes", () => {
     expect(() => assertReadCommand("trace/contexts", scope)).toThrow();
     expect(() => assertWriteCommand("trace/get", { ...scope, run_id: ID })).toThrow();
     expect(() => assertWriteCommand("trace/debug/continue", scope)).toThrow();
+  });
+});
+
+describe("retained brightness condition comparison", () => {
+  const leaf = "condition/0/entity_id/0";
+  const at = "2026-03-05T13:04:05.123Z";
+  const query = new URLSearchParams({ sensor: KITCHEN_LUX, step: leaf, at });
+  const headers = { "X-Taxis-Request": "1" };
+  const detail = (condition: Record<string, unknown> = {}, records = step(leaf, { result: false, state: 89 })) => ({
+    ...run(ID, "failed_conditions"),
+    config: {
+      conditions: [{ condition: "numeric_state", entity_id: SENSOR, below: 50, ...condition }],
+      actions: [{ action: "light.turn_on", target: { entity_id: "light.kitchen_main" } }],
+    },
+    trace: { [leaf]: records },
+  });
+  const get = (app: ReturnType<typeof setup>["app"], path = COMPARE, params = query) => app.request(path + "?" + params, { headers });
+  const recorded = (state: string) => ({
+    entity_id: KITCHEN_LUX,
+    state,
+    last_updated: "2026-03-05T13:04:00.000Z",
+    attributes: { device_class: "illuminance", unit_of_measurement: "lx", private: TOKEN },
+  });
+
+  it("uses the retained trace threshold and projects only a candidate reading and the condition result", async () => {
+    const { app, fake, fetchHistory, commands } = setup({ list: [run()], get: detail() });
+    const evidence = await (await app.request(`${PATH}/runs/${ID}`)).json();
+    expect(evidence.run).toMatchObject({
+      lightingAreaId: "kitchen",
+      steps: [{ path: leaf, canCompareLux: true, reading: { value: 89, below: 50 } }],
+    });
+    expect(fetchHistory).not.toHaveBeenCalled();
+    commands.mockClear();
+    fetchHistory.mockResolvedValueOnce(Response.json([[recorded("21")]]));
+    const response = await get(app);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const payload = await response.json();
+    expect(payload).toEqual({ ok: true, comparison: { kind: "compared", value: 21, observedAt: "2026-03-05T13:04:00.000Z", passed: true, changed: true } });
+    expectSafe(payload);
+    expect(commands.mock.calls).toEqual([
+      ["trace/list", { domain: "automation", item_id: ITEM }],
+      ["trace/get", { domain: "automation", item_id: ITEM, run_id: ID }],
+    ]);
+    expect(fetchHistory).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchHistory.mock.calls[0];
+    const requested = new URL(String(url));
+    expect(decodeURIComponent(requested.pathname)).toBe("/api/history/period/2026-03-05T12:34:05.123456Z");
+    expect([...requested.searchParams]).toEqual([
+      ["filter_entity_id", KITCHEN_LUX],
+      ["end_time", "2026-03-05T13:04:05.123456Z"],
+      ["skip_initial_state", "1"],
+      ["significant_changes_only", "0"],
+    ]);
+    expect(init).toMatchObject({ method: "GET", redirect: "error", body: undefined });
+    expect(fake.writes()).toEqual({ ws: [], rest: [] });
+  });
+
+  it("rejects foreign runs, arbitrary history queries, unrelated conditions, and ineligible sensors", async () => {
+    const { app, fetchHistory, commands } = setup({ list: [run()], get: detail() });
+    expect((await app.request(COMPARE + "?" + query)).status).toBe(400);
+    expect((await app.request(COMPARE, { method: "POST", headers })).status).toBe(404);
+    expect((await get(app, COMPARE, new URLSearchParams(query + "&from=2026-01-01"))).status).toBe(400);
+    expect((await get(app, COMPARE, new URLSearchParams(query + "&sensor=" + KITCHEN_LUX))).status).toBe(400);
+    expect((await get(app, COMPARE, new URLSearchParams({ sensor: "person.owner", step: leaf, at }))).status).toBe(400);
+    expect(commands).not.toHaveBeenCalled();
+    expect((await get(app, COMPARE.replace(ID, UNRETAINED))).status).toBe(404);
+    expect(commands.mock.calls).toEqual([["trace/list", { domain: "automation", item_id: ITEM }]]);
+    for (const invalid of [
+      new URLSearchParams({ sensor: KITCHEN_LUX, step: "condition/1", at }),
+      new URLSearchParams({ sensor: KITCHEN_LUX, step: leaf, at: "2026-03-05T13:04:00.000Z" }),
+      new URLSearchParams({ sensor: "sensor.unrelated", step: leaf, at }),
+      new URLSearchParams({ sensor: SENSOR, step: leaf, at }),
+    ]) {
+      expect((await get(app, COMPARE, invalid)).status).toBe(404);
+    }
+    expect(fetchHistory).not.toHaveBeenCalled();
+  });
+
+  it("uses the pre-run reading even when the traced condition ran later", async () => {
+    const laterStep = step(leaf, { result: false, state: 89 }, { timestamp: LATER });
+    const { app, fetchHistory } = setup({ list: [run()], get: detail({}, laterStep) });
+    fetchHistory.mockResolvedValueOnce(Response.json([[recorded("21"), { ...recorded("101"), last_updated: "2026-03-05T13:04:05.500Z" }]]));
+    const response = await get(app, COMPARE, new URLSearchParams({ sensor: KITCHEN_LUX, step: leaf, at: "2026-03-05T13:04:06.123Z" }));
+    expect(await response.json()).toMatchObject({ comparison: { kind: "compared", value: 21, changed: true } });
+    expect(new URL(String(fetchHistory.mock.calls[0][0])).searchParams.get("end_time")).toBe("2026-03-05T13:04:05.123456Z");
+  });
+
+  it("rejects trace readings with templates, attributes, multiple sensors, inconsistent results, or a duplicate step", async () => {
+    for (const ambiguous of [
+      detail({ value_template: "{{ ignored }}" }),
+      detail({ attribute: "test_attribute" }),
+      detail({ entity_id: [SENSOR, KITCHEN_LUX] }),
+      detail({ below: 150 }),
+      detail({}, [...step(leaf, { result: false, state: 89 }), ...step(leaf, { result: false, state: 91 })]),
+    ]) {
+      const { app, fetchHistory } = setup({ list: [run()], get: ambiguous });
+      expect((await get(app)).status).toBe(404);
+      expect(fetchHistory).not.toHaveBeenCalled();
+    }
+  });
+
+  it("distinguishes upstream truncation and refusal and accepts only one comparison in flight", async () => {
+    const { app, fetchHistory } = setup({ list: [run()], get: detail() });
+    fetchHistory.mockResolvedValueOnce(new Response("", { status: 206 }));
+    expect(await (await get(app)).json()).toEqual({ ok: true, comparison: { kind: "history-limited" } });
+    fetchHistory.mockResolvedValueOnce(Response.json({ secret: TOKEN }, { status: 403 }));
+    expect(await (await get(app)).json()).toEqual({ ok: true, comparison: { kind: "history-unavailable" } });
+
+    let finish!: (response: Response) => void;
+    fetchHistory.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const first = get(app);
+    await vi.waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(3));
+    expect((await get(app)).status).toBe(429);
+    finish(Response.json([[recorded("101")]]));
+    expect(await (await first).json()).toMatchObject({ comparison: { kind: "compared", passed: false, changed: false } });
   });
 });

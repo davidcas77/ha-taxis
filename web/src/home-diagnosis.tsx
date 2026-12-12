@@ -11,6 +11,7 @@ import { HomeInvestigationCard } from "./home-investigation.tsx";
 import { HomeObserverStatus } from "./home-observer.tsx";
 import { IntegrationIncidentCard } from "./integration-incident.tsx";
 import { homeHealthWithoutIncidentDuplicates, integrationIncidents } from "./integration-incidents.ts";
+import { MissingReferenceReview } from "./missing-reference-review.tsx";
 import { AI_SETTINGS } from "./route.ts";
 import type { Route } from "./state.tsx";
 import { Button, Section } from "./ui.tsx";
@@ -121,6 +122,7 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
               ({ item }) => item?.kind === "automation" && item.entityId && Object.hasOwn(h.entities, item.entityId),
             )?.item;
             const helper = issue.check === "groups" ? links.helpers.find((id) => issue.findings.some(({ entity }) => entity === id)) : null;
+            const missing = issue.missingEntity;
             return (
               <li key={issue.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-surface p-3 sm:p-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -197,6 +199,15 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
                     )}
                   </ul>
                 </details>
+                {missing && issue.findings.length > 1 && issue.findings.some(({ referenceReview }) => referenceReview?.[missing]) && (
+                  <MissingReferenceReview
+                    h={h}
+                    id={missing}
+                    findings={report?.findings ?? issue.findings}
+                    evidence={{ reportRead: report?.readAt ?? null, checking: loading || Boolean(error) }}
+                    go={go}
+                  />
+                )}
                 <div className="mt-auto flex flex-wrap items-center gap-1 pt-1">
                   {automation && (
                     <Button onClick={() => go({ page: "organize", type: "automations", id: automation.entityId })}>

@@ -12,6 +12,7 @@
 //     the announce script (taxis_announce): the same config path as the first
 //     job, with an id Taxis chooses.
 //   - reading a bounded slice of state history for a motion group and its inputs.
+//   - reading a bounded slice of recorder history for a trace's comparison sensor.
 //
 // https://developers.home-assistant.io/docs/api/rest
 //
@@ -23,12 +24,13 @@
 //   POST       /config/config_entries/flow/<flow_id>
 //   POST       /config/config_entries/options/flow         handler: a config entry id
 //   POST       /config/config_entries/options/flow/<flow_id>
-//   GET        /history/period/<timestamp>                 scoped to the motion group and input IDs
+//   GET        /history/period/<timestamp>                 scoped to known motion group inputs or one trace comparison sensor
 //
 // DELETE exists in Home Assistant's API (for configs, and to abandon a flow);
 // Taxis never sends it. No service is ever called.
 
 import { redact } from "../config.ts";
+import { isLuxHistoryPath } from "./automation-explanation-lux.ts";
 import { boundedHistoryReply, isMotionHistoryPath } from "./motion-history.ts";
 
 export type ConfigKind = "automation" | "script" | "scene";
@@ -62,7 +64,7 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
     throw new Error(`Refusing to send ${method} to Home Assistant: Taxis only reads and replaces configs and steps through helper flows.`);
   }
   if (CONFIG_PATH.test(path)) return;
-  if (method === "GET" && body === undefined && isMotionHistoryPath(path)) return;
+  if (method === "GET" && body === undefined && (isMotionHistoryPath(path) || isLuxHistoryPath(path))) return;
   if (method === "POST") {
     if (path === FLOW_START) {
       const handler = handlerOf(body);
@@ -80,7 +82,7 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
     }
     if (FLOW_STEP.test(path) || OPTIONS_STEP.test(path)) return;
   }
-  throw new Error(`Refusing to send a request to "${path.slice(0, 80)}": it isn't an allowed config, helper flow or motion history request.`);
+  throw new Error(`Refusing to send a request to "${path.slice(0, 80)}": it isn't an allowed config, helper flow or history request.`);
 }
 
 export class HaRest implements RestApi {

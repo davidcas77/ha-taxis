@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-import type { PlanFloor, PlanRoom } from "../../shared/floor-plan.ts";
 import {
   NIGHT_ROUTE_REVIEW_MS,
   NIGHT_ROUTE_SUN,
@@ -10,24 +9,24 @@ import {
 } from "../../shared/night-route-review.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
-import type { inspectFloor } from "./floor-plan-geometry.ts";
 import { NightRouteDraftPanel } from "./floor-plan-night-route-draft.tsx";
 import { DEFAULT_NIGHT_ROUTE } from "./floor-plan-night-route-yaml.ts";
 import { NightRouteHandover } from "./floor-plan-night-route-handover.tsx";
-import { evaluateNightRoute, nightRouteCases, nightRouteLinks, type RuleCoverage, type ShadowPlanStatus } from "./floor-plan-shadow.ts";
+import { pauseOptions, planEntity, type RoomOpportunity } from "./floor-plan-opportunities.ts";
+import { evaluateNightRoute, nightRouteCases, type RuleCoverage, type ShadowPlanStatus } from "./floor-plan-shadow.ts";
 import type { Route } from "./route.ts";
 import { Button, inputClass } from "./ui.tsx";
 
 type NightRouteProps = {
   h: Hierarchy;
-  floor: PlanFloor;
-  room: PlanRoom;
-  geometry: ReturnType<typeof inspectFloor>;
-  channels: ReadonlyMap<string, number>;
-  areas: ReadonlyMap<string, number>;
-  contacts: ReadonlyMap<string, number>;
+  evidence: RoomOpportunity;
+  current: boolean;
+  inventoryPending: boolean;
+  inventoryStale: boolean;
+  changesVersion: string;
   status: ShadowPlanStatus;
   expiresAt: number | null;
+  readExpiry: number;
   go: (route: Route) => void;
 };
 type Option = { id: string; label: string };
@@ -49,66 +48,75 @@ function RouteSelect({ label, items, selected, pick }: { label: string; items: r
   );
 }
 
-function useChosen<T>(items: readonly T[], id: (item: T) => string) {
+function useChosen<T>(items: readonly T[], id: (item: T) => string, suggested: string) {
   const [picked, pick] = useState<string | null>(null);
-  const selected = picked ?? (items.length === 1 ? id(items[0]) : "");
-  return { selected, pick, item: items.find((item) => id(item) === selected) };
+  const item = items.find((item) => id(item) === (picked ?? suggested));
+  return { selected: item ? id(item) : "", pick, item };
 }
 
 const itemId = ({ entityId }: EntityItem) => entityId;
 const asOption = ({ name, entityId }: EntityItem): Option => ({ id: entityId, label: `${name} · ${entityId}` });
-const readEntity = (h: Hierarchy, id: string) => (Object.hasOwn(h.entities, id) ? h.entities[id] : undefined);
+const sensorId = ({ entity }: RoomOpportunity["motion"][number]) => entity.entityId;
 
-export function NightRoutePanel({ h, floor, room, geometry, channels, areas, contacts, status, expiresAt, go }: NightRouteProps) {
-  const links = nightRouteLinks(h, floor, room, geometry, channels, areas, contacts);
-  const door = useChosen(links.routes, ({ id }) => id);
-  const strip = useChosen(links.strips, itemId);
-  const motion = useChosen(links.motion, itemId);
-  const illuminance = useChosen(links.illuminance, itemId);
-  const main = useChosen(links.otherFixtures, itemId);
-  const pause = useChosen(links.pauses, itemId);
-  const sensorOption = (item: EntityItem) => ({
-    ...asOption(item),
-    label: `${asOption(item).label} (${links.placed.has(item.entityId) ? "placed on plan" : "assigned to HA area"})`,
+export function NightRoutePanel({
+  h,
+  evidence,
+  current,
+  inventoryPending,
+  inventoryStale,
+  changesVersion,
+  status,
+  expiresAt,
+  readExpiry,
+  go,
+}: NightRouteProps) {
+  const { room, area, routes, strips, motion: motions, lux, main: mainLights, suggested } = evidence;
+  const pauses = pauseOptions(h, area);
+  const suggestedId = (field: keyof typeof suggested) => (current ? suggested[field] : "");
+  const door = useChosen(routes, ({ id }) => id, suggestedId("contact"));
+  const strip = useChosen(strips, itemId, suggestedId("strip"));
+  const motion = useChosen(motions, sensorId, suggestedId("motion"));
+  const illuminance = useChosen(lux, sensorId, suggestedId("illuminance"));
+  const main = useChosen(mainLights, itemId, "");
+  const pause = useChosen(pauses, itemId, "");
+  const sensorOption = ({ entity, placed }: (typeof motions)[number]) => ({
+    ...asOption(entity),
+    label: `${asOption(entity).label} (${placed ? "placed on plan" : "HA area only"})`,
   });
   const from = door.item?.from.areaId ?? "";
-  const to = links.destination?.id ?? "";
+  const to = area?.id ?? "";
   const route: NightRouteReviewRequest = {
     from,
     to,
     contact: door.item?.contact.entityId ?? "",
     strip: strip.item?.entityId ?? "",
-    motion: motion.item?.entityId ?? "",
-    illuminance: illuminance.item?.entityId ?? "",
+    motion: motion.selected,
+    illuminance: illuminance.selected,
     main: main.item?.entityId ?? "",
     pause: pause.item?.entityId ?? "",
   };
-  const issues: string[] = [];
-  if (door.item && !door.item.unique) issues.push("The selected door contact is mapped more than once. Resolve the duplicate contact on the plan.");
-  if (floor.haFloorId && (h.areas[from]?.floorId !== floor.haFloorId || h.areas[to]?.floorId !== floor.haFloorId))
-    issues.push("At least one linked room is on a different Home Assistant floor.");
+  const selectedIds = [route.contact, route.strip, route.motion, route.illuminance, route.main, route.pause].filter(Boolean);
+  const issues = new Set(selectedIds).size !== selectedIds.length ? ["Choose distinct entities for each signal."] : [];
 
   return (
     <details className="grid gap-3 rounded-lg border border-line p-3">
       <summary className="cursor-pointer text-sm font-semibold">Prepare a night route to {room.name}</summary>
-      <p className="my-2 text-xs text-muted">Choose the route’s door, lights and sensors. The local shadow test uses simulated inputs.</p>
+      <p className="my-2 text-xs text-muted">
+        Review the links supported by the drawing and Home Assistant. Choose the main light and pause helper yourself, and confirm the physical controls before
+        using the route.
+      </p>
       <div className="grid gap-2 sm:grid-cols-2">
         <RouteSelect
           label={nightRouteFields.contact.label}
-          items={links.routes.map(({ id, from, contact }) => ({ id, label: `${from.name} · ${asOption(contact).label}` }))}
+          items={routes.map(({ id, from, contact }) => ({ id, label: `${from.name} · ${asOption(contact).label}` }))}
           selected={door.selected}
           pick={door.pick}
         />
-        <RouteSelect label={nightRouteFields.strip.label} items={links.strips.map(asOption)} selected={strip.selected} pick={strip.pick} />
-        <RouteSelect label={nightRouteFields.motion.label} items={links.motion.map(sensorOption)} selected={motion.selected} pick={motion.pick} />
-        <RouteSelect
-          label={nightRouteFields.illuminance.label}
-          items={links.illuminance.map(sensorOption)}
-          selected={illuminance.selected}
-          pick={illuminance.pick}
-        />
-        <RouteSelect label={nightRouteFields.main.label} items={links.otherFixtures.map(asOption)} selected={main.selected} pick={main.pick} />
-        <RouteSelect label={nightRouteFields.pause.label} items={links.pauses.map(asOption)} selected={pause.selected} pick={pause.pick} />
+        <RouteSelect label={nightRouteFields.strip.label} items={strips.map(asOption)} selected={strip.selected} pick={strip.pick} />
+        <RouteSelect label={nightRouteFields.motion.label} items={motions.map(sensorOption)} selected={motion.selected} pick={motion.pick} />
+        <RouteSelect label={nightRouteFields.illuminance.label} items={lux.map(sensorOption)} selected={illuminance.selected} pick={illuminance.pick} />
+        <RouteSelect label={nightRouteFields.main.label} items={mainLights.map(asOption)} selected={main.selected} pick={main.pick} />
+        <RouteSelect label={nightRouteFields.pause.label} items={pauses.map(asOption)} selected={pause.selected} pick={pause.pick} />
       </div>
       {(from || to) && (
         <div className="my-2 flex flex-wrap gap-2">
@@ -117,21 +125,25 @@ export function NightRoutePanel({ h, floor, room, geometry, channels, areas, con
         </div>
       )}
       <ShadowCases
-        key={JSON.stringify([h.fetchedAt, route, door.item?.id, door.item?.inverted, status, expiresAt])}
+        key={JSON.stringify([h.fetchedAt, route, door.item?.id, door.item?.inverted, status, expiresAt, current, changesVersion])}
         h={h}
         title={`${door.item?.from.name ?? "Unlinked entry"} → ${room.name}`}
         links={route}
         planIssues={issues}
         contactInverted={door.item?.inverted ?? false}
+        current={current}
+        inventoryPending={inventoryPending}
+        inventoryStale={inventoryStale}
         status={status}
         expiresAt={expiresAt}
+        readExpiry={readExpiry}
         go={go}
       />
     </details>
   );
 }
 
-type Checked = { coverage: Exclude<RuleCoverage, "unchecked">; issues: string[]; rules: Rule[]; expiresAt: number };
+type Checked = { coverage: Exclude<RuleCoverage, "unchecked">; issues: string[]; signalsValid: boolean; rules: Rule[]; expiresAt: number };
 
 function ShadowCases({
   h,
@@ -139,8 +151,12 @@ function ShadowCases({
   links,
   planIssues,
   contactInverted,
+  current,
+  inventoryPending,
+  inventoryStale,
   status,
   expiresAt,
+  readExpiry,
   go,
 }: {
   h: Hierarchy;
@@ -148,8 +164,12 @@ function ShadowCases({
   links: NightRouteReviewRequest;
   planIssues: string[];
   contactInverted: boolean;
+  current: boolean;
+  inventoryPending: boolean;
+  inventoryStale: boolean;
   status: ShadowPlanStatus;
   expiresAt: number | null;
+  readExpiry: number;
   go: (route: Route) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -168,6 +188,7 @@ function ShadowCases({
     const { from, to, contact, strip, motion, illuminance } = links;
     if (!from || !to || !contact || !strip) return;
     const started = Date.now();
+    if (!current || started >= readExpiry || (expiresAt !== null && started >= expiresAt)) return;
     setBusy(true);
     setChecked(null);
     setExpired(false);
@@ -182,7 +203,7 @@ function ShadowCases({
           id,
           routeId: id,
           kind: "automation",
-          label: readEntity(h, id)?.name ?? id,
+          label: planEntity(h, id)?.name ?? id,
           detail: `Home Assistant reports links to ${relatedTo.join(", ")}. Check whether the rule acts on the strip.`,
           overlapping: relatedTo.includes(strip),
         });
@@ -219,17 +240,19 @@ function ShadowCases({
     const issues = review.ok ? [...review.issues] : [review.error];
     if (incomplete) issues.push("Controller coverage is incomplete. Check the rules or indirect targets listed below.");
     const coverage = items.some(({ overlapping }) => overlapping) ? "possible overlap" : incomplete ? "unknown" : "none reported";
-    setChecked({ coverage, issues, rules: items.slice(0, 30), expiresAt: started + NIGHT_ROUTE_REVIEW_MS });
+    setChecked({ coverage, issues, signalsValid: review.ok && !review.issues.length, rules: items.slice(0, 30), expiresAt: started + NIGHT_ROUTE_REVIEW_MS });
     setBusy(false);
   };
 
   const planStatus = status === "current" && expiresAt !== null && Date.now() >= expiresAt ? "stale" : status;
-  const blocked = planStatus === "stale" || planStatus === "unavailable";
-  const linked = !planIssues.length && Object.values(links).every(Boolean);
+  const blocked = !current || Date.now() >= readExpiry || planStatus === "stale" || planStatus === "unavailable";
   const coverage = checked && !expired && Date.now() < checked.expiresAt ? checked.coverage : "unchecked";
+  const linked = !planIssues.length && Object.values(links).every(Boolean) && (coverage === "unchecked" || checked?.signalsValid === true);
   const issues = [...planIssues];
+  if (inventoryPending) issues.push("Pending Changes may affect this route. Review them and check the route again.");
+  if (inventoryStale) issues.push("Refresh the Home Assistant inventory before preparing the route.");
   if (planStatus === "file") issues.push("Open the connected NeonPlan drawing and verify its revision before exporting YAML.");
-  else if (blocked) issues.push("Check the NeonPlan revision again before exporting YAML.");
+  else if (planStatus !== "current") issues.push("Check the NeonPlan revision again before exporting YAML.");
   for (const [field, { label }] of Object.entries(nightRouteFields)) {
     if (!links[field as keyof NightRouteReviewRequest]) issues.push(`Choose ${label.toLowerCase()} to prepare the route.`);
   }
@@ -237,12 +260,15 @@ function ShadowCases({
     issues.push(checked ? "The controller check expired. Run Check existing rules again." : "Check existing rules before preparing YAML.");
   if (coverage === "possible overlap") issues.push("Compare or reuse the existing controller. A new automation for this strip would risk overlap.");
   if (checked && coverage !== "unchecked") issues.push(...checked.issues);
-  const cases = Object.values(nightRouteCases).map(({ label, input }) => ({ label, ...evaluateNightRoute(planStatus, linked, coverage, input, policy) }));
+  const cases = Object.values(nightRouteCases).map(({ label, input }) => ({
+    label,
+    ...evaluateNightRoute(planStatus, linked && !blocked, coverage, input, policy),
+  }));
 
   return (
     <div className="mt-3 grid gap-2 border-t border-line pt-3">
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || blocked || !links.contact || !links.strip} onClick={() => void inspectRules()}>
+        <Button disabled={busy || blocked || planIssues.length > 0 || !links.contact || !links.strip} onClick={() => void inspectRules()}>
           {busy ? "Reading rules…" : "Check existing rules"}
         </Button>
         <Button onClick={() => setRun(true)}>Run shadow test</Button>
@@ -323,11 +349,11 @@ function ShadowCases({
             <NightRouteDraftPanel
               key={coverage}
               status={planStatus}
-              expiresAt={expiresAt}
+              expiresAt={Math.min(readExpiry, expiresAt ?? Infinity, checked?.expiresAt ?? Infinity)}
               coverage={coverage}
               links={links}
               linked={linked}
-              entityName={(id) => readEntity(h, id)?.name ?? id}
+              entityName={(id) => planEntity(h, id)?.name ?? id}
               policy={policy}
               adopt={({ windowSeconds, luxThreshold }) => setPolicy({ ...policy, windowSeconds, luxThreshold })}
             />
@@ -354,7 +380,7 @@ function ShadowCases({
             cases={cases}
             issues={[...new Set(issues)]}
             controllers={checked?.rules.filter(({ overlapping }) => overlapping).map(({ label, detail }) => `${label}. ${detail}`) ?? []}
-            expiresAt={Math.min(expiresAt ?? 0, checked?.expiresAt ?? 0)}
+            expiresAt={Math.min(readExpiry, expiresAt ?? 0, checked?.expiresAt ?? 0)}
           />
         </div>
       )}

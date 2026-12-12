@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import {
   floorPlanCounts,
@@ -13,14 +13,17 @@ import {
 import { api } from "./api.ts";
 import { floorViewBox, inspectFloor, roomLabelPoint, type LocatedObject, type LocatedOpening } from "./floor-plan-geometry.ts";
 import { NightRoutePanel } from "./floor-plan-night-route.tsx";
+import { inspectPlan, roomOpportunities, type RoomOpportunity } from "./floor-plan-opportunities.ts";
+import { RoomOpportunities, SelectedRoomOpportunities } from "./floor-plan-room-opportunities.tsx";
 import type { Route } from "./route.ts";
+import { useTaxisData } from "./state.tsx";
 import { Button, inputClass } from "./ui.tsx";
 
 const layers = { sensors: "Placed sensors", circuits: "Lights and circuits", openings: "Openings", links: "Links to verify" };
 type Layer = keyof typeof layers;
 const initialLayers: Record<Layer, boolean> = { sensors: true, circuits: true, openings: true, links: true };
 const sensorRoles = new Set(["motion", "presence", "opening", "illuminance", "temperature", "humidity", "sensor"]);
-type PlanView = { name: string; plan: FloorPlan } & (
+type PlanView = { name: string; plan: FloorPlan; loadId: number } & (
   { source: "file" } | { source: "ha"; id: string; version: string; checkedAt: number; status: "current" | "stale" | "unavailable" }
 );
 type Geometry = ReturnType<typeof inspectFloor>;
@@ -37,6 +40,12 @@ const entityStatus = (item: EntityItem | undefined): string => {
 };
 
 export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => void }) {
+  const { changes, version } = useTaxisData();
+  const inventoryPending = changes.some(
+    ({ kind, op, after }) =>
+      ["area", "device", "entity", "floor", "helper"].includes(kind) &&
+      (op !== "update" || ["new_entity_id", "area_id", "floor_id", "disabled_by", "device_class", "entities"].some((field) => Object.hasOwn(after, field))),
+  );
   const [drawing, setDrawing] = useState<PlanView | null>(null);
   const [floorId, setFloorId] = useState("");
   const [roomId, setRoomId] = useState("");
@@ -46,6 +55,18 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
   const [planId, setPlanId] = useState("");
   const [busy, setBusy] = useState(false);
   const pendingRead = useRef(0);
+  const evidenceRef = useRef<HTMLDivElement>(null);
+  const routeRef = useRef<HTMLDivElement>(null);
+  const [expiredRead, setExpiredRead] = useState<string | null>(null);
+  const [review, setReview] = useState<{ route: boolean } | null>(null);
+  useEffect(() => {
+    if (!review) return;
+    const target = review.route ? routeRef.current : evidenceRef.current;
+    const details = review.route ? target?.querySelector("details") : undefined;
+    if (details) details.open = true;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }, [review]);
   const expiry = drawing?.source === "ha" && drawing.status === "current" ? drawing.checkedAt + PLAN_FRESH_MS : null;
   useEffect(() => {
     if (expiry === null) return;
@@ -60,37 +81,39 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
     return () => clearTimeout(timeout);
   }, [expiry]);
 
-  const floor = drawing?.plan.floors.find((item) => item.id === floorId);
+  const readExpiry = Date.parse(h.fetchedAt) + PLAN_FRESH_MS;
+  useEffect(() => {
+    if (!drawing || !Number.isFinite(readExpiry) || readExpiry <= Date.now()) return;
+    const timer = setTimeout(() => setExpiredRead(h.fetchedAt), readExpiry - Date.now());
+    return () => clearTimeout(timer);
+  }, [drawing, h.fetchedAt, readExpiry]);
+
+  const plan = drawing?.plan;
+  const floor = plan?.floors.find((item) => item.id === floorId);
   const room = floor?.rooms.find((item) => item.id === roomId);
-  const geometry = useMemo(() => (floor ? inspectFloor(floor) : null), [floor]);
-  const counts = useMemo(() => (drawing ? floorPlanCounts(drawing.plan) : null), [drawing]);
-  const channels = useMemo(() => {
-    const total = new Map<string, number>();
-    for (const floor of drawing?.plan.floors ?? []) {
-      for (const { entityId } of floor.objects) if (entityId) total.set(entityId, (total.get(entityId) ?? 0) + 1);
-    }
-    return total;
-  }, [drawing]);
-  const areaLinks = useMemo(() => {
-    const total = new Map<string, number>();
-    for (const floor of drawing?.plan.floors ?? []) {
-      for (const { areaId } of floor.rooms) if (areaId) total.set(areaId, (total.get(areaId) ?? 0) + 1);
-    }
-    return total;
-  }, [drawing]);
-  const contactLinks = useMemo(() => {
-    const total = new Map<string, number>();
-    for (const floor of drawing?.plan.floors ?? []) {
-      for (const { signals } of floor.openings) {
-        for (const { entityId } of signals) total.set(entityId, (total.get(entityId) ?? 0) + 1);
-      }
-    }
-    return total;
-  }, [drawing]);
+  const reading = useMemo(() => (plan ? inspectPlan(plan) : null), [plan]);
+  const opportunities = useMemo(() => (plan && reading ? roomOpportunities(h, plan, reading) : null), [h, plan, reading]);
+  const geometry = floor && reading?.floors.get(floor.id);
+  const roomEvidence = opportunities?.rooms.find(({ floor }) => floor.id === floorId)?.rooms.find(({ room }) => room.id === roomId);
+  const counts = useMemo(() => (plan ? floorPlanCounts(plan) : null), [plan]);
+  const inventoryStale = !Number.isFinite(readExpiry) || Date.now() >= readExpiry || expiredRead === h.fetchedAt;
+  const current = Boolean(drawing && (drawing.source === "file" || drawing.status === "current") && !inventoryPending && !inventoryStale && !busy);
 
   const chooseFloor = (floor?: PlanFloor) => {
     setFloorId(floor?.id ?? "");
     setRoomId(floor?.rooms[0]?.id ?? "");
+    setReview(null);
+  };
+
+  const chooseRoom = (id: string) => {
+    setRoomId(id);
+    setReview(null);
+  };
+
+  const reviewRoom = ({ floor, room, routes, strips }: RoomOpportunity) => {
+    setFloorId(floor.id);
+    setRoomId(room.id);
+    setReview({ route: current && Boolean(routes.length && strips.length) });
   };
 
   const findPlans = async () => {
@@ -130,7 +153,8 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
     const { snapshot } = result;
     const name = choices?.find((item) => item.id === id)?.name || (id === "main" ? "Main plan" : id);
     const keepFloor = drawing?.source === "ha" && drawing.id === id ? snapshot.plan.floors.find((item) => item.id === floorId) : undefined;
-    setDrawing({ source: "ha", id, name, plan: snapshot.plan, version: snapshot.version, status: "current", checkedAt: Date.now() });
+    setDrawing({ source: "ha", id, name, plan: snapshot.plan, version: snapshot.version, status: "current", checkedAt: Date.now(), loadId: request });
+    setReview(null);
     if (!keepFloor?.rooms.some((item) => item.id === roomId)) chooseFloor(keepFloor ?? snapshot.plan.floors[0]);
   };
 
@@ -145,7 +169,7 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
       if (file.size > MAX_PLAN_BYTES) throw new Error("Choose a NeonPlan JSON export up to 5 MB.");
       const plan = parseNeonPlan(await file.text());
       if (request !== pendingRead.current) return;
-      setDrawing({ source: "file", name: file.name, plan });
+      setDrawing({ source: "file", name: file.name, plan, loadId: request });
       chooseFloor(plan.floors[0]);
     } catch (error) {
       if (request === pendingRead.current) setProblem(error instanceof Error ? error.message : "The plan could not be read.");
@@ -157,6 +181,7 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
   const clear = () => {
     pendingRead.current++;
     setDrawing(null);
+    setReview(null);
     setProblem(null);
     setBusy(false);
   };
@@ -226,7 +251,7 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
           {problem}
         </p>
       )}
-      {drawing && counts && floor && geometry && (
+      {drawing && counts && reading && opportunities && (
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             <span className="wrap-anywhere font-semibold text-fg">{drawing.name}</span>
@@ -242,6 +267,26 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
             {counts.areaLinks} of {counts.rooms} rooms with area IDs. {counts.sensed} of {counts.openings} openings with contact or tilt links.{" "}
             {counts.bindings} object bindings on {counts.channels} Home Assistant channels.
           </p>
+          {inventoryPending && (
+            <p className="text-xs text-warn">Pending changes may affect the room and entity links. Review those changes before preparing a route.</p>
+          )}
+          {inventoryStale && <p className="text-xs text-warn">The Home Assistant inventory is out of date. Refresh Taxis before preparing a route.</p>}
+          <RoomOpportunities
+            key={drawing.loadId}
+            rooms={opportunities.rooms.flatMap(({ rooms }) => rooms)}
+            outside={opportunities.outside}
+            selected={roomEvidence}
+            fetchedAt={h.fetchedAt}
+            current={current}
+            unlocatedOpenings={reading.unlocatedOpenings}
+            unlocatedBindings={reading.unlocatedBindings}
+            pick={reviewRoom}
+            go={go}
+          />
+        </>
+      )}
+      {drawing && reading && floor && geometry && (
+        <>
           <div className="flex flex-wrap items-end gap-3">
             <label className="grid gap-1 text-xs font-medium">
               Plan floor
@@ -263,7 +308,7 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
             {!!floor.rooms.length && (
               <label className="grid gap-1 text-xs font-medium">
                 Plan room
-                <select className={inputClass} value={roomId} onChange={(event) => setRoomId(event.target.value)}>
+                <select className={inputClass} value={roomId} onChange={(event) => chooseRoom(event.target.value)}>
                   {floor.rooms.map((item) => (
                     <option value={item.id} key={item.id}>
                       {item.name}
@@ -295,11 +340,11 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
                 h={h}
                 floor={floor}
                 geometry={geometry}
-                channels={channels}
-                areaLinks={areaLinks}
+                channels={reading.channels}
+                areaLinks={reading.areas}
                 visible={visible}
                 picked={roomId}
-                pick={setRoomId}
+                pick={chooseRoom}
               />
               <p className="mt-2 text-xs text-muted">
                 The drawing shows connections suggested by geometry. A linked contact has its own state and does not establish direction or occupancy.
@@ -334,22 +379,30 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
                 </details>
               )}
             </div>
-            {room && <RoomCoverage h={h} floor={floor} room={room} geometry={geometry} channels={channels} areaLinks={areaLinks} visible={visible} go={go} />}
+            {room && roomEvidence && (
+              <div ref={evidenceRef} tabIndex={-1} className="min-w-0 scroll-mt-3">
+                <RoomCoverage h={h} floor={floor} room={room} geometry={geometry} channels={reading.channels} visible={visible} go={go}>
+                  <SelectedRoomOpportunities h={h} item={roomEvidence} readRules={current} go={go} />
+                </RoomCoverage>
+              </div>
+            )}
           </div>
-          {room && (
-            <NightRoutePanel
-              key={JSON.stringify([drawing.source, drawing.name, drawing.plan.revision, floor.id, room.id])}
-              h={h}
-              floor={floor}
-              room={room}
-              geometry={geometry}
-              channels={channels}
-              areas={areaLinks}
-              contacts={contactLinks}
-              status={drawing.source === "file" ? "file" : drawing.status}
-              expiresAt={expiry}
-              go={go}
-            />
+          {roomEvidence && (
+            <div ref={routeRef} tabIndex={-1} className="min-w-0 scroll-mt-3">
+              <NightRoutePanel
+                key={JSON.stringify([drawing.loadId, floor.id, roomId])}
+                h={h}
+                evidence={roomEvidence}
+                current={current}
+                inventoryPending={inventoryPending}
+                inventoryStale={inventoryStale}
+                changesVersion={version}
+                status={drawing.source === "file" ? "file" : drawing.status}
+                expiresAt={expiry}
+                readExpiry={readExpiry}
+                go={go}
+              />
+            </div>
           )}
         </>
       )}
@@ -436,10 +489,10 @@ function PlanDrawing({
           ),
         )}
         {visible.openings &&
-          geometry.openings.map(({ opening, span, geometry }) => {
+          geometry.openings.map(({ opening, span, geometry: location }) => {
             if (!span) return null;
             const linked = opening.signals.some((signal) => active(readEntity(h, signal.entityId)));
-            const warn = visible.links && (geometry === "Ambiguous" || !linked);
+            const warn = visible.links && (location === "Ambiguous" || geometry.overlappingOpenings.has(opening.id) || !linked);
             return (
               <line
                 key={opening.id}
@@ -501,18 +554,18 @@ function RoomCoverage({
   room,
   geometry,
   channels,
-  areaLinks,
   visible,
   go,
+  children,
 }: {
   h: Hierarchy;
   floor: PlanFloor;
   room: PlanRoom;
   geometry: Geometry;
   channels: ReadonlyMap<string, number>;
-  areaLinks: ReadonlyMap<string, number>;
   visible: Record<Layer, boolean>;
   go: (route: Route) => void;
+  children: ReactNode;
 }) {
   const area = readArea(h, room.areaId);
   const openings = geometry.openings.filter(({ roomIds }) => roomIds.includes(room.id));
@@ -525,38 +578,6 @@ function RoomCoverage({
     kinds.add(shared.kind);
     neighbors.set(other, kinds);
   }
-  const ideas: string[] = [];
-  const lights = new Set(
-    objects.flatMap(({ object, roomIds }) => {
-      const entity = readEntity(h, object.entityId);
-      return roomIds.length === 1 && active(entity) && entity.domain === "light" ? [entity.entityId] : [];
-    }),
-  );
-  const linkedDoor = openings.some(
-    ({ opening, geometry }) =>
-      geometry === "Shared span" &&
-      opening.kind !== "Window" &&
-      opening.signals.some(({ kind, entityId }) => {
-        const entity = readEntity(h, entityId);
-        return kind === "Contact" && active(entity) && entity.role === "opening";
-      }),
-  );
-  const otherLux = floor.rooms.find(
-    (neighbor) =>
-      neighbors.get(neighbor.id)?.has("Open passage") &&
-      readArea(h, neighbor.areaId)?.entityIds.some((id) => {
-        const entity = readEntity(h, id);
-        return active(entity) && entity.role === "illuminance";
-      }),
-  );
-  if (linkedDoor && lights.size)
-    ideas.push("Test an entry-lighting rule with a linked door contact and a mapped light. Require a separate room signal before deciding where someone went.");
-  if (otherLux && lights.size)
-    ideas.push(
-      `Compare light levels in this room with the brightness reading assigned to ${otherLux.name} across the open passage before sharing a brightness condition.`,
-    );
-  if ([...lights].some((id) => (channels.get(id) ?? 0) > 1))
-    ideas.push("Several light positions share a Home Assistant channel. Use the channel once in a scene or automation and verify which fixtures respond.");
   return (
     <div className="grid content-start gap-3 rounded-lg border border-line p-3" aria-label="Selected room coverage">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -566,7 +587,7 @@ function RoomCoverage({
       <p className="text-xs text-muted">
         {area ? `Home Assistant area ${area.name}` : room.areaId ? `Area link ${room.areaId} needs review` : "Area link needed"}
       </p>
-      {area && (areaLinks.get(area.id) ?? 0) > 1 && <p className="text-xs text-warn">More than one plan room uses this area link.</p>}
+      {children}
       {!!neighbors.size && (
         <div>
           <h4 className="text-sm font-medium">Room boundaries</h4>
@@ -587,7 +608,8 @@ function RoomCoverage({
               {openings.map((location) => (
                 <li key={location.opening.id} className="py-1.5 text-xs">
                   <p className="font-medium">
-                    {location.opening.kind} ({openingDetails(location, room, floor)})
+                    {location.opening.kind} (
+                    {geometry.overlappingOpenings.has(location.opening.id) ? "Overlapping opening spans" : openingDetails(location, room, floor)})
                   </p>
                   {location.opening.signals.map(({ kind, entityId }) => {
                     const entity = readEntity(h, entityId);
@@ -641,16 +663,6 @@ function RoomCoverage({
               const item = readEntity(h, object.entityId);
               return item && sensorRoles.has(item.role);
             }) && <p className="text-xs text-muted">No linked sensor positions in this room.</p>}
-        </div>
-      )}
-      {!!ideas.length && (
-        <div>
-          <h4 className="text-sm font-medium">Automation ideas to test</h4>
-          <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-muted">
-            {ideas.map((idea) => (
-              <li key={idea}>{idea}</li>
-            ))}
-          </ul>
         </div>
       )}
     </div>

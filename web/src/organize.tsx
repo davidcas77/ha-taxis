@@ -270,7 +270,7 @@ export function OrganizePage({ h, type, id, go }: { h: Hierarchy; type: Organize
           details={
             <>
               <BackBar label={TYPE_NAME[type]} onBack={() => select(null)} />
-              <div className="p-4">
+              <div className={type === "helpers" ? "p-4 max-md:pb-20" : "p-4"}>
                 <Properties h={h} type={type} id={id} go={go} clear={() => select(null)} />
               </div>
             </>

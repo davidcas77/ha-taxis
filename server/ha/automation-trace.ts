@@ -6,6 +6,7 @@ import type {
   AutomationRunSummary,
   AutomationTarget,
 } from "../../shared/automation-explanation.ts";
+import { isLuxSensor, luxConditionMatches } from "../../shared/automation-explanation.ts";
 import { actionsOf, asArr, conditionsOf, isObj, triggersOf, triggerKind, type Obj } from "../../shared/health/automation-scan.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import type { Read } from "./reader.ts";
@@ -254,6 +255,14 @@ function conditionStep(ctx: Projection, path: string, at: string, config: unknow
   const actual = fixedState(result.state);
   const wanted = fixedState(result.wanted_state);
   const state = plain && node.condition === "state" && entity && STATE_DOMAINS.has(entity.domain) && actual && wanted ? { actual, wanted } : null;
+  const canCompareLux =
+    node.condition === "numeric_state" &&
+    node.attribute == null &&
+    node.value_template == null &&
+    candidates.length === 1 &&
+    isLuxSensor(entity ?? undefined) &&
+    reading?.unit === "lx" &&
+    luxConditionMatches(reading.value, reading) === result.result;
   return {
     at,
     path,
@@ -263,6 +272,7 @@ function conditionStep(ctx: Projection, path: string, at: string, config: unknow
     entityId: entity?.entityId ?? null,
     reading,
     state,
+    ...(canCompareLux ? { canCompareLux: true } : {}),
   };
 }
 
@@ -340,6 +350,26 @@ function coalesceSingleEntityConditions(steps: AutomationRunStep[]): AutomationR
   return steps.filter((step) => step.kind !== "condition" || !redundant.has(step));
 }
 
+function lightingTargetArea(config: unknown, ctx: Projection): string | undefined {
+  const actions = configNodes(actionsOf(config));
+  if (actions.length >= MAX_CONFIG_STEPS) return undefined;
+  const areas = new Set<string>();
+  const { h } = ctx;
+  for (const step of actions) {
+    const service = step.action ?? step.service;
+    if (service !== "light.turn_on" && service !== "light.turn_off" && service !== "light.toggle") continue;
+    const { targets, other } = readTargets(ctx, step.target, step.data, step);
+    if (!targets.length || other || (Object.hasOwn(step, "target") && !isObj(step.target))) return undefined;
+    for (const target of targets) {
+      const areaId =
+        target.kind === "area" ? target.id : target.kind === "entity" && h.entities[target.id]?.domain === "light" ? h.entities[target.id].areaId : null;
+      if (!areaId || !Object.hasOwn(h.areas, areaId) || ctx.redact(areaId) !== areaId) return undefined;
+      areas.add(areaId);
+    }
+  }
+  return areas.size === 1 ? [...areas][0] : undefined;
+}
+
 export function explainRetainedRun(raw: unknown, itemId: string, runId: string, ctx: Projection): AutomationRun | null {
   const summary = runSummary(raw, itemId);
   if (!summary || summary.id !== runId || !isObj(raw) || !isObj(raw.trace) || ctx.redact(runId) !== runId || ctx.redact(itemId) !== itemId) return null;
@@ -354,10 +384,18 @@ export function explainRetainedRun(raw: unknown, itemId: string, runId: string, 
       continue;
     }
     if (records.length > MAX_STEPS) limited = true;
-    for (const record of records.slice(0, MAX_STEPS)) {
+    const bounded = records.slice(0, MAX_STEPS);
+    for (const record of bounded) {
       const step = isObj(record) ? readStep(ctx, path, record, raw.config, summary) : null;
-      if (step) steps.push(step);
-      else limited = true;
+      if (step) {
+        if (
+          step.kind === "condition" &&
+          step.canCompareLux &&
+          (records.length > MAX_STEPS || bounded.filter((item) => isObj(item) && time(item.timestamp) === step.at).length > 1)
+        )
+          delete step.canCompareLux;
+        steps.push(step);
+      } else limited = true;
       if (step?.kind === "trigger" && summary.outcome !== "not_triggered") {
         if (path !== "trigger") origin = "configured";
         else if (origin === "unknown" && raw.trigger == null) origin = "manual_or_service";
@@ -366,11 +404,13 @@ export function explainRetainedRun(raw: unknown, itemId: string, runId: string, 
   }
   steps.sort((a, b) => a.at.localeCompare(b.at));
   const observations = coalesceSingleEntityConditions(steps);
+  const lightingAreaId = observations.some((step) => step.kind === "condition" && step.canCompareLux) ? lightingTargetArea(raw.config, ctx) : undefined;
   return {
     ...summary,
     origin,
     steps: observations.slice(0, MAX_STEPS),
     limited: limited || observations.length > MAX_STEPS,
+    ...(lightingAreaId ? { lightingAreaId } : {}),
     homeAssistantPath: `/config/automation/trace/${encodeURIComponent(itemId)}?run_id=${encodeURIComponent(runId)}`,
   };
 }

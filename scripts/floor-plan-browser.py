@@ -109,6 +109,7 @@ class FloorPlanRegression(fixture.GuideRegression):
         self.add_entity("binary_sensor.fixture_door", "opening", "door")
         self.add_entity("binary_sensor.fixture_motion", "motion", "motion", area=bedroom)
         self.add_entity("sensor.fixture_lux", "illuminance", "illuminance", area=bedroom)
+        self.body["hierarchy"]["entities"]["sensor.fixture_lux"].update(state="12", unit="lx")
         self.add_entity("light.fixture_strip", "light", area=bedroom)
         self.add_entity("light.fixture_main", "light", area=bedroom)
         self.add_entity("input_boolean.fixture_pause", "helper", platform="input_boolean", area=None)
@@ -132,11 +133,50 @@ class FloorPlanRegression(fixture.GuideRegression):
         plan = self.open_plan()
         plan.get_by_role("button", name="Find Home Assistant plans", exact=True).click()
         plan.get_by_role("button", name="Load selected plan", exact=True).click()
-        plan.get_by_role("button", name="Map bedroom", exact=True).click()
-        plan.get_by_text("Prepare a night route to Map bedroom", exact=True).click()
+        plan.get_by_role("button", name="Review Map bedroom on Sample plan", exact=True).click()
+        expect(plan.get_by_label("Entry door contact")).to_have_value("door")
+        expect(plan.get_by_label("Destination strip")).to_have_value("light.fixture_strip")
+        expect(plan.get_by_label("Destination motion")).to_have_value("binary_sensor.fixture_motion")
+        expect(plan.get_by_label("Destination illuminance")).to_have_value("sensor.fixture_lux")
+        main = plan.get_by_label("Main light or its switch")
+        pause = plan.get_by_label("Pause helper")
+        expect(main).to_have_value("")
+        expect(pause).to_have_value("")
+        main.select_option("light.fixture_main")
+        pause.select_option("input_boolean.fixture_pause")
         plan.get_by_role("button", name="Run shadow test", exact=True).click()
         plan.get_by_role("button", name="Check existing rules", exact=True).click()
         return plan
+
+    def test_room_opportunities_include_unmapped_areas_and_existing_light_controls(self):
+        self.add_entity("light.fixture_strip", "light", area="bedroom", name="Mapped strip")
+        self.add_entity("binary_sensor.fixture_motion", "motion", "motion", area="bedroom")
+        self.add_entity("binary_sensor.fixture_window", "opening", "window", area="bedroom")
+        self.controllers = {
+            "ok": True,
+            "controllers": [{"id": "fixture", "entityId": "automation.fixture", "name": "Existing light control", "lights": ["light.fixture_strip"]}],
+            "unreadable": 1,
+        }
+        building = copy.deepcopy(BUILDING)
+        building["floors"][0]["openings"] = [{"id": "window", "type": "window", "room_id": "left", "edge": 1,
+                                                "offset": 1.5, "width": 1, "contact": "binary_sensor.fixture_window"}]
+        plan = self.open_plan()
+        plan.get_by_label("Import NeonPlan JSON").set_input_files({
+            "name": "fixture-plan.json", "mimeType": "application/json",
+            "buffer": json.dumps({"format": "neonplan3d", "version": 1, "building": building}).encode(),
+        })
+        expect(plan.get_by_text("Automation opportunities · 2 drawn rooms", exact=True)).to_be_visible()
+        plan.get_by_text("Home Assistant areas outside the drawing", exact=False).click()
+        expect(plan.get_by_role("button", name="Kitchen", exact=True)).to_be_visible()
+        plan.get_by_role("button", name="Review Map bedroom on Sample plan", exact=True).click()
+        expect(plan.get_by_text("Motion: 1 assigned in Home Assistant without a plan placement.", exact=True)).to_be_visible()
+        expect(plan.get_by_text("Window monitoring: 1 of 1 mapped windows have a reporting contact or tilt link.", exact=True)).to_be_visible()
+        expect(plan.get_by_role("button", name="Existing light control", exact=True)).to_be_visible()
+        plan.get_by_text("Prepare a night route to Map bedroom", exact=True).click()
+        expect(plan.get_by_label("Entry door contact")).to_be_disabled()
+        expect(plan.get_by_role("button", name="Check existing rules", exact=True)).to_be_disabled()
+        self.page.screenshot(path=str(fixture.screenshot_dir() / "floor-plan-opportunities.png"), full_page=True)
+        self.assertEqual(self.posts + self.puts + self.applies, [])
 
     def test_night_route_exports_only_reviewed_disabled_yaml_and_expires(self):
         self.page.clock.install()

@@ -1,5 +1,8 @@
 """Verify the read-only diagnostics in the Demo House at a narrow viewport."""
+from datetime import datetime, timedelta
+import re
 import unittest
+from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import expect, sync_playwright
 from browser_common import BASE, launch, screenshot_dir
 
@@ -22,6 +25,77 @@ WITHIN_SCREEN = """element => {
 
 
 class AutomationExplanationBrowser(unittest.TestCase):
+    def test_compare_a_same_room_lux_sensor_from_retained_evidence(self):
+        with sync_playwright() as playwright:
+            browser = launch(playwright)
+            page = browser.new_page(viewport={"width": 320, "height": 780})
+            page.set_default_timeout(10000)
+            self.assertEqual(page.request.get(BASE + "/api/hierarchy").json()["hierarchy"]["home"]["name"], "Demo House")
+            reads, writes = [], []
+            trace = {}
+
+            def track(request):
+                if "/api/" in request.url and request.method != "GET":
+                    writes.append(request.url)
+
+            def sample_trace(route):
+                response = route.fetch()
+                body = response.json()
+                run = body["run"]
+                step = next(step for step in run["steps"] if step.get("canCompareLux"))
+                # The demo's real scope and target are Kitchen. Use a synthetic
+                # remote original sensor so the selector offers its local peer.
+                step["entityId"] = "sensor.living_illuminance"
+                trace.update(run=run, step=step)
+                route.fulfill(response=response, json=body)
+
+            def compare(route):
+                url = urlparse(route.request.url)
+                reads.append((route.request.method, url.path, parse_qs(url.query)))
+                started = datetime.fromisoformat(trace["run"]["startedAt"])
+                observed = started - timedelta(seconds=42 if len(reads) == 1 else 301)
+                reading = {"kind": "compared", "value": 21, "passed": True, "changed": True} if len(reads) == 1 else {"kind": "stale"}
+                route.fulfill(json={"ok": True, "comparison": {**reading, "observedAt": observed.isoformat()}})
+
+            page.on("request", track)
+            page.route(re.compile(r"/api/automation-explanation/[^/]+/runs/[a-f0-9]{32}$"), sample_trace)
+            page.route("**/compare-lux?*", compare)
+            page.goto(BASE + "/#organize/automations")
+            row = page.get_by_role("table", name="Automations list").get_by_role("row").filter(has_text="Kitchen motion light")
+            row.get_by_role("button", name="Kitchen motion light Enabled").click()
+            panel = page.get_by_role("region", name="Automation explanation")
+            panel.get_by_role("button", name="Explain automation").click()
+            collapsed = panel.get_by_text("Compare another lux sensor", exact=True)
+            expect(collapsed).to_be_visible()
+            selector = panel.get_by_label("Alternative lux sensor")
+            expect(selector).to_be_hidden()
+            self.assertEqual(reads, [])
+            collapsed.click()
+            expect(selector.locator('optgroup[label="Lighting target area · Kitchen"] option')).to_have_attribute("value", "sensor.kitchen_illuminance")
+            button = panel.get_by_role("button", name="Check recorded reading")
+            expect(button).to_be_disabled()
+            selector.select_option("sensor.kitchen_illuminance")
+            self.assertEqual(reads, [])
+            button.click()
+            changed = panel.get_by_text("The pre-run reading passes the brightness threshold. The trace recorded a failure.", exact=True)
+            expect(changed).to_be_visible()
+            self.assertTrue(changed.evaluate(WITHIN_SCREEN))
+            expect(panel.get_by_text("42 sec before the run", exact=False)).to_be_visible()
+            self.assertEqual(reads, [
+                ("GET", f"/api/automation-explanation/automation.kitchen_motion_light/runs/{trace['run']['id']}/compare-lux",
+                 {"sensor": ["sensor.kitchen_illuminance"], "step": [trace["step"]["path"]], "at": [trace["step"]["at"]]}),
+            ])
+            page.screenshot(path=str(screenshot_dir() / "automation-lux-comparison-phone.png"), full_page=True)
+            panel.get_by_label("Run time").select_option(index=1)
+            expect(changed).to_have_count(0)
+            panel.get_by_text("Compare another lux sensor", exact=True).click()
+            selector.select_option("sensor.kitchen_illuminance")
+            button.click()
+            expect(panel.get_by_text("The last recorded update was over 5 minutes before the run.", exact=False)).to_be_visible()
+            self.assertEqual(len(reads), 2)
+            self.assertEqual(writes, [])
+            browser.close()
+
     def test_retained_evidence_repairs_and_phone_navigation(self):
         with sync_playwright() as playwright:
             browser = launch(playwright)

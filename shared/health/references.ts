@@ -1,6 +1,7 @@
 import { emptyRange, entityIdsIn, gatingConditions, serviceCalls, stateConditions } from "../health-scan.ts";
 import { type HealthFinding, type HealthReferenceRole } from "./types.ts";
 import { itemKey, itemName, asItem, plural, names, type Ctx, isObject, isTaxisItem, enabled, areaOf, nameOf, unreadableNote, type Writers } from "./context.ts";
+import { referenceReview } from "./reference-review.ts";
 
 // ---------------------------------------------------------------------------
 // 1 and 4: references to entities that do not exist, and conditions that can
@@ -37,6 +38,7 @@ export function referenceChecks(c: Ctx, w: Writers): HealthFinding[] {
           area,
           entity: [...dead][0],
           entities: dead.size > 0 ? [...dead].sort() : undefined,
+          referenceReview: dead.size > 0 ? referenceReview(item.config, [...dead], c.domains) : undefined,
           item: asItem(item),
           title: `${itemName(item)} has a condition that can never pass`,
           detail: `${why.join(" ")} ${item.kind === "automation" ? "It never gets as far as its actions." : "The script stops at that step."}`,
@@ -68,6 +70,7 @@ export function referenceChecks(c: Ctx, w: Writers): HealthFinding[] {
         entity: missing[0],
         entities: missing,
         referenceRoles,
+        referenceReview: referenceReview(config, missing, c.domains),
         item: asItem(item),
         title: `${itemName(item)} uses ${plural(missing.length, "entity", "entities")} that ${missing.length === 1 ? "does" : "do"} not exist`,
         detail: `Not in Home Assistant: ${missing.join(", ")}. ${
