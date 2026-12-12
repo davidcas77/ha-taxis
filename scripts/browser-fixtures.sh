@@ -62,6 +62,7 @@ if start_pair recorder 8125 8100 1; then
   run_case scripts/helper-observation-browser.py HelperObservationRegression.test_mobile_history_is_on_demand_and_uses_the_selected_local_start
   run_case scripts/motion-light-browser.py MotionLightBrowser.test_opt_in_demo_uses_real_recorder_path
   run_case scripts/room-occupancy-browser.py RoomOccupancyBrowser.test_hallway_comparison_uses_the_demo_recorder_endpoint
+  run_case scripts/room-occupancy-browser.py RoomOccupancyBrowser.test_confirmed_outage_exclusion_uses_local_times_and_the_demo_recorder
 else
   failures=1
 fi

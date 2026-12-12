@@ -372,6 +372,102 @@ class RoomOccupancyBrowser(unittest.TestCase):
             browser.close()
 
     @unittest.skipUnless(os.environ.get("TAXIS_QA_OBSERVATION") == "1", "requires MOCK_HA_MOTION_OBSERVATION=1 on the demo")
+    def test_confirmed_outage_exclusion_uses_local_times_and_the_demo_recorder(self):
+        with sync_playwright() as playwright:
+            browser = launch(playwright)
+            page = browser.new_page(viewport={"width": 390, "height": 844}, timezone_id="America/New_York", locale="en-US")
+            page.set_default_timeout(10000)
+            self.assertEqual(page.request.get(BASE + "/api/hierarchy", max_redirects=0).json()["hierarchy"]["home"]["name"], "Demo House")
+            reads, unexpected, errors = [], [], []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            history = "**/api/rooms/hallway/occupancy-history?*"
+
+            def guard(route):
+                request = route.request
+                if request.method != "GET" or urlparse(request.url).netloc != urlparse(BASE).netloc:
+                    unexpected.append((request.method, request.url))
+                    route.abort()
+                    return
+                if "/occupancy-history" in urlparse(request.url).path:
+                    reads.append(parse_qs(urlparse(request.url).query))
+                route.continue_()
+
+            page.route("**/*", guard)
+            page.goto(BASE + "/#guide/hallway")
+            overview = page.get_by_role("region", name="Room overview")
+            overview.get_by_text("Compare occupancy signals", exact=True).click()
+            overview.get_by_label("Occupancy helper", exact=True).select_option(DEMO_FLAG)
+            overview.get_by_label("Motion sensor or group", exact=True).select_option(DEMO_MOTION)
+            overview.get_by_label("Third signal or hold timer (optional)", exact=True).select_option(DEMO_PRESENCE)
+            overview.get_by_label("Hold timer (optional)", exact=True).select_option(DEMO_TIMER)
+            overview.get_by_label("Recorder window", exact=True).select_option("168")
+            compare = overview.get_by_role("button", name="Compare recorded states")
+            start = overview.get_by_label("Outage start", exact=True)
+            end = overview.get_by_label("Outage end", exact=True)
+            expect(start).to_be_hidden()
+            self.assertEqual(reads, [])
+            with page.expect_response(history) as first:
+                compare.click()
+            self.assertEqual(first.value.status, 200)
+            baseline = first.value.json()
+            self.assertNotIn("excluded", baseline)
+            original = baseline["observation"]["patterns"]["occupiedClearIdle"]
+            self.assertGreater(original["longest"]["durationMs"], 10 * MINUTE)
+            initial = datetime.fromisoformat(original["longest"]["from"])
+            exclude_start = initial + timedelta(minutes=7)
+            exclude_end = initial + timedelta(minutes=9)
+            results = overview.get_by_role("region", name="Occupancy observations")
+            expect(results).to_be_visible()
+
+            overview.get_by_text("Exclude a confirmed outage", exact=True).click()
+            expect(overview.get_by_text("America/New_York", exact=False)).to_be_visible()
+            start.fill("2026-03-08T02:30")
+            expect(compare).to_be_disabled()
+            expect(results).to_have_count(0)
+            end.fill("2026-03-08T03:30")
+            expect(overview.get_by_text("Enter valid local times outside any hour", exact=False)).to_be_visible()
+            start.fill("2026-11-01T01:30")
+            end.fill("2026-11-01T02:30")
+            expect(overview.get_by_text("Enter valid local times outside any hour", exact=False)).to_be_visible()
+            expect(compare).to_be_disabled()
+
+            def utc_stamp(value):
+                return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+            def local_stamp(value):
+                return page.evaluate("""utc => {
+                    const date = new Date(utc);
+                    return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1);
+                }""", utc_stamp(value))
+
+            start.fill(local_stamp(exclude_start))
+            end.fill(local_stamp(exclude_end))
+            expect(compare).to_be_enabled()
+            with page.expect_response(history) as second:
+                compare.click()
+            self.assertEqual(second.value.status, 200)
+            reply = second.value.json()
+            self.assertEqual(reply["excluded"], {"from": utc_stamp(exclude_start), "until": utc_stamp(exclude_end)})
+            adjusted = reply["observation"]["patterns"]["occupiedClearIdle"]
+            self.assertEqual(adjusted["totalMs"], original["totalMs"] - 2 * MINUTE)
+            self.assertLess(adjusted["longest"]["durationMs"], original["longest"]["durationMs"])
+            expect(results.get_by_text("Confirmed outage excluded.", exact=True)).to_be_visible()
+            expect(results.get_by_text("2 min removed from the comparison.", exact=False)).to_be_visible()
+            expect(results.get_by_text("last recorded state", exact=False)).to_be_visible()
+            expect(results.get_by_test_id("room-occupancy-joint-coverage")).to_contain_text("6 d 23 hr 58 min included.")
+            expect(results.locator(f'time[datetime="{utc_stamp(exclude_start)}"]')).to_contain_text("GMT")
+            results.scroll_into_view_if_needed()
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            page.screenshot(path=str(screenshot_dir() / "room-occupancy-outage-phone.png"))
+            overview.get_by_role("button", name="Clear exclusion").click()
+            expect(results).to_have_count(0)
+            expect(compare).to_be_enabled()
+            self.assertEqual(len(reads), 2)
+            self.assertEqual(reads[1], {**reads[0], "excludeFrom": [utc_stamp(exclude_start)], "excludeUntil": [utc_stamp(exclude_end)]})
+            self.assertEqual(unexpected + errors, [])
+            browser.close()
+
+    @unittest.skipUnless(os.environ.get("TAXIS_QA_OBSERVATION") == "1", "requires MOCK_HA_MOTION_OBSERVATION=1 on the demo")
     def test_hallway_comparison_uses_the_demo_recorder_endpoint(self):
         with sync_playwright() as playwright:
             browser = launch(playwright)

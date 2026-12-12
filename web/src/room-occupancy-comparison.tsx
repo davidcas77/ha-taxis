@@ -4,6 +4,7 @@ import type {
   OccupancyPattern,
   OccupancyPatterns,
   OccupancyTransitionCount,
+  RoomOccupancyExclusion,
   RoomOccupancyObservation,
   RoomOccupancyResponse,
   RoomOccupancySignal,
@@ -33,8 +34,38 @@ function duration(ms: number, showSeconds = true): string {
   return parts.filter(Boolean).join(" ");
 }
 
-function LocalTime({ value }: { value: string }) {
-  return <time dateTime={value}>{new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}</time>;
+function LocalTime({ value, withOffset = false }: { value: string; withOffset?: boolean }) {
+  const date = new Date(value);
+  const options: Intl.DateTimeFormatOptions = withOffset
+    ? {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+        fractionalSecondDigits: date.getMilliseconds() ? 3 : undefined,
+        timeZoneName: "shortOffset",
+      }
+    : { dateStyle: "medium", timeStyle: "medium" };
+  return <time dateTime={value}>{date.toLocaleString(undefined, options)}</time>;
+}
+
+const spanMs = ({ from, until }: RoomOccupancyExclusion) => Date.parse(until) - Date.parse(from);
+
+function ExcludedOutage({ excluded }: { excluded: RoomOccupancyExclusion }) {
+  return (
+    <div className="grid gap-1 rounded-md border border-line bg-sunken px-2.5 py-2 text-xs">
+      <p>
+        <strong>Confirmed outage excluded.</strong> <LocalTime value={excluded.from} withOffset /> to <LocalTime value={excluded.until} withOffset /> ·{" "}
+        {duration(spanMs(excluded))} removed from the comparison.
+      </p>
+      <p className="text-muted">
+        Durations after the outage resume from each signal’s last recorded state. Changes during the outage and at its boundaries are excluded from transition
+        counts.
+      </p>
+    </div>
+  );
 }
 
 function HistoryIssues({ issues, name }: { issues: OccupancyHistoryIssue[]; name: SignalName }) {
@@ -50,12 +81,13 @@ function HistoryIssues({ issues, name }: { issues: OccupancyHistoryIssue[]; name
   );
 }
 
-function Interval({ interval, from, until }: { interval: OccupancyInterval; from: string; until: string }) {
+function Interval({ interval, from, until, excluded }: { interval: OccupancyInterval; from: string; until: string; excluded?: RoomOccupancyExclusion }) {
   const clipped = interval.from === from || interval.until === until;
   return (
     <span>
       <LocalTime value={interval.from} /> to <LocalTime value={interval.until} />
       {clipped && " · touches the window boundary"}
+      {excluded && (interval.from === excluded.until || interval.until === excluded.from) && " · touches the excluded outage"}
     </span>
   );
 }
@@ -99,12 +131,14 @@ function CoverageDetails({
   name,
   from,
   until,
+  excluded,
 }: {
   observation: Extract<RoomOccupancyObservation, { kind: "observed" }>;
   patterns: OccupancyPatterns;
   name: SignalName;
   from: string;
   until: string;
+  excluded?: RoomOccupancyExclusion;
 }) {
   const { occupiedClearIdleBinary: split, binaryToOccupancy: timing } = patterns;
   const timer = observation.timer ?? (observation.third?.kind === "timer" ? observation.third : null);
@@ -164,12 +198,12 @@ function CoverageDetails({
         {primary?.longest && (
           <p>
             <strong>{patterns.occupiedClearIdle ? "Longest clear-and-idle overlap." : "Longest motion-clear overlap with activity on."}</strong>{" "}
-            <Interval interval={primary.longest} from={from} until={until} />
+            <Interval interval={primary.longest} from={from} until={until} excluded={excluded} />
           </p>
         )}
         {inverse?.longest && (
           <p>
-            <strong>Longest overlap with the helper off.</strong> <Interval interval={inverse.longest} from={from} until={until} />
+            <strong>Longest overlap with the helper off.</strong> <Interval interval={inverse.longest} from={from} until={until} excluded={excluded} />
           </p>
         )}
         {timing && (
@@ -208,16 +242,18 @@ function FourWayComparison({
   name,
   from,
   until,
+  excluded,
 }: {
   observation: Extract<RoomOccupancyObservation, { kind: "observed" }>;
   patterns: OccupancyPatterns;
   name: SignalName;
   from: string;
   until: string;
+  excluded?: RoomOccupancyExclusion;
 }) {
   const { occupiedClearIdle: idle, occupiedClearIdleBinary: split, occupancyOffBinaryOn: inverse, binaryToOccupancy: timing } = patterns;
   const allKnown = patterns.allKnownMs ?? 0;
-  const windowMs = Date.parse(until) - Date.parse(from);
+  const windowMs = spanMs({ from, until }) - (excluded ? spanMs(excluded) : 0);
   const check =
     (split?.off.totalMs ?? 0) > 0
       ? "Inspect the room rule at the longest clear-and-idle overlap. Check its hold inputs, timeout and what clears the helper."
@@ -230,6 +266,7 @@ function FourWayComparison({
             : null;
   return (
     <section aria-label="Occupancy observations" className="grid gap-2 rounded-lg border border-line bg-surface px-2.5 py-2.5 text-xs">
+      {excluded && <ExcludedOutage excluded={excluded} />}
       {!!observation.currentIssues?.length && (
         <p className="text-warn">Current state unavailable for {observation.currentIssues.map(name).join(", ")}. This result uses recorded states.</p>
       )}
@@ -265,10 +302,11 @@ function FourWayComparison({
       )}
       {inverse && inverse.totalMs > 0 && <p>Check whether this activity signal should start occupancy, only hold it, or be ignored.</p>}
       <p className={allKnown < windowMs ? "text-warn" : "text-muted"} data-testid="room-occupancy-joint-coverage">
-        All four states known for {duration(allKnown)} of {duration(windowMs)}.
+        All four states known for {duration(allKnown)} of {duration(windowMs)}
+        {excluded && " included"}.
       </p>
       <p className="text-muted">These overlaps describe Home Assistant states. They cannot establish someone was there or what changed the helper.</p>
-      <CoverageDetails observation={observation} patterns={patterns} name={name} from={from} until={until} />
+      <CoverageDetails observation={observation} patterns={patterns} name={name} from={from} until={until} excluded={excluded} />
     </section>
   );
 }
@@ -277,7 +315,7 @@ const legacyDuration = (ms: number) => duration(ms, false);
 
 export function OccupancyComparison({ response, name }: { response: RoomOccupancyResponse; name: SignalName }) {
   if (!response.ok) return <p>{response.error}</p>;
-  const { from, until, observation } = response;
+  const { from, until, excluded, observation } = response;
   if (observation.kind === "current-issues")
     return <p>Home Assistant did not provide a usable current state for {observation.signals.map(name).join(", ")}. Choose reporting signals or try again.</p>;
   if (observation.kind === "history-unavailable") return <p>Home Assistant did not provide usable recorder history for this check.</p>;
@@ -285,13 +323,14 @@ export function OccupancyComparison({ response, name }: { response: RoomOccupanc
   if (observation.kind === "no-history") return <p>Recorder returned no retained history for the selected signals in this window.</p>;
   if (observation.kind !== "observed") return null;
   if (observation.timer && observation.patterns)
-    return <FourWayComparison observation={observation} patterns={observation.patterns} name={name} from={from} until={until} />;
+    return <FourWayComparison observation={observation} patterns={observation.patterns} name={name} from={from} until={until} excluded={excluded} />;
   const { pairKnownMs, occupiedMs, motionOnMs, motionClearMs, longestClear, third, issues } = observation;
-  const windowMs = Date.parse(until) - Date.parse(from);
+  const windowMs = spanMs({ from, until }) - (excluded ? spanMs(excluded) : 0);
   const uncoveredMs = Math.max(0, windowMs - pairKnownMs);
   const occupiedUnknownMotionMs = Math.max(0, occupiedMs - motionOnMs - motionClearMs);
   return (
     <div className="grid gap-2">
+      {excluded && <ExcludedOutage excluded={excluded} />}
       <p className="text-muted">
         <LocalTime value={from} /> to <LocalTime value={until} /> · local time
       </p>
@@ -356,12 +395,19 @@ export function OccupancyComparison({ response, name }: { response: RoomOccupanc
       {longestClear && (
         <p>
           <strong>Longest occupied interval with motion clear</strong> · {legacyDuration(longestClear.durationMs)} from <LocalTime value={longestClear.from} />{" "}
-          to <LocalTime value={longestClear.until} />.
+          to <LocalTime value={longestClear.until} />
+          {excluded && (longestClear.from === excluded.until || longestClear.until === excluded.from) && " · touches the excluded outage"}.
         </p>
       )}
-      {uncoveredMs > 0 && <p className="text-muted">{legacyDuration(uncoveredMs)} of the window lacked a known occupancy or motion state.</p>}
+      {uncoveredMs > 0 && (
+        <p className="text-muted">
+          {legacyDuration(uncoveredMs)} of the {excluded ? "included time" : "window"} lacked a known occupancy or motion state.
+        </p>
+      )}
       {third?.kind === "binary" && third.jointKnownMs > 0 && third.jointKnownMs < windowMs && (
-        <p className="text-muted">{legacyDuration(windowMs - third.jointKnownMs)} of the window lacked a known occupancy or third signal state.</p>
+        <p className="text-muted">
+          {legacyDuration(windowMs - third.jointKnownMs)} of the {excluded ? "included time" : "window"} lacked a known occupancy or third signal state.
+        </p>
       )}
       {!!observation.currentIssues?.length && (
         <p className="text-warn">Current state unavailable for {observation.currentIssues.map(name).join(", ")}. This result uses recorded states.</p>
@@ -379,7 +425,9 @@ export function OccupancyComparison({ response, name }: { response: RoomOccupanc
       ) : third?.kind !== "binary" || third.occupancyOffWhileOnMs === 0 ? (
         <p className="text-muted">If the room stayed occupied at another time, try a wider history window.</p>
       ) : null}
-      {observation.patterns && <CoverageDetails observation={observation} patterns={observation.patterns} name={name} from={from} until={until} />}
+      {observation.patterns && (
+        <CoverageDetails observation={observation} patterns={observation.patterns} name={name} from={from} until={until} excluded={excluded} />
+      )}
     </div>
   );
 }

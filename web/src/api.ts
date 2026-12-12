@@ -28,7 +28,7 @@ import type { NamingIgnores } from "../../shared/naming-ignores.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
 import type { RecipesResponse } from "../../shared/recipes.ts";
 import type { HomeMotionLightResponse, RoomMotionLightHours, RoomMotionLightResponse } from "../../shared/room-motion-light.ts";
-import type { RoomOccupancyHours, RoomOccupancyResponse } from "../../shared/room-occupancy.ts";
+import type { RoomOccupancyExclusion, RoomOccupancyHours, RoomOccupancyResponse } from "../../shared/room-occupancy.ts";
 import type { RoomWalkthroughResponse } from "../../shared/room-walkthrough.ts";
 import type {
   BlueprintsResponse,
@@ -112,10 +112,19 @@ export const api = {
         signal,
       },
     ),
-  roomOccupancyHistory: (areaId: string, window: RoomOccupancyHours, signals: { occupancy: string; motion: string; third?: string; timer?: string }) => {
+  roomOccupancyHistory: (
+    areaId: string,
+    window: RoomOccupancyHours,
+    signals: { occupancy: string; motion: string; third?: string; timer?: string },
+    excluded?: RoomOccupancyExclusion,
+  ) => {
     const query = new URLSearchParams({ hours: String(window), occupancy: signals.occupancy, motion: signals.motion });
     if (signals.third) query.set("third", signals.third);
     if (signals.timer) query.set("timer", signals.timer);
+    if (excluded) {
+      query.set("excludeFrom", excluded.from);
+      query.set("excludeUntil", excluded.until);
+    }
     return call<RoomOccupancyResponse>(`api/rooms/${encodeURIComponent(areaId)}/occupancy-history?${query}`);
   },
   nightRouteDraft: (input: NightRouteDraftInput) =>

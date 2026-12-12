@@ -70,12 +70,59 @@ describe("room occupancy history route", () => {
       until,
       observation: { kind: "observed", motionClearMs: 8 * 3_600_000, third: { kind: "binary", offMs: 8 * 3_600_000 } },
     });
+    expect(payload).not.toHaveProperty("excluded");
     expect(JSON.stringify(payload)).not.toMatch(/last_changed|attributes|authorization|test_secret/i);
     expect(read).toHaveBeenCalledExactlyOnceWith(true);
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(
       "http://mock.test/api" + roomOccupancyHistoryPath([occupancy, motion, third], from, until),
       expect.objectContaining({ method: "GET", redirect: "error", body: undefined }),
     );
+  });
+
+  it("applies and echoes one confirmed exclusion without changing the recorder request", async () => {
+    const { get, read, fetcher, raw } = setup();
+    raw.states.find(({ entity_id }) => entity_id === occupancy)!.state = "on";
+    const excludeFrom = "2026-03-05T17:00:00.000Z";
+    const excludeUntil = "2026-03-05T21:00:00.500Z";
+    fetcher.mockResolvedValueOnce(Response.json([log(occupancy, "on"), log(motion, "off"), log(third, "off")]));
+    const response = await get({ ...fixtureState, excludeFrom, excludeUntil });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      ok: true,
+      from,
+      until,
+      excluded: { from: excludeFrom, until: excludeUntil },
+      observation: { kind: "observed", pairKnownMs: 14_399_500, longestClear: { from: excludeUntil, until, durationMs: 10_799_500 } },
+    });
+    expect(read).toHaveBeenCalledExactlyOnceWith(true);
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+      "http://mock.test/api" + roomOccupancyHistoryPath([occupancy, motion, third], from, until),
+      expect.objectContaining({ method: "GET", redirect: "error", body: undefined }),
+    );
+  });
+
+  it("rejects missing, duplicate, malformed and out-of-window outage bounds before reading", async () => {
+    const { app, get, read, fetcher } = setup();
+    const excludeFrom = "2026-03-05T17:00:00.000Z";
+    const excludeUntil = "2026-03-05T21:00:00.000Z";
+    const invalidExclusions: Record<string, string>[] = [
+      { excludeFrom },
+      { excludeUntil },
+      { excludeFrom: "2026-02-29T17:00:00.000Z", excludeUntil },
+      { excludeFrom: "2026-03-05T17:00:00.000+00:00", excludeUntil },
+      { excludeFrom: "2026-03-05T17:00:00", excludeUntil },
+      { excludeFrom: from, excludeUntil },
+      { excludeFrom, excludeUntil: until },
+      { excludeFrom, excludeUntil: "2026-03-06T00:00:00.001Z" },
+      { excludeFrom, excludeUntil: excludeFrom },
+      { excludeFrom: excludeUntil, excludeUntil: excludeFrom },
+    ];
+    for (const invalid of invalidExclusions) expect((await get({ ...fixtureState, ...invalid })).status).toBe(400);
+    const duplicated = new URLSearchParams({ ...fixtureState, excludeFrom, excludeUntil });
+    duplicated.append("excludeUntil", excludeUntil);
+    expect((await app.request(base + "?" + duplicated, { headers })).status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("accepts an unassigned input_boolean flag, assigned classless motion helper and unassigned hold timer", async () => {

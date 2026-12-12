@@ -30,6 +30,7 @@ function intervals() {
     started = null;
   };
   return {
+    close,
     add(from: number, until: number, matches: boolean) {
       if (matches) {
         started ??= from;
@@ -64,6 +65,10 @@ export function occupancyPatterns(hasBinary: boolean, hasTimer: boolean) {
   let pending: { at: number; to: Binary } | null = null;
 
   return {
+    gap(at: number) {
+      for (const overlap of [idle, idleBinary?.on, idleBinary?.off, idleBinary?.unknown, occupancyOffBinaryOn, occupiedClearBinaryOn]) overlap?.close(at);
+      pending = null;
+    },
     interval(from: number, until: number, { occupancy, motion, binary, timer }: Readings) {
       const duration = until - from;
       const occupancyClear = occupancy === "on" && motion === "off";

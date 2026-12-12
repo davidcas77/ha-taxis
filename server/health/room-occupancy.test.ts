@@ -242,6 +242,92 @@ describe("occupancy history intervals", () => {
     });
   });
 
+  it("splits a long overlap around an outage and uses the later Recorder baseline without counting excluded time or edges", () => {
+    const records = [
+      history("occupancy", [[0, "on"]]),
+      history("motion", [
+        [0, "off"],
+        [12, "unavailable"],
+        [38, "off"],
+      ]),
+      history("third", [
+        [0, "off"],
+        [39, "on"],
+      ]),
+      history("timer", [
+        [0, "idle"],
+        [11, "active"],
+        [40, "idle"],
+      ]),
+    ];
+    const signals = [signal("occupancy", "on"), signal("motion", "off"), signal("third", "on"), signal("timer", "idle")];
+    const longest = { from: stamp(40), until: stamp(60), durationMs: 20 * minute };
+    const total = 30 * minute;
+    expect(observeRoomOccupancy(records, signals, start, end, { fromMs: start + 10 * minute, untilMs: start + 40 * minute })).toEqual({
+      kind: "observed",
+      pairKnownMs: total,
+      occupiedMs: total,
+      motionOnMs: 0,
+      motionClearMs: total,
+      longestClear: longest,
+      third: { kind: "binary", onMs: 20 * minute, offMs: 10 * minute, unknownMs: 0, occupancyOffWhileOnMs: 0, jointKnownMs: total },
+      timer: { kind: "timer", activeMs: 0, idleMs: total, pausedMs: 0, unknownMs: 0 },
+      patterns: {
+        occupiedClearIdle: { totalMs: total, longest, sustainedCount: 2, sustainedMs: total },
+        occupiedClearIdleBinary: {
+          on: { totalMs: 20 * minute, longest, sustainedCount: 1, sustainedMs: 20 * minute },
+          off: { totalMs: 10 * minute, longest: { from: stamp(0), until: stamp(10), durationMs: 10 * minute }, sustainedCount: 1, sustainedMs: 10 * minute },
+          unknown: emptyPattern,
+        },
+        occupancyOffBinaryOn: emptyPattern,
+        occupiedClearBinaryOn: { totalMs: 20 * minute, longest, sustainedCount: 1, sustainedMs: 20 * minute },
+        binaryToOccupancy: { jointKnownMs: total, on: emptyTransitions, off: emptyTransitions },
+        timerKnownMs: total,
+        allKnownMs: total,
+      },
+      issues: [],
+    });
+    expect(observeRoomOccupancy(records, signals, start, end, { fromMs: start + 5 * minute, untilMs: start + 55 * minute })).toMatchObject({
+      patterns: { occupiedClearIdle: { totalMs: 10 * minute, longest: { durationMs: 5 * minute }, sustainedCount: 0, sustainedMs: 0 } },
+    });
+  });
+
+  it("does not match edges across a short outage and keeps unrelated unverified tail states", () => {
+    const seconds = (value: number) => value / 60;
+    const records = [
+      history("occupancy", [
+        [0, "off"],
+        [seconds(11.25), "on"],
+        [seconds(14), "off"],
+        [seconds(18.5), "on"],
+      ]),
+      history("motion", [
+        [0, "off"],
+        [seconds(10.5), "on"],
+        [seconds(11), "off"],
+        [50, "on"],
+      ]),
+      history("third", [
+        [0, "off"],
+        [seconds(10), "on"],
+        [seconds(14), "off"],
+        [seconds(18), "on"],
+      ]),
+    ];
+    const signals = [signal("occupancy", "on"), signal("motion", "off", stamp(55)), signal("third", "on")];
+    expect(observeRoomOccupancy(records, signals, start, end, { fromMs: start + 10_500, untilMs: start + 11_000 })).toMatchObject({
+      pairKnownMs: 50 * minute - 500,
+      motionOnMs: 0,
+      patterns: {
+        binaryToOccupancy: {
+          on: { binary: 2, occupancy: 2, matched: 1, tied: 0 },
+          off: { binary: 1, occupancy: 1, matched: 1, tied: 1 },
+        },
+      },
+      issues: [{ signal: "motion", reason: "recorder-gap" }],
+    });
+  });
+
   it("matches same-direction edges one-to-one through two seconds, counts ties, and excludes longer, reversed and superseded edges", () => {
     const at = (seconds: number) => seconds / 60;
     const binary = history("third", [
