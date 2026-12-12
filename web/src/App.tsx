@@ -289,7 +289,7 @@ function Shell() {
               actions={<Button onClick={showFloorPlan}>Floor plan</Button>}
             />
             {page === "rooms" && <RoomChooser h={hierarchy} go={go} />}
-            <FloorPlanPanel h={hierarchy} go={openFromFloorPlan} />
+            <FloorPlanPanel h={hierarchy} go={openFromFloorPlan} showing={page === "rooms"} />
           </Page>
         </div>
       )}

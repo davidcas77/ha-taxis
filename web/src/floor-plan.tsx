@@ -16,6 +16,7 @@ import { NightRoutePanel } from "./floor-plan-night-route.tsx";
 import { inspectPlan, roomOpportunities, type RoomOpportunity } from "./floor-plan-opportunities.ts";
 import { RoomOpportunities, SelectedRoomOpportunities } from "./floor-plan-room-opportunities.tsx";
 import { PlanRoomAutomation } from "./floor-plan-room-planner.tsx";
+import { RoomDeviceWalkthrough } from "./floor-plan-room-walkthrough.tsx";
 import { useRoomLightControllers } from "./room-reads.ts";
 import type { Route } from "./route.ts";
 import { useTaxisData } from "./state.tsx";
@@ -41,8 +42,8 @@ const entityStatus = (item: EntityItem | undefined): string => {
   return "Linked in Home Assistant";
 };
 
-export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => void }) {
-  const { changes, version, loading, error } = useTaxisData();
+export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: Route) => void; showing: boolean }) {
+  const { changes, version, loading, error, busy: changingInventory } = useTaxisData();
   const inventoryPending = changes.some(
     ({ kind, op, after }) =>
       ["area", "device", "entity", "floor", "helper"].includes(kind) &&
@@ -59,12 +60,22 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
   const pendingRead = useRef(0);
   const evidenceRef = useRef<HTMLDivElement>(null);
   const routeRef = useRef<HTMLDivElement>(null);
+  const walkthroughRef = useRef<HTMLDetailsElement>(null);
   const [expiredRead, setExpiredRead] = useState<string | null>(null);
-  const [review, setReview] = useState<{ route: boolean } | null>(null);
+  const [review, setReview] = useState<{ target: "room" | "route" | "walkthrough" } | null>(null);
   useEffect(() => {
     if (!review) return;
-    const target = review.route ? routeRef.current : evidenceRef.current;
-    const details = review.route ? target?.querySelector("details") : undefined;
+    if (review.target === "walkthrough") {
+      const target = walkthroughRef.current;
+      if (target) {
+        target.open = true;
+        target.querySelector("summary")?.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "start" });
+      }
+      return;
+    }
+    const target = review.target === "route" ? routeRef.current : evidenceRef.current;
+    const details = review.target === "route" ? target?.querySelector("details") : undefined;
     if (details) details.open = true;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "start" });
@@ -112,6 +123,16 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
           : !current
             ? "Check the revision or reload the plan before preparing a room automation."
             : null;
+  const walkthroughBlocked =
+    busy || loading || changingInventory
+      ? "Wait for the current plan and Home Assistant reads to finish."
+      : error || inventoryStale
+        ? "Refresh Home Assistant before reading Recorder."
+        : inventoryPending
+          ? "Review pending inventory changes before reading Recorder."
+          : !current
+            ? "Check the revision or reload the plan before reading Recorder."
+            : null;
 
   const chooseFloor = (floor?: PlanFloor) => {
     setFloorId(floor?.id ?? "");
@@ -127,7 +148,13 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
   const reviewRoom = ({ floor, room, routes, strips }: RoomOpportunity) => {
     setFloorId(floor.id);
     setRoomId(room.id);
-    setReview({ route: current && Boolean(routes.length && strips.length) });
+    setReview({ target: current && routes.length && strips.length ? "route" : "room" });
+  };
+
+  const checkRoomDevices = ({ floor, room }: RoomOpportunity) => {
+    setFloorId(floor.id);
+    setRoomId(room.id);
+    setReview({ target: "walkthrough" });
   };
 
   const findPlans = async () => {
@@ -295,6 +322,7 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
             unlocatedOpenings={reading.unlocatedOpenings}
             unlocatedBindings={reading.unlocatedBindings}
             pick={reviewRoom}
+            checkDevices={checkRoomDevices}
             go={go}
           />
         </>
@@ -396,8 +424,20 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
             {room && roomEvidence && (
               <div ref={evidenceRef} tabIndex={-1} className="min-w-0 scroll-mt-3">
                 <RoomCoverage h={h} floor={floor} room={room} geometry={geometry} channels={reading.channels} visible={visible} go={go}>
+                  {showing && (
+                    <RoomDeviceWalkthrough
+                      key={JSON.stringify(["walkthrough", drawing.loadId, floor.id, room.id])}
+                      sectionRef={walkthroughRef}
+                      scope={JSON.stringify([h.fetchedAt, version, walkthroughBlocked])}
+                      h={h}
+                      plan={drawing.plan}
+                      reading={reading}
+                      item={roomEvidence}
+                      blocked={walkthroughBlocked}
+                    />
+                  )}
                   <PlanRoomAutomation
-                    key={JSON.stringify([drawing.loadId, floor.id, roomId])}
+                    key={JSON.stringify(["planner", drawing.loadId, floor.id, roomId])}
                     h={h}
                     item={roomEvidence}
                     reading={reading}

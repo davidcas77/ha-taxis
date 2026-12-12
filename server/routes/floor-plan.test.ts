@@ -39,6 +39,107 @@ describe("NeonPlan read-only provider", () => {
     expect(command.mock.calls).toEqual([["neonplan3d/plans/list"], ["neonplan3d/building/get", { plan: "main" }]]);
   });
 
+  it("reads v4.2.0 with room and device links and strips unconsumed plan metadata", async () => {
+    const building = {
+      version: 1,
+      floors: [
+        {
+          id: "f1",
+          name: "Sample",
+          roof_color: "#bbbbbb",
+          rooms: [
+            {
+              id: "r1",
+              name: "Sample room",
+              area_id: "sample_room",
+              points: [
+                [0, 0],
+                [4, 0],
+                [4, 5],
+              ],
+              floor_color: "#aaaaaa",
+            },
+          ],
+          placements: [{ entity_id: "binary_sensor.demo_motion", x: 2, z: 1, private_note: "omit" }],
+          openings: [
+            {
+              id: "window1",
+              room_id: "r1",
+              type: "window",
+              edge: 1,
+              offset: 0.25,
+              width: 1,
+              contact: "binary_sensor.demo_window",
+              blind_comment: "omit",
+            },
+          ],
+        },
+      ],
+    };
+    const command = vi
+      .fn()
+      .mockResolvedValueOnce({ building, revision: 3, plan: "main", version: "4.2.0" })
+      .mockResolvedValueOnce({ building, revision: 3, plan: "main", version: "4.2.1" });
+    const write = vi.fn();
+    const app = floorPlanRoutes({ ha: { command, write } });
+    const response = await app.request("/floor-plan/plans/main");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toEqual({
+      ok: true,
+      snapshot: {
+        id: "main",
+        version: "4.2.0",
+        plan: {
+          revision: "3",
+          exportedAt: null,
+          floors: [
+            {
+              id: "f1",
+              name: "Sample",
+              haFloorId: null,
+              rooms: [
+                {
+                  id: "r1",
+                  name: "Sample room",
+                  areaId: "sample_room",
+                  points: [
+                    [0, 0],
+                    [4, 0],
+                    [4, 5],
+                  ],
+                  wallHeights: [],
+                },
+              ],
+              walls: [],
+              openings: [
+                {
+                  id: "window1",
+                  roomId: "r1",
+                  wallId: null,
+                  kind: "Window",
+                  edge: 1,
+                  offset: 0.25,
+                  width: 1,
+                  signals: [{ kind: "Contact", entityId: "binary_sensor.demo_window" }],
+                },
+              ],
+              objects: [
+                { id: "placement:0", name: "binary_sensor.demo_motion", point: [2, 1], fixture: false, strip: false, entityId: "binary_sensor.demo_motion" },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    expect((await app.request("/floor-plan/plans/main")).status).toBe(502);
+    expect(command.mock.calls).toEqual([
+      ["neonplan3d/building/get", { plan: "main" }],
+      ["neonplan3d/building/get", { plan: "main" }],
+    ]);
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it("rejects malformed, mislabeled and unreachable plans without exposing remote errors", async () => {
     const command = vi
       .fn()

@@ -3,8 +3,8 @@
 ## Open a plan
 
 1. Open **Rooms** in the top navigation and select **Floor plan**.
-2. Select **Find Home Assistant plans**, choose a plan and select **Load selected plan**. The live reader supports NeonPlan 3D 4.1.2. Use **Check revision** to compare the open drawing with Home Assistant. If the revision changed, select **Reload open plan**. A failed check keeps the last drawing visible and marks it unverified.
-3. You can also use **Import NeonPlan JSON** with a standard export up to 5 MB. For a full backup, Taxis opens the main plan. An import has an unverified live revision.
+2. Select **Find Home Assistant plans**, choose a plan and select **Load selected plan**. The live reader supports NeonPlan 3D 4.1.2 and 4.2.0. Use **Check revision** to compare the open drawing with Home Assistant. If the revision changed, select **Reload open plan**. A failed check keeps the last drawing visible and marks it unverified.
+3. You can also use **Import NeonPlan JSON** with a standard export up to 5 MB. For a full backup, Taxis opens the main plan. If you want to retain Home Assistant entity links, use a private export with entities and keep the file local. An import has an unverified live revision.
 
 The drawing stays in memory in the current Taxis tab. Choose **Clear plan** to remove it, or reload the tab. Taxis reads live plans on request and does not send plan geometry or import files to an AI service.
 
@@ -13,6 +13,14 @@ The drawing stays in memory in the current Taxis tab. Choose **Clear plan** to r
 Select a polygon with a pointer, Enter or Space, or use the **Plan room** list. Taxis matches the explicit Home Assistant area ID and shows each opening, contact and object binding for that room. **Open room** opens the linked room. **Back to floor plan** returns to the room you selected on the drawing.
 
 For example, a plan called _Sample floor_ might link _Guest room_ to its Home Assistant area and place two fixtures on `light.guest_strip`. The two positions share one controllable channel. A shared wall does not establish a route. An open span, a modeled door, and a door with a linked contact provide different evidence. Check missing or duplicate area links and ambiguous geometry before using them to plan behavior.
+
+## Check a room walk-through
+
+Choose a plan room with a unique Home Assistant area link. Open **Check room devices** and select up to eight individual channels, such as a motion detector, window contact, illuminance sensor or light. The drawing shows which links have a placement and which channels are only assigned to the area. Operate the device or walk through the room, give Recorder a few seconds to catch up, then select **Read last 10 minutes**.
+
+The check reads a ten-minute Recorder window that ends five seconds before the request. It shows the last few confirmed changes, including recorded lx values, and flags unavailable periods and channels without reliable history. Recorder supports checking when a state changed. Contact polarity, physical placement and who or what caused a change still need local verification. Taxis sends only the selected area and channel IDs to its local server and makes no Home Assistant changes or AI requests.
+
+Demo House with motion observation enabled uses synthetic Kitchen events positioned within the requested ten-minute window.
 
 ## Plan a room automation
 

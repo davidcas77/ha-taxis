@@ -19,6 +19,7 @@ export function RoomOpportunities({
   unlocatedOpenings,
   unlocatedBindings,
   pick,
+  checkDevices,
   go,
 }: {
   rooms: readonly RoomOpportunity[];
@@ -29,6 +30,7 @@ export function RoomOpportunities({
   unlocatedOpenings: number;
   unlocatedBindings: number;
   pick: (room: RoomOpportunity) => void;
+  checkDevices: (room: RoomOpportunity) => void;
   go: (route: Route) => void;
 }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -72,9 +74,14 @@ export function RoomOpportunities({
                   )}
                   <p className={conflicts.size ? "wrap-anywhere text-warn" : "wrap-anywhere text-fg"}>{check}</p>
                 </div>
-                <Button aria-pressed={selected === item} aria-label={`Review ${room.name} on ${floor.name}`} onClick={() => pick(item)}>
-                  {current && routes.length > 0 && strips.length > 0 ? "Review route" : "Review room"}
-                </Button>
+                <div className="flex flex-wrap gap-1">
+                  <Button aria-pressed={selected === item} aria-label={`Review ${room.name} on ${floor.name}`} onClick={() => pick(item)}>
+                    {current && routes.length > 0 && strips.length > 0 ? "Review route" : "Review room"}
+                  </Button>
+                  <Button tone="ghost" aria-label={`Check devices in ${room.name} on ${floor.name}`} onClick={() => checkDevices(item)}>
+                    Check devices
+                  </Button>
+                </div>
               </li>
             );
           })}

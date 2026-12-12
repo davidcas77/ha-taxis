@@ -3,6 +3,7 @@
 // Taxis uses and applies the registry edits it sends, keeping the same shapes
 // and ids Home Assistant would.
 
+import { isRoomWalkthroughHistoryPath } from "../server/ha/room-walkthrough-history.ts";
 import type { RawCategory, RawRegistry, RawState } from "../server/model/hierarchy.ts";
 import { BLUEPRINTS } from "../shared/blueprints.ts";
 import { ENTITY_ID_RE } from "../shared/changes.ts";
@@ -1070,6 +1071,9 @@ const durationText = (d: string) => {
 
 export type MockRestReply = { status: number; body: unknown };
 
+const walkthroughWindow = "binary_sensor.demo_kitchen_window";
+const walkthroughLux = "sensor.kitchen_illuminance";
+
 export function withMotionObservationDemo(home: MockHome, now = Date.now()): MockHome {
   const group = "binary_sensor.demo_motion_group";
   const entry = "binary_sensor.demo_entry_motion";
@@ -1103,6 +1107,8 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
     { entity_id: presence, state: "off", attributes: { friendly_name: "Demo hallway presence", device_class: "occupancy" } },
     { entity_id: timer, state: "idle", attributes: { friendly_name: "Demo hallway hold timer" } },
   );
+  home.entities.push({ entity_id: walkthroughWindow, platform: "mqtt", area_id: "kitchen", original_name: "Demo kitchen window" });
+  home.states.push({ entity_id: walkthroughWindow, state: "off", attributes: { friendly_name: "Demo kitchen window", device_class: "window" } });
   const baseline = now - 8 * 24 * 60 * 60_000;
   const earlier = now - 2 * 24 * 60 * 60_000;
   const states = (on: number, off: number) => [
@@ -1145,6 +1151,22 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
   return home;
 }
 
+function walkthroughDemoHistory(from: number, until: number): Record<string, { at: number; state: string }[]> {
+  // Synthetic demo events follow the requested interval so the demonstration
+  // remains useful long after the mock starts. Other comparisons keep their fixtures.
+  const states = (initial: string, ...changes: [seconds: number, state: string][]) => [
+    { at: from, state: initial },
+    ...changes.map(([seconds, state]) => ({ at: until - seconds * 1000, state })),
+  ];
+  return {
+    "binary_sensor.kitchen_motion": states("off", [90, "on"], [30, "off"]),
+    "binary_sensor.kitchen_presence": states("off"),
+    [walkthroughLux]: states("72", [75, "36"], [20, "44"]),
+    "light.kitchen_main": states("off", [80, "unavailable"], [40, "off"]),
+    [walkthroughWindow]: states("off", [100, "on"], [55, "off"]),
+  };
+}
+
 function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestReply {
   if (method !== "GET") return { status: 405, body: { message: "Method not allowed" } };
   if (!home.motionHistory) return { status: 404, body: { message: "History unavailable" } };
@@ -1153,9 +1175,12 @@ function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestRe
   const ids = url.searchParams.get("filter_entity_id")?.split(",") ?? [];
   if (!(until > from) || ids.length === 0) return { status: 400, body: { message: "Invalid history request" } };
   const minimal = url.searchParams.has("minimal_response");
-  const attributes = url.searchParams.has("no_attributes") ? {} : { attributes: {} };
+  const walkthrough = isRoomWalkthroughHistoryPath(url.pathname.slice("/api".length) + url.search);
+  const histories = walkthrough ? walkthroughDemoHistory(from, until) : home.motionHistory;
   const body = ids.flatMap((id) => {
-    const history = Object.hasOwn(home.motionHistory!, id) ? home.motionHistory![id] : [];
+    const unit = walkthrough && id === walkthroughLux ? "lx" : undefined;
+    const attributes = url.searchParams.has("no_attributes") ? {} : { attributes: unit ? { unit_of_measurement: unit } : {} };
+    const history = Object.hasOwn(histories, id) ? histories[id] : [];
     const previous = history.findLast(({ at }) => at <= from);
     const rows = [...(previous ? [{ at: from, state: previous.state }] : []), ...history.filter(({ at }) => at > from && at < until)];
     if (!rows.length) return [];

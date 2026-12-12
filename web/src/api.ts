@@ -25,6 +25,7 @@ import type { ParameterSettings } from "../../shared/parameters.ts";
 import type { RecipesResponse } from "../../shared/recipes.ts";
 import type { HomeMotionLightResponse, RoomMotionLightHours, RoomMotionLightResponse } from "../../shared/room-motion-light.ts";
 import type { RoomOccupancyHours, RoomOccupancyResponse } from "../../shared/room-occupancy.ts";
+import type { RoomWalkthroughResponse } from "../../shared/room-walkthrough.ts";
 import type {
   BlueprintsResponse,
   ApplyRun,
@@ -90,6 +91,11 @@ export type DirectPreviewResponse =
   | { ok: false; error: string };
 
 export const api = {
+  roomWalkthroughHistory: (areaId: string, entities: readonly string[], signal: AbortSignal) =>
+    call<RoomWalkthroughResponse>(`api/rooms/${encodeURIComponent(areaId)}/walkthrough-history?${new URLSearchParams({ entities: entities.join(",") })}`, {
+      cache: "no-store",
+      signal,
+    }),
   roomMotionLightHistory: (areaId: string, hours: RoomMotionLightHours, motion: string, light: string, signal: AbortSignal) =>
     call<RoomMotionLightResponse>(
       `api/rooms/${encodeURIComponent(areaId)}/motion-light-history?${new URLSearchParams({ hours: String(hours), motion, light })}`,

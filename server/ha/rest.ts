@@ -13,7 +13,7 @@
 //     job, with an id Taxis chooses.
 //   - reading a bounded slice of state history for a motion group and its inputs.
 //   - reading a bounded slice of recorder history for a trace's comparison sensor.
-//   - comparing selected occupancy signals or a night route over a fixed recorder window.
+//   - comparing selected occupancy signals, checking individual room channels, or reviewing a night route over a fixed recorder window.
 //
 // https://developers.home-assistant.io/docs/api/rest
 //
@@ -25,7 +25,7 @@
 //   POST       /config/config_entries/flow/<flow_id>
 //   POST       /config/config_entries/options/flow         handler: a config entry id
 //   POST       /config/config_entries/options/flow/<flow_id>
-//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy, motion/light pairs or a night route
+//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy, motion/light pairs, a room walk-through or a night route
 //
 // DELETE exists in Home Assistant's API (for configs, and to abandon a flow);
 // Taxis never sends it. No service is ever called.
@@ -36,6 +36,7 @@ import { boundedHistoryReply, isMotionHistoryPath } from "./motion-history.ts";
 import { isNightRouteHistoryPath } from "./night-route-history.ts";
 import { isRoomMotionLightHistoryPath } from "./room-motion-light-history.ts";
 import { isRoomOccupancyHistoryPath } from "./room-occupancy-history.ts";
+import { isRoomWalkthroughHistoryPath } from "./room-walkthrough-history.ts";
 
 export type ConfigKind = "automation" | "script" | "scene";
 export type HaConfig = Record<string, unknown>;
@@ -75,6 +76,7 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
       isLuxHistoryPath(path) ||
       isRoomOccupancyHistoryPath(path) ||
       isRoomMotionLightHistoryPath(path) ||
+      isRoomWalkthroughHistoryPath(path) ||
       isNightRouteHistoryPath(path))
   )
     return;

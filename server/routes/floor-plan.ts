@@ -29,7 +29,7 @@ function readPlanChoices(result: unknown): NeonPlanChoice[] {
   });
 }
 
-// The NeonPlan v4.1.2 read protocol. Build fresh response objects so plan variables,
+// The identical NeonPlan read protocol in 4.1.2 and 4.2.0. Build fresh response objects so plan variables,
 // materials, images, packs and other fields never leave Home Assistant's read path.
 export function floorPlanRoutes({ ha }: Pick<AppContext, "ha">): Hono {
   const app = new Hono();
@@ -58,8 +58,11 @@ export function floorPlanRoutes({ ha }: Pick<AppContext, "ha">): Hono {
       const result = await ha.command<unknown>("neonplan3d/building/get", { plan });
       if (!record(result) || result.plan !== plan || !isRevision(result.revision))
         return c.json<NeonPlanReadResponse>({ ok: false, error: "NeonPlan returned a plan with unexpected metadata." }, 502);
-      if (result.version !== "4.1.2")
-        return c.json<NeonPlanReadResponse>({ ok: false, error: "This reader supports NeonPlan 4.1.2. You can import a supported JSON export." }, 502);
+      if (result.version !== "4.1.2" && result.version !== "4.2.0")
+        return c.json<NeonPlanReadResponse>(
+          { ok: false, error: "This reader supports NeonPlan 4.1.2 and 4.2.0. You can import a supported JSON export." },
+          502,
+        );
       return c.json<NeonPlanReadResponse>({
         ok: true,
         snapshot: { id: plan, version: result.version, plan: parseNeonBuilding(result.building, null, String(result.revision)) },
