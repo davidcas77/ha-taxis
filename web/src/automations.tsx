@@ -1,8 +1,10 @@
 import type { Hierarchy } from "../../shared/types.ts";
-import { ButtonsPanel } from "./buttons.tsx";
-import { RecipesPanel } from "./recipes.tsx";
+import { deferredView } from "./deferred-view.tsx";
 import { type AutomationTab, type Route } from "./route.ts";
 import { Page, PageHeader } from "./ui.tsx";
+
+const ButtonsPanel = deferredView("button mappings", async () => (await import("./buttons.tsx")).ButtonsPanel);
+const RecipesPanel = deferredView("recipes", async () => (await import("./recipes.tsx")).RecipesPanel);
 
 // The existing route and deep links are shared, but each is a top-level page.
 export function AutomationsPage({ h, tab, controlId, go }: { h: Hierarchy; tab: AutomationTab; controlId: string | null; go: (r: Route) => void }) {

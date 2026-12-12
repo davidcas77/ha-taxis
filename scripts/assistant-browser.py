@@ -194,6 +194,7 @@ class AssistantRegression(fixture.GuideFixture):
         before = main.bounding_box()
         self.page.get_by_role("button", name="Ask Taxis", exact=True).click()
         panel = self.page.get_by_role("dialog", name="Ask Taxis assistant")
+        panel.get_by_label("Your question").wait_for()
         bounds = panel.bounding_box()
         self.assertEqual(main.bounding_box(), before)
         self.assertLessEqual(bounds["height"], 1100 * 0.56)

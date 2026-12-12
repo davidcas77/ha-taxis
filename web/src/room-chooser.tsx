@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import { GUIDE_STAGES, type AreaReadiness } from "../../shared/guide.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { currentRoomWork, groupHomeRooms, isEmptyRoom } from "./home-dashboard-data.ts";
-import { RoomsOverview } from "./rooms-overview.tsx";
 import type { Route } from "./state.tsx";
 import { Button, EmptyState, SearchField } from "./ui.tsx";
 
@@ -14,24 +13,10 @@ export function roomStage(area: AreaReadiness): string {
   return "Choose an automation";
 }
 
-export function RoomChooser({
-  h,
-  go,
-  areas,
-  compact = false,
-}: {
-  h: Hierarchy;
-  go: (route: Route) => void;
-  areas?: readonly AreaReadiness[];
-  compact?: boolean;
-}) {
-  return compact ? <CompactRoomChooser h={h} go={go} areas={areas} /> : <RoomsOverview h={h} go={go} />;
-}
-
-function CompactRoomChooser({ h, go, areas }: { h: Hierarchy; go: (route: Route) => void; areas?: readonly AreaReadiness[] }) {
+export function CompactRoomChooser({ h, go, areas }: { h: Hierarchy; go: (route: Route) => void; areas: readonly AreaReadiness[] }) {
   const [query, setQuery] = useState("");
   const groups = useMemo(() => groupHomeRooms(h, query), [h, query]);
-  const assessment = useMemo(() => new Map(areas?.map((area) => [area.areaId, area])), [areas]);
+  const assessment = useMemo(() => new Map(areas.map((area) => [area.areaId, area])), [areas]);
   const hasRooms = h.counts.areas > 0;
   const searching = query.trim().length > 0;
   const count = groups.reduce((sum, group) => sum + group.rooms.length, 0);

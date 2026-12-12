@@ -35,7 +35,17 @@ const entityStatus = (item: EntityItem | undefined): string => {
   return "Linked in Home Assistant";
 };
 
-export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: Route) => void; showing: boolean }) {
+export function FloorPlanPanel({
+  h,
+  go,
+  showing,
+  sectionRef,
+}: {
+  h: Hierarchy;
+  go: (route: Route) => void;
+  showing: boolean;
+  sectionRef: (element: HTMLElement | null) => void;
+}) {
   const { changes, version, loading, error, busy: changingInventory } = useTaxisData();
   const { inventoryLoaded, inventorySaving, parametersLoaded, parametersSaving } = useSettings();
   const inventoryPending = changes.some(
@@ -244,7 +254,13 @@ export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: R
   };
 
   return (
-    <section id="room-floor-plan" tabIndex={-1} aria-label="Floor plan" className="grid scroll-mt-3 gap-3 rounded-xl border border-line bg-surface p-4">
+    <section
+      ref={sectionRef}
+      id="room-floor-plan"
+      tabIndex={-1}
+      aria-label="Floor plan"
+      className="grid scroll-mt-3 gap-3 rounded-xl border border-line bg-surface p-4"
+    >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base font-semibold">Floor plan</h2>

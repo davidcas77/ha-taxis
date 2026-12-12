@@ -5,7 +5,8 @@ import { groupHomeHealth, homeDiagnosisLinks, orderHomeDiagnosis } from "../../s
 import type { Hierarchy } from "../../shared/types.ts";
 import { homeAssistantFindingPath } from "./health-findings.ts";
 import { HealthRepairsPanel, useHealthRepairs } from "./health-repairs.tsx";
-import { SeverityBadge, useHealth } from "./health.tsx";
+import { useHealth } from "./health-provider.tsx";
+import { SeverityBadge } from "./health-severity.tsx";
 import { homeAnalysisStatus, useHomeAnalysis } from "./home-analysis.tsx";
 import { HomeInvestigationCard } from "./home-investigation.tsx";
 import { HomeMotionLightStatus } from "./home-motion-light.tsx";

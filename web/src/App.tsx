@@ -14,7 +14,6 @@ import {
   MapPin,
   MousePointerClick,
   RefreshCw,
-  Search,
   Settings,
   SlidersHorizontal,
   Wrench,
@@ -22,22 +21,26 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { AskTaxis } from "./assistant.tsx";
-import { AutomationsPage } from "./automations.tsx";
-import { ChangesPage } from "./changes.tsx";
-import { FloorPlanPanel } from "./floor-plan.tsx";
-import { GuidePage } from "./guide.tsx";
-import { HealthPage, HealthProvider, useHealthCounts } from "./health.tsx";
+import { AskTaxis } from "./assistant-launcher.tsx";
+import { deferredView } from "./deferred-view.tsx";
+import { HealthProvider, useHealthCounts } from "./health-provider.tsx";
 import { rememberHomeRoom } from "./home-room-memory.ts";
-import { OrganizePage } from "./organize.tsx";
-import { ParametersPage } from "./parameters.tsx";
-import { RoomChooser } from "./room-chooser.tsx";
-import { AREAS_HOME, BUTTONS, GUIDE, RECIPES, ROOMS, SETTINGS } from "./route.ts";
-import { SettingsPage } from "./settings-page.tsx";
-import { SearchResults, SpaceTree, SpaceView, type Filters } from "./spaces.tsx";
+import { AREAS_HOME, BUTTONS, GUIDE, RECIPES, ROOMS, SETTINGS, toHash } from "./route.ts";
+import type { Filters } from "./spaces.tsx";
 import { useStoredFlag } from "./storage.ts";
 import { TaxisProvider, useNotices, useRoute, useTaxis, type Route, type Selection } from "./state.tsx";
-import { Button, Page, PageHeader, pageMainClass } from "./ui.tsx";
+import { Button, Page, PageHeader } from "./ui.tsx";
+
+const AreasPage = deferredView("Areas", async () => (await import("./areas-page.tsx")).AreasPage);
+const AutomationsPage = deferredView("Automations", async () => (await import("./automations.tsx")).AutomationsPage);
+const ChangesPage = deferredView("Changes", async () => (await import("./changes.tsx")).ChangesPage);
+const FloorPlanPanel = deferredView("the floor plan", async () => (await import("./floor-plan.tsx")).FloorPlanPanel);
+const GuidePage = deferredView("the guide", async () => (await import("./guide.tsx")).GuidePage);
+const HealthPage = deferredView("Health", async () => (await import("./health.tsx")).HealthPage);
+const OrganizePage = deferredView("Organize", async () => (await import("./organize.tsx")).OrganizePage);
+const ParametersPage = deferredView("Parameters", async () => (await import("./parameters.tsx")).ParametersPage);
+const RoomsOverview = deferredView("rooms", async () => (await import("./rooms-overview.tsx")).RoomsOverview);
+const SettingsPage = deferredView("Settings", async () => (await import("./settings-page.tsx")).SettingsPage);
 
 export function App() {
   return (
@@ -54,7 +57,6 @@ const iconClass = "size-4 shrink-0";
 function Shell() {
   const { hierarchy, changes, loading, error, reload } = useTaxis();
   const [route, go] = useRoute();
-  const [assistantOpen, setAssistantOpen] = useState(false);
   const [query, setQuery] = useState("");
   // Kept in this browser, like the folded floors.
   const [maintenance, setMaintenance] = useStoredFlag("taxis:tree:show-maintenance");
@@ -66,11 +68,16 @@ function Shell() {
   const roomId = page === "guide" ? route.areaId : null;
   const [roomContext, setRoomContext] = useState(roomId);
   const [floorPlanRoom, setFloorPlanRoom] = useState<string | null>(null);
+  const [floorPlanOpened, setFloorPlanOpened] = useState(false);
   const [jumpToPlan, setJumpToPlan] = useState(false);
   const selectedArea = page === "guide" ? roomId : page === "areas" && route.sel.kind === "area" ? route.sel.id : null;
   const returnToPlan = Boolean(floorPlanRoom && selectedArea === floorPlanRoom);
   const showFloorPlan = () => {
-    if (page !== "rooms") go(ROOMS);
+    if (page !== "rooms") {
+      go(ROOMS);
+      if (window.location.hash !== toHash(ROOMS)) return;
+    }
+    setFloorPlanOpened(true);
     setJumpToPlan(true);
   };
   const openFromFloorPlan = (destination: Route) => {
@@ -82,13 +89,15 @@ function Shell() {
   useEffect(() => {
     if (page !== "rooms" && !returnToPlan) setFloorPlanRoom(null);
   }, [page, returnToPlan]);
-  useEffect(() => {
-    if (page !== "rooms" || !jumpToPlan) return;
-    const floorPlan = document.getElementById("room-floor-plan");
-    floorPlan?.focus({ preventScroll: true });
-    floorPlan?.scrollIntoView({ block: "start" });
-    setJumpToPlan(false);
-  }, [page, jumpToPlan]);
+  const focusFloorPlan = useCallback(
+    (floorPlan: HTMLElement | null) => {
+      if (!floorPlan || page !== "rooms" || !jumpToPlan) return;
+      floorPlan.focus({ preventScroll: true });
+      floorPlan.scrollIntoView({ block: "start" });
+      setJumpToPlan(false);
+    },
+    [page, jumpToPlan],
+  );
   const roomExists = roomId !== null && Boolean(hierarchy?.areas[roomId]);
   useEffect(() => {
     if (page === "guide" || page === "rooms") setRoomContext(roomId);
@@ -243,44 +252,22 @@ function Shell() {
       ) : route.page === "changes" ? (
         <ChangesPage h={hierarchy} />
       ) : (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
-          <aside className="flex max-h-[45vh] shrink-0 flex-col border-b border-line bg-surface md:max-h-none md:w-72 md:border-r md:border-b-0">
-            <div className="border-b border-line p-2.5">
-              <label className="flex items-center gap-2 rounded-md border border-line bg-bg px-2 py-1.5">
-                <Search className="size-4 text-muted" aria-hidden />
-                <input
-                  id="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Find an area or entity"
-                  aria-label="Find an area or entity"
-                  className="w-full bg-transparent text-[13px] outline-none placeholder:text-muted"
-                />
-              </label>
-            </div>
-            <SpaceTree h={hierarchy} sel={route.sel} select={select} filters={filters} query={query} showEmpty={showEmpty} />
-            <div className="flex flex-col gap-1 border-t border-line p-2.5 text-[12px] text-muted">
-              <Toggle id="show-maintenance" checked={maintenance} onChange={setMaintenance}>
-                Show config and diagnostic entities
-              </Toggle>
-              <Toggle id="show-disabled" checked={disabled} onChange={setDisabled}>
-                Show disabled and hidden entities
-              </Toggle>
-              <Toggle id="show-empty" checked={showEmpty} onChange={setShowEmpty}>
-                Show empty areas
-              </Toggle>
-            </div>
-          </aside>
-          <main className={pageMainClass}>
-            {query.trim() ? (
-              <SearchResults h={hierarchy} query={query} filters={filters} select={select} />
-            ) : (
-              <SpaceView h={hierarchy} sel={route.sel} tab={route.tab} go={go} select={select} filters={filters} />
-            )}
-          </main>
-        </div>
+        <AreasPage
+          h={hierarchy}
+          sel={route.sel}
+          tab={route.tab}
+          go={go}
+          select={select}
+          query={query}
+          setQuery={setQuery}
+          filters={filters}
+          setMaintenance={setMaintenance}
+          setDisabled={setDisabled}
+          showEmpty={showEmpty}
+          setShowEmpty={setShowEmpty}
+        />
       )}
-      {hierarchy && (
+      {hierarchy && (page === "rooms" || floorPlanOpened) && (
         <div className={page === "rooms" ? "contents" : "hidden"}>
           <Page width="4xl">
             <PageHeader
@@ -288,12 +275,12 @@ function Shell() {
               icon={<MapPin className="size-5 text-accent" aria-hidden />}
               actions={<Button onClick={showFloorPlan}>Floor plan</Button>}
             />
-            {page === "rooms" && <RoomChooser h={hierarchy} go={go} />}
-            <FloorPlanPanel h={hierarchy} go={openFromFloorPlan} showing={page === "rooms"} />
+            {page === "rooms" && <RoomsOverview h={hierarchy} go={go} />}
+            {floorPlanOpened && <FloorPlanPanel h={hierarchy} go={openFromFloorPlan} showing={page === "rooms"} sectionRef={focusFloorPlan} />}
           </Page>
         </div>
       )}
-      <AskTaxis route={route} h={hierarchy} open={assistantOpen} setOpen={setAssistantOpen} go={go} />
+      <AskTaxis route={route} h={hierarchy} go={go} />
     </div>
   );
 }
@@ -448,14 +435,5 @@ function NavButton({
     >
       {children}
     </button>
-  );
-}
-
-function Toggle({ id, checked, onChange, children }: { id: string; checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
-  return (
-    <label htmlFor={id} className="flex cursor-pointer items-center gap-2">
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-[var(--accent)]" />
-      {children}
-    </label>
   );
 }

@@ -3,6 +3,7 @@ import importlib.util
 import copy
 import json
 from pathlib import Path
+import re
 import unittest
 from urllib.parse import parse_qs, urlparse
 
@@ -404,7 +405,23 @@ class FloorPlanRegression(fixture.GuideFixture):
 
     def test_night_route_unknown_live_signals_are_for_recorder_only(self):
         requests = []
-        self.page.on("request", lambda request: requests.append(request.url) if "night-route-" in request.url else None)
+        origin = urlparse(fixture.BASE)
+
+        def track_night_route(request):
+            if "night-route-" not in request.url:
+                return
+            url = urlparse(request.url)
+            if (
+                request.method == "GET"
+                and request.resource_type == "script"
+                and (url.scheme, url.netloc) == (origin.scheme, origin.netloc)
+                and re.fullmatch(r"/assets/night-route-review-[a-zA-Z0-9_-]{8}\.js", url.path)
+                and not url.query
+            ):
+                return
+            requests.append(request.url)
+
+        self.page.on("request", track_night_route)
         self.page.route("**/api/floor-plan/night-route-history?**", lambda route: route.fulfill(json=HISTORY))
         plan = self.open_night_route({}, start_checks=False, signal_states={
             "binary_sensor.fixture_door": "unknown", "light.fixture_strip": "unavailable",

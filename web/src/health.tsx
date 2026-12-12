@@ -1,102 +1,28 @@
-import { AlertTriangle, ChevronDown, ChevronRight, HeartPulse, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight, HeartPulse, Loader2, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
-  DEFAULT_HEALTH_OPTIONS,
   HEALTH_CHECKS,
   HEALTH_CHECK_LABEL,
   HEALTH_LIMITS,
   SEVERITIES,
-  SEVERITY_LABEL,
   type HealthCheck,
   type HealthFinding,
   type HealthOptions,
-  type HealthReport,
   type HealthTarget,
   type Severity,
 } from "../../shared/health.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
-import { api } from "./api.ts";
 import { RECIPES, SETTINGS, useTaxis, type Route } from "./state.tsx";
 import { DataTable, type Column } from "./data-table.tsx";
 import { groupMissingReferences, HEALTH_SEVERITY_RANK, homeAssistantFindingPath, type FindingRow } from "./health-findings.ts";
-import { HealthRepairsPanel, HealthRepairsProvider, useHealthRepairs } from "./health-repairs.tsx";
+import { useHealth } from "./health-provider.tsx";
+import { HealthRepairsPanel, useHealthRepairs } from "./health-repairs.tsx";
+import { SeverityBadge } from "./health-severity.tsx";
 import { MissingReferenceComparison, type MissingReferenceEvidence } from "./missing-reference-review.tsx";
 import { timeAgo } from "./time.ts";
-import { Badge, Button, EmptyState, Page, PageHeader, TONE_TEXT, Toolbar, inputClass, toneOfSeverity } from "./ui.tsx";
-
-// Health: the rule-based checks (shared/health.ts) over the home. One report,
-// kept by the provider and shared by the Health page and the Health tab of each
-// area. It reads again when the change list or the home changes. Nothing here
-// writes: a finding's fix is a link, or changes the user adds to the list.
-
-type HealthContext = {
-  report: HealthReport | null;
-  loading: boolean;
-  error: string | null;
-  options: HealthOptions;
-  setOptions: (o: HealthOptions) => void;
-  refresh: () => Promise<void>;
-  want: () => void;
-};
-
-const Ctx = createContext<HealthContext | null>(null);
-
-export function HealthProvider({ children }: { children: ReactNode }) {
-  const { version, hierarchy } = useTaxis();
-  const [report, setReport] = useState<HealthReport | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [options, setOptions] = useState<HealthOptions>(DEFAULT_HEALTH_OPTIONS);
-  // Nothing is read until a page that shows the report is open.
-  const [wanted, setWanted] = useState(false);
-  const latest = useRef(0);
-
-  const load = useCallback(
-    async (refresh: boolean) => {
-      const n = ++latest.current;
-      setLoading(true);
-      const r = await api.healthReport(refresh, options);
-      // A newer request has gone out: its answer is the one to show.
-      if (n !== latest.current) return;
-      if (r.ok) {
-        setReport(r.report);
-        setError(null);
-      } else setError(r.error);
-      setLoading(false);
-    },
-    [options],
-  );
-
-  const fetchedAt = hierarchy?.fetchedAt ?? "";
-  useEffect(() => {
-    if (wanted && fetchedAt) void load(false);
-  }, [wanted, fetchedAt, version, load]);
-
-  const want = useCallback(() => setWanted(true), []);
-  const refresh = useCallback(() => load(true), [load]);
-  const value = useMemo(() => ({ report, loading, error, options, setOptions, refresh, want }), [report, loading, error, options, refresh, want]);
-  return (
-    <Ctx.Provider value={value}>
-      <HealthRepairsProvider>{children}</HealthRepairsProvider>
-    </Ctx.Provider>
-  );
-}
-
-export function useHealth(): HealthContext {
-  const v = useContext(Ctx);
-  if (!v) throw new Error("useHealth outside HealthProvider");
-  const { want } = v;
-  useEffect(() => want(), [want]);
-  return v;
-}
-
-// The count for the navigation bar, once a report has been read.
-export function useHealthCounts(): { error: number; warning: number } | null {
-  const v = useContext(Ctx);
-  return v?.report ? { error: v.report.counts.error, warning: v.report.counts.warning } : null;
-}
+import { Button, EmptyState, Page, PageHeader, TONE_TEXT, Toolbar, inputClass, toneOfSeverity } from "./ui.tsx";
 
 // ---------------------------------------------------------------------------
 // Where a finding leads.
@@ -121,17 +47,6 @@ function entityRoute(h: Hierarchy, id: string): Route | null {
   const e = h.entities[id];
   if (!e) return null;
   return e.areaId ? { page: "areas", sel: { kind: "area", id: e.areaId }, tab: "devices-entities" } : { page: "organize", type: organizeEntityType(e), id };
-}
-
-const ICON = { error: OctagonAlert, warning: AlertTriangle, info: Info } as const;
-
-export function SeverityBadge({ severity }: { severity: Severity }) {
-  const Icon = ICON[severity];
-  return (
-    <Badge tone={toneOfSeverity(severity)} icon={<Icon className="size-3" aria-hidden />}>
-      {SEVERITY_LABEL[severity]}
-    </Badge>
-  );
 }
 
 // ---------------------------------------------------------------------------

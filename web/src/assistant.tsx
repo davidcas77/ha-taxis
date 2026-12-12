@@ -15,85 +15,7 @@ import { api } from "./api.ts";
 import { AI_SETTINGS, type Route } from "./state.tsx";
 import { Button, inputClass } from "./ui.tsx";
 
-// The assistant has its own names for the pages (shared/assistant.ts): Recipes
-// and Buttons are two of them, and the AI administration is one too.
-function assistantPage(route: Route): AssistantScope["page"] {
-  if (route.page === "automations") return route.tab;
-  if (route.page === "rooms") return "guide";
-  if (route.page === "settings" && route.tab === "ai") return "ai-admin";
-  return route.page;
-}
-
-function routeScope(route: Route, h: Hierarchy | null): AssistantScope {
-  let areaId: string | null = null;
-  if (route.page === "areas" && route.sel.kind === "area") areaId = route.sel.id;
-  if (route.page === "guide") areaId = route.areaId;
-  if (route.page === "organize" && route.id) {
-    if (route.type === "entities") areaId = h?.entities[route.id]?.areaId ?? null;
-    if (route.type === "devices") areaId = h?.devices[route.id]?.areaId ?? null;
-    if (route.type === "spaces" && route.id.startsWith("area:")) areaId = route.id.slice(5);
-  }
-  const section = route.page === "areas" || route.page === "parameters" ? route.tab : route.page === "organize" ? route.type : "";
-  return { page: assistantPage(route), section, areaId, includeData: false };
-}
-
-export function AskTaxis({
-  route,
-  h,
-  open,
-  setOpen,
-  go,
-}: {
-  route: Route;
-  h: Hierarchy | null;
-  open: boolean;
-  setOpen: (v: boolean) => void;
-  go: (r: Route) => void;
-}) {
-  const launcher = useRef<HTMLButtonElement>(null);
-  const close = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (open) close.current?.focus();
-    else if (wasOpen.current) launcher.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  const scope = routeScope(route, h);
-  return (
-    <>
-      <button
-        ref={launcher}
-        type="button"
-        aria-label={open ? "Hide assistant" : "Ask Taxis"}
-        aria-expanded={open}
-        aria-controls="assistant-window"
-        title="Ask Taxis"
-        onClick={() => setOpen(!open)}
-        className="fixed right-5 bottom-5 z-40 flex size-12 items-center justify-center rounded-full border border-line bg-accent text-[var(--on-accent)] shadow-lg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      >
-        <Sparkles className="size-6" aria-hidden />
-      </button>
-      {open && (
-        <aside
-          id="assistant-window"
-          role="dialog"
-          aria-label="Ask Taxis assistant"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              setOpen(false);
-            }
-          }}
-          className="assistant-window overflow-hidden rounded-2xl border border-line bg-bg shadow-2xl"
-        >
-          <AssistantSession key={JSON.stringify(scope)} initialScope={scope} h={h} go={go} closeRef={close} onClose={() => setOpen(false)} />
-        </aside>
-      )}
-    </>
-  );
-}
-
-function AssistantSession({
+export function AssistantSession({
   initialScope,
   h,
   go,
@@ -106,6 +28,7 @@ function AssistantSession({
   closeRef: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
+  useEffect(() => closeRef.current?.focus(), [closeRef]);
   const [scope, setScope] = useState(initialScope);
   const [preview, setPreview] = useState<AssistantPreview | null>(null);
   const [ai, setAi] = useState<AiSettingsView | null>(null);

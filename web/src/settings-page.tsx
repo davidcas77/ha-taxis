@@ -1,15 +1,12 @@
 import { Bot, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
 
 import type { Hierarchy } from "../../shared/types.ts";
-import { AiAdminPanel } from "./ai-admin.tsx";
-import { AiSection } from "./ai.tsx";
-import { HomeAnalysisSettings } from "./home-analysis.tsx";
-import { HomeObserverSettings } from "./home-observer.tsx";
-import { JevSection } from "./jev.tsx";
+import { deferredView } from "./deferred-view.tsx";
 import { ChangeModeSettings, GeneralSettings } from "./naming.tsx";
 import { AI_SETTINGS, SETTINGS, type Route, type SettingsTab } from "./route.ts";
 import { EmptyState, Page, PageHeader, Tabs, tabPanelId, type TabItem } from "./ui.tsx";
+
+const AiSettings = deferredView("AI settings", async () => (await import("./settings-ai.tsx")).AiSettings);
 
 // Settings: what Taxis itself is set up with. General is how entities and
 // helpers are named; AI is the optional models and keys, and an overview of
@@ -21,7 +18,6 @@ const TABS: TabItem<SettingsTab>[] = [
 ];
 
 export function SettingsPage({ h, tab, focus, go }: { h: Hierarchy | null; tab: SettingsTab; focus?: "jev"; go: (r: Route) => void }) {
-  const [jevVersion, setJevVersion] = useState(0);
   return (
     <Page width="4xl">
       <PageHeader title="Settings" description="These settings live in Taxis; they don't change anything in Home Assistant." />
@@ -37,13 +33,7 @@ export function SettingsPage({ h, tab, focus, go }: { h: Hierarchy | null; tab: 
             )}
           </>
         ) : (
-          <>
-            <AiAdminPanel />
-            <AiSection />
-            <HomeAnalysisSettings />
-            <HomeObserverSettings jevVersion={jevVersion} />
-            <JevSection focus={focus === "jev"} onSettingsSaved={() => setJevVersion((value) => value + 1)} />
-          </>
+          <AiSettings focusJev={focus === "jev"} />
         )}
       </div>
     </Page>

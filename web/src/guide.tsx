@@ -5,11 +5,13 @@ import type { GuideTestRecord } from "../../shared/guide-checks.ts";
 import type { RecipeInstalled } from "../../shared/recipes.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
+import { deferredView } from "./deferred-view.tsx";
 import { HomeDashboard } from "./home-dashboard.tsx";
-import { RoomAudit } from "./room-audit.tsx";
-import { RoomGuide } from "./guide-room.tsx";
 import { GUIDE, ROOMS, useTaxis, type Route } from "./state.tsx";
 import { Button, EmptyState, Page, PageHeader } from "./ui.tsx";
+
+const RoomAudit = deferredView("room evidence", async () => (await import("./room-audit.tsx")).RoomAudit);
+const RoomGuide = deferredView("the room guide", async () => (await import("./guide-room.tsx")).RoomGuide);
 
 export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | null; go: (route: Route) => void }) {
   const { inventory, naming, parameters, changes, inventoryLoaded, namingLoaded, parametersLoaded, notify, reload } = useTaxis();

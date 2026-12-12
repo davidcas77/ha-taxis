@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import type { AreaNode, Hierarchy } from "../../shared/types.ts";
 import { lightingOverlapByChannel, type RoomOpportunity } from "./floor-plan-opportunities.ts";
-import { useHealth } from "./health.tsx";
+import { useHealth } from "./health-provider.tsx";
 import { RoomLightBehavior } from "./room-light-behavior.tsx";
 import type { Route } from "./route.ts";
 import { Button } from "./ui.tsx";
