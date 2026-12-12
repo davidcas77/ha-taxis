@@ -42,7 +42,8 @@ Requires Home Assistant OS or a Supervised installation (the ones with
 - **Whole-home review.** Open **Rooms → Whole-home report** to compare readiness,
   equipment and next checks across registered rooms. The local report can be
   downloaded as text. Use **Floor plan** to compare drawing links with Home
-  Assistant, plan a selected room's automation or review a night route. Open
+  Assistant, plan a selected room's automation or check a night route against
+  synthetic cases and recorded entries. Open
   **Helpers** to inspect group inputs and dependent rules, or use **Check template
   inputs** to check pasted template references locally.
 - In a room’s overview, **Compare occupancy signals** checks recorded overlaps

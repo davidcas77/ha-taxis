@@ -166,6 +166,27 @@ describe("whole-drawing automation evidence", () => {
     expect(destination().findings[0]).toMatch(/More than one plan room/);
   });
 
+  it("offers structurally verified links with unknown states for Recorder only", () => {
+    const { h, inspect, add } = demo();
+    for (const id of ["binary_sensor.entry", "binary_sensor.motion", "sensor.lux", "light.strip", "switch.main", "input_boolean.pause"]) {
+      h.entities[id].state = "unavailable";
+    }
+    add("sensor.hidden_lux", "illuminance", "b", { state: "unknown", unit: "lx", hidden: true });
+    add("sensor.disabled_lux", "illuminance", "b", { state: "unknown", unit: "lx", disabled: true });
+    add("input_boolean.hidden_pause", "helper", null, { state: "unknown", platform: "input_boolean", hidden: true });
+    const destination = inspect().rooms[0].rooms[1];
+    expect(destination.suggested).toEqual({ contact: "", strip: "", motion: "", illuminance: "", main: "", pause: "" });
+    expect(destination.historyOnly).toMatchObject({
+      routes: [{ id: "door" }],
+      strips: [{ entityId: "light.strip" }],
+      motion: [{ entity: { entityId: "binary_sensor.motion" } }],
+      lux: [{ entity: { entityId: "sensor.lux" } }],
+      main: [{ entityId: "switch.main" }],
+    });
+    expect(pauseOptions(h, destination.area)).toEqual([]);
+    expect(pauseOptions(h, destination.area, true).map(({ entityId }) => entityId)).toEqual(["input_boolean.pause"]);
+  });
+
   it("attributes rule conflicts only to the same inventory and exact mapped channel", () => {
     const report = {
       readAt,

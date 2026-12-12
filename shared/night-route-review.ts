@@ -38,6 +38,24 @@ const individual = (item: EntityItem) => !item.members.length && item.platform !
 const active = (item: EntityItem | undefined): item is EntityItem => Boolean(item && item.inRegistry && !item.disabled && !item.restored && !item.maintenance);
 const roles = { contact: "opening", strip: "light", motion: "motion", illuminance: "illuminance" } as const;
 
+export function nightRouteSignalLink(h: Hierarchy, request: NightRouteReviewRequest, field: NightRouteField) {
+  const { from, to } = request;
+  const { label } = nightRouteFields[field];
+  const id = request[field];
+  const item = Object.hasOwn(h.entities, id) ? h.entities[id] : undefined;
+  const issues: string[] = [];
+  if (!validNightRouteId(field, id) || !active(item) || !individual(item))
+    return { item: null, issues: [`${label} needs an active, individual Home Assistant entity.`] };
+  if (field !== "contact" && field !== "pause" && item.areaId !== to) issues.push(`${label} belongs to a different Home Assistant room.`);
+  if (item.deviceId && h.devices[item.deviceId]?.disabled) issues.push(`${label} belongs to a disabled device.`);
+  if (field === "contact" && item.areaId !== null && item.areaId !== from && item.areaId !== to)
+    issues.push("The door contact is assigned to a different Home Assistant room.");
+  if (field === "pause" && item.areaId !== null && item.areaId !== to) issues.push("The pause helper belongs to a different Home Assistant room.");
+  if (field in roles && item.role !== roles[field as keyof typeof roles]) issues.push(`${label} has an unexpected device class.`);
+  if (field === "pause" && item.platform !== "input_boolean") issues.push("The pause control needs a native input_boolean helper.");
+  return { item, issues };
+}
+
 export function nightRouteSignalIssues(h: Hierarchy, request: NightRouteReviewRequest, now: number): string[] {
   const issues: string[] = [];
   const { from, to } = request;
@@ -47,19 +65,9 @@ export function nightRouteSignalIssues(h: Hierarchy, request: NightRouteReviewRe
   if (!sun || sun.restored || sun.disabled || (sun.state !== "above_horizon" && sun.state !== "below_horizon"))
     issues.push("Home Assistant’s sun.sun needs a known horizon state.");
   for (const [field, { label }] of Object.entries(nightRouteFields) as [NightRouteField, (typeof nightRouteFields)[NightRouteField]][]) {
-    const id = request[field];
-    const item = entity(id);
-    if (!validNightRouteId(field, id) || !active(item) || !individual(item)) {
-      issues.push(`${label} needs an active, individual Home Assistant entity.`);
-      continue;
-    }
-    if (field !== "contact" && field !== "pause" && item.areaId !== to) issues.push(`${label} belongs to a different Home Assistant room.`);
-    if (item.deviceId && h.devices[item.deviceId]?.disabled) issues.push(`${label} belongs to a disabled device.`);
-    if (field === "contact" && item.areaId !== null && item.areaId !== from && item.areaId !== to)
-      issues.push("The door contact is assigned to a different Home Assistant room.");
-    if (field === "pause" && item.areaId !== null && item.areaId !== to) issues.push("The pause helper belongs to a different Home Assistant room.");
-    if (field in roles && item.role !== roles[field as keyof typeof roles]) issues.push(`${label} has an unexpected device class.`);
-    if (field === "pause" && item.platform !== "input_boolean") issues.push("The pause control needs a native input_boolean helper.");
+    const { item, issues: linkIssues } = nightRouteSignalLink(h, request, field);
+    issues.push(...linkIssues);
+    if (!item) continue;
     if (field === "illuminance") {
       const lux = item.state?.trim() ? Number(item.state) : NaN;
       if (item.unit !== "lx" || !Number.isFinite(lux) || lux < 0) issues.push("Illuminance needs a valid reading in lx.");

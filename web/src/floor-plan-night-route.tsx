@@ -10,6 +10,7 @@ import {
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import { NightRouteDraftPanel } from "./floor-plan-night-route-draft.tsx";
+import { NightRouteHistory } from "./floor-plan-night-route-history.tsx";
 import { DEFAULT_NIGHT_ROUTE } from "./floor-plan-night-route-yaml.ts";
 import { NightRouteHandover } from "./floor-plan-night-route-handover.tsx";
 import { pauseOptions, planEntity, type RoomOpportunity } from "./floor-plan-opportunities.ts";
@@ -56,6 +57,11 @@ function useChosen<T>(items: readonly T[], id: (item: T) => string, suggested: s
 
 const itemId = ({ entityId }: EntityItem) => entityId;
 const asOption = ({ name, entityId }: EntityItem): Option => ({ id: entityId, label: `${name} · ${entityId}` });
+const recorderOnly = ({ id, label }: Option): Option => ({ id, label: `${label} · Recorder only` });
+const routeOptions = <T,>(live: readonly T[], history: readonly T[], option: (item: T) => Option) => [
+  ...live.map(option),
+  ...history.map((item) => recorderOnly(option(item))),
+];
 const sensorId = ({ entity }: RoomOpportunity["motion"][number]) => entity.entityId;
 
 export function NightRoutePanel({
@@ -70,15 +76,17 @@ export function NightRoutePanel({
   readExpiry,
   go,
 }: NightRouteProps) {
-  const { room, area, routes, strips, motion: motions, lux, main: mainLights, suggested } = evidence;
-  const pauses = pauseOptions(h, area);
+  const { room, area, routes, strips, motion: motions, lux, main: mainLights, suggested, historyOnly } = evidence;
+  const pauses = pauseOptions(h, area, true);
+  const pauseReports = ({ state }: EntityItem) => state === "on" || state === "off";
   const suggestedId = (field: keyof typeof suggested) => (current ? suggested[field] : "");
-  const door = useChosen(routes, ({ id }) => id, suggestedId("contact"));
-  const strip = useChosen(strips, itemId, suggestedId("strip"));
-  const motion = useChosen(motions, sensorId, suggestedId("motion"));
-  const illuminance = useChosen(lux, sensorId, suggestedId("illuminance"));
-  const main = useChosen(mainLights, itemId, "");
+  const door = useChosen([...routes, ...historyOnly.routes], ({ id }) => id, suggestedId("contact"));
+  const strip = useChosen([...strips, ...historyOnly.strips], itemId, suggestedId("strip"));
+  const motion = useChosen([...motions, ...historyOnly.motion], sensorId, suggestedId("motion"));
+  const illuminance = useChosen([...lux, ...historyOnly.lux], sensorId, suggestedId("illuminance"));
+  const main = useChosen([...mainLights, ...historyOnly.main], itemId, "");
   const pause = useChosen(pauses, itemId, "");
+  const doorOption = ({ id, from, contact }: (typeof routes)[number]) => ({ id, label: `${from.name} · ${asOption(contact).label}` });
   const sensorOption = ({ entity, placed }: (typeof motions)[number]) => ({
     ...asOption(entity),
     label: `${asOption(entity).label} (${placed ? "placed on plan" : "HA area only"})`,
@@ -97,6 +105,14 @@ export function NightRoutePanel({
   };
   const selectedIds = [route.contact, route.strip, route.motion, route.illuminance, route.main, route.pause].filter(Boolean);
   const issues = new Set(selectedIds).size !== selectedIds.length ? ["Choose distinct entities for each signal."] : [];
+  const hiddenLinks = selectedIds.some((id) => planEntity(h, id)?.hidden === true);
+  const historyOnlySelected =
+    historyOnly.routes.some(({ id }) => id === door.selected) ||
+    historyOnly.strips.some(({ entityId }) => entityId === strip.selected) ||
+    historyOnly.motion.some(({ entity }) => entity.entityId === motion.selected) ||
+    historyOnly.lux.some(({ entity }) => entity.entityId === illuminance.selected) ||
+    historyOnly.main.some(({ entityId }) => entityId === main.selected) ||
+    Boolean(pause.item && !pauseReports(pause.item));
 
   return (
     <details className="grid gap-3 rounded-lg border border-line p-3">
@@ -108,15 +124,40 @@ export function NightRoutePanel({
       <div className="grid gap-2 sm:grid-cols-2">
         <RouteSelect
           label={nightRouteFields.contact.label}
-          items={routes.map(({ id, from, contact }) => ({ id, label: `${from.name} · ${asOption(contact).label}` }))}
+          items={routeOptions(routes, historyOnly.routes, doorOption)}
           selected={door.selected}
           pick={door.pick}
         />
-        <RouteSelect label={nightRouteFields.strip.label} items={strips.map(asOption)} selected={strip.selected} pick={strip.pick} />
-        <RouteSelect label={nightRouteFields.motion.label} items={motions.map(sensorOption)} selected={motion.selected} pick={motion.pick} />
-        <RouteSelect label={nightRouteFields.illuminance.label} items={lux.map(sensorOption)} selected={illuminance.selected} pick={illuminance.pick} />
-        <RouteSelect label={nightRouteFields.main.label} items={mainLights.map(asOption)} selected={main.selected} pick={main.pick} />
-        <RouteSelect label={nightRouteFields.pause.label} items={pauses.map(asOption)} selected={pause.selected} pick={pause.pick} />
+        <RouteSelect
+          label={nightRouteFields.strip.label}
+          items={routeOptions(strips, historyOnly.strips, asOption)}
+          selected={strip.selected}
+          pick={strip.pick}
+        />
+        <RouteSelect
+          label={nightRouteFields.motion.label}
+          items={routeOptions(motions, historyOnly.motion, sensorOption)}
+          selected={motion.selected}
+          pick={motion.pick}
+        />
+        <RouteSelect
+          label={nightRouteFields.illuminance.label}
+          items={routeOptions(lux, historyOnly.lux, sensorOption)}
+          selected={illuminance.selected}
+          pick={illuminance.pick}
+        />
+        <RouteSelect
+          label={nightRouteFields.main.label}
+          items={routeOptions(mainLights, historyOnly.main, asOption)}
+          selected={main.selected}
+          pick={main.pick}
+        />
+        <RouteSelect
+          label={nightRouteFields.pause.label}
+          items={pauses.map((entity) => (pauseReports(entity) ? asOption(entity) : recorderOnly(asOption(entity))))}
+          selected={pause.selected}
+          pick={pause.pick}
+        />
       </div>
       {(from || to) && (
         <div className="my-2 flex flex-wrap gap-2">
@@ -130,6 +171,8 @@ export function NightRoutePanel({
         title={`${door.item?.from.name ?? "Unlinked entry"} → ${room.name}`}
         links={route}
         planIssues={issues}
+        historyOnlySelected={historyOnlySelected}
+        hiddenLinks={hiddenLinks}
         contactInverted={door.item?.inverted ?? false}
         current={current}
         inventoryPending={inventoryPending}
@@ -150,6 +193,8 @@ function ShadowCases({
   title,
   links,
   planIssues,
+  historyOnlySelected,
+  hiddenLinks,
   contactInverted,
   current,
   inventoryPending,
@@ -163,6 +208,8 @@ function ShadowCases({
   title: string;
   links: NightRouteReviewRequest;
   planIssues: string[];
+  historyOnlySelected: boolean;
+  hiddenLinks: boolean;
   contactInverted: boolean;
   current: boolean;
   inventoryPending: boolean;
@@ -176,6 +223,7 @@ function ShadowCases({
   const [checked, setChecked] = useState<Checked | null>(null);
   const [expired, setExpired] = useState(false);
   const [run, setRun] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [policy, setPolicy] = useState(DEFAULT_NIGHT_ROUTE);
 
   useEffect(() => {
@@ -186,7 +234,7 @@ function ShadowCases({
 
   const inspectRules = async () => {
     const { from, to, contact, strip, motion, illuminance } = links;
-    if (!from || !to || !contact || !strip) return;
+    if (!from || !to || !contact || !strip || historyOnlySelected) return;
     const started = Date.now();
     if (!current || started >= readExpiry || (expiresAt !== null && started >= expiresAt)) return;
     setBusy(true);
@@ -247,8 +295,21 @@ function ShadowCases({
   const planStatus = status === "current" && expiresAt !== null && Date.now() >= expiresAt ? "stale" : status;
   const blocked = !current || Date.now() >= readExpiry || planStatus === "stale" || planStatus === "unavailable";
   const coverage = checked && !expired && Date.now() < checked.expiresAt ? checked.coverage : "unchecked";
-  const linked = !planIssues.length && Object.values(links).every(Boolean) && (coverage === "unchecked" || checked?.signalsValid === true);
+  const allLinks = !planIssues.length && Object.values(links).every(Boolean);
+  const linked = allLinks && !historyOnlySelected && (coverage === "unchecked" || checked?.signalsValid === true);
+  const historyBlocked = inventoryPending
+    ? "Resolve pending Changes that affect the route before reading Recorder."
+    : blocked
+      ? "Refresh the inventory and check the drawing before reading Recorder."
+      : (planIssues[0] ??
+        (hiddenLinks
+          ? "Choose visible Home Assistant entities before reading Recorder."
+          : allLinks
+            ? null
+            : "Choose the six route links before reading Recorder."));
+  const liveIssue = historyOnlySelected ? "Recorder-only links need a usable current state before live review or YAML preparation." : null;
   const issues = [...planIssues];
+  if (liveIssue) issues.push(liveIssue);
   if (inventoryPending) issues.push("Pending Changes may affect this route. Review them and check the route again.");
   if (inventoryStale) issues.push("Refresh the Home Assistant inventory before preparing the route.");
   if (planStatus === "file") issues.push("Open the connected NeonPlan drawing and verify its revision before exporting YAML.");
@@ -268,11 +329,18 @@ function ShadowCases({
   return (
     <div className="mt-3 grid gap-2 border-t border-line pt-3">
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || blocked || planIssues.length > 0 || !links.contact || !links.strip} onClick={() => void inspectRules()}>
+        <Button
+          disabled={busy || blocked || historyOnlySelected || planIssues.length > 0 || !links.contact || !links.strip}
+          onClick={() => void inspectRules()}
+        >
           {busy ? "Reading rules…" : "Check existing rules"}
         </Button>
         <Button onClick={() => setRun(true)}>Run shadow test</Button>
+        <Button aria-expanded={showHistory} onClick={() => setShowHistory(!showHistory)}>
+          Check recorded entries
+        </Button>
       </div>
+      {liveIssue && <p className="text-xs text-muted">{liveIssue}</p>}
       {checked && (
         <details className="rounded-md border border-line p-2.5" open={coverage === "possible overlap" || coverage === "unknown"}>
           <summary className="cursor-pointer text-xs font-medium">
@@ -305,7 +373,7 @@ function ShadowCases({
           )}
         </details>
       )}
-      {run && (
+      {(run || showHistory) && (
         <div className="grid gap-2">
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="grid gap-1 text-xs font-medium">
@@ -342,10 +410,23 @@ function ShadowCases({
             Also allow motion after the entry window while the door is still open and recently reported.
           </label>
           <p className="text-xs text-muted">
-            {policy.windowSeconds} seconds from opening, below {policy.luxThreshold} lx, with the sun below the horizon. The test only considers turning on the
+            {policy.windowSeconds} seconds from opening, below {policy.luxThreshold} lx, with the sun below the horizon. The route only considers turning on the
             selected strip.
           </p>
-          {coverage !== "unchecked" && !blocked && links.contact && links.strip && (
+        </div>
+      )}
+      {showHistory && (
+        <NightRouteHistory
+          links={links}
+          policy={policy}
+          contactInverted={contactInverted}
+          expiresAt={Math.min(readExpiry, expiresAt ?? Infinity)}
+          blockedReason={historyBlocked}
+        />
+      )}
+      {run && (
+        <div className="grid gap-2">
+          {coverage !== "unchecked" && checked?.signalsValid && !blocked && !historyOnlySelected && links.contact && links.strip && (
             <NightRouteDraftPanel
               key={coverage}
               status={planStatus}

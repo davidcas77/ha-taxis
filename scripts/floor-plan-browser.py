@@ -32,6 +32,23 @@ NORMALIZED = {
         "walls": [], "openings": [], "objects": [],
     } for floor in BUILDING["floors"]],
 }
+HISTORY = {
+    "ok": True, "from": "2026-12-11T09:00:00Z", "until": "2026-12-12T09:00:00Z",
+    "observation": {
+        "kind": "observed", "motionEntries": 8, "uncertainMotionChanges": 1,
+        "currentIssues": ["illuminance"], "missingSignals": [],
+        "coverage": {"allSignalsKnownMs": 64800000, "windowMs": 86400000, "incompleteSignals": ["contact"]},
+        "entry": {"recent": 3, "alreadyOpen": 2, "closed": 1, "consumed": 1, "uncertain": 1},
+        "horizon": {"night": 7, "day": 1, "unknown": 0},
+        "checks": {"pauseOn": 0, "mainOn": 1, "stripOn": 1, "luxBelow": 5, "luxAtOrAbove": 1, "luxUnknown": 2, "contactReportUnknown": 1},
+        "policies": {
+            "recentOnly": {"passesRecordedChecks": 2, "blocked": 5, "uncertain": 1},
+            "allowAlreadyOpen": {"passesRecordedChecks": 3, "blocked": 3, "uncertain": 2},
+        },
+        "stripAfter": {"turnedOn": 2, "remainedOff": 4, "alreadyOn": 1, "uncertain": 1},
+        "examples": [{"at": "2026-12-11T21:04:23Z", "entry": "recent", "stripAfter": "turnedOn"}],
+    },
+}
 
 
 class FloorPlanRegression(fixture.GuideRegression):
@@ -104,7 +121,7 @@ class FloorPlanRegression(fixture.GuideRegression):
         self.assertEqual(len(calls), 5)
         self.assertEqual(self.posts + self.puts + self.applies, [])
 
-    def open_night_route(self, review):
+    def open_night_route(self, review, start_checks=True, signal_states=None):
         bedroom = "bedroom"
         self.add_entity("binary_sensor.fixture_door", "opening", "door")
         self.add_entity("binary_sensor.fixture_motion", "motion", "motion", area=bedroom)
@@ -113,6 +130,9 @@ class FloorPlanRegression(fixture.GuideRegression):
         self.add_entity("light.fixture_strip", "light", area=bedroom)
         self.add_entity("light.fixture_main", "light", area=bedroom)
         self.add_entity("input_boolean.fixture_pause", "helper", platform="input_boolean", area=None)
+        signal_states = signal_states or {}
+        for entity_id, state in signal_states.items():
+            self.body["hierarchy"]["entities"][entity_id]["state"] = state
         snapshot = copy.deepcopy(NORMALIZED)
         floor = snapshot["floors"][0]
         floor["openings"] = [{"id": "door", "kind": "Door", "roomId": "left", "wallId": None, "edge": 1,
@@ -134,18 +154,27 @@ class FloorPlanRegression(fixture.GuideRegression):
         plan.get_by_role("button", name="Find Home Assistant plans", exact=True).click()
         plan.get_by_role("button", name="Load selected plan", exact=True).click()
         plan.get_by_role("button", name="Review Map bedroom on Sample plan", exact=True).click()
-        expect(plan.get_by_label("Entry door contact")).to_have_value("door")
-        expect(plan.get_by_label("Destination strip")).to_have_value("light.fixture_strip")
-        expect(plan.get_by_label("Destination motion")).to_have_value("binary_sensor.fixture_motion")
-        expect(plan.get_by_label("Destination illuminance")).to_have_value("sensor.fixture_lux")
         main = plan.get_by_label("Main light or its switch")
         pause = plan.get_by_label("Pause helper")
+        if not main.is_visible():
+            plan.get_by_text("Prepare a night route to Map bedroom", exact=True).click()
+        expect(main).to_be_visible()
+        for label, entity_id, value in [
+            ("Entry door contact", "binary_sensor.fixture_door", "door"),
+            ("Destination strip", "light.fixture_strip", "light.fixture_strip"),
+            ("Destination motion", "binary_sensor.fixture_motion", "binary_sensor.fixture_motion"),
+            ("Destination illuminance", "sensor.fixture_lux", "sensor.fixture_lux"),
+        ]:
+            expect(plan.get_by_label(label)).to_have_value("" if entity_id in signal_states else value)
         expect(main).to_have_value("")
         expect(pause).to_have_value("")
-        main.select_option("light.fixture_main")
-        pause.select_option("input_boolean.fixture_pause")
-        plan.get_by_role("button", name="Run shadow test", exact=True).click()
-        plan.get_by_role("button", name="Check existing rules", exact=True).click()
+        if "light.fixture_main" not in signal_states:
+            main.select_option("light.fixture_main")
+        if "input_boolean.fixture_pause" not in signal_states:
+            pause.select_option("input_boolean.fixture_pause")
+        if start_checks:
+            plan.get_by_role("button", name="Run shadow test", exact=True).click()
+            plan.get_by_role("button", name="Check existing rules", exact=True).click()
         return plan
 
     def test_room_opportunities_include_unmapped_areas_and_existing_light_controls(self):
@@ -228,6 +257,179 @@ class FloorPlanRegression(fixture.GuideRegression):
         self.assertIn("Compare existing rule", notes)
         plan.get_by_role("button", name="Existing lighting", exact=True).click()
         expect(self.page).to_have_url(fixture.BASE + "/#organize/automations/automation.fixture_lighting")
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def test_night_route_compares_recorded_entries_on_desktop_and_phone(self):
+        requests = []
+
+        def history(route):
+            self.assertEqual(route.request.method, "GET")
+            self.assertEqual(route.request.headers["x-taxis-request"], "1")
+            query = parse_qs(urlparse(route.request.url).query)
+            requests.append(query)
+            reply = copy.deepcopy(HISTORY)
+            if query["hours"] == ["168"]:
+                reply["from"] = "2026-12-05T09:00:00Z"
+                reply["observation"]["coverage"]["windowMs"] *= 7
+                reply["observation"]["coverage"]["allSignalsKnownMs"] *= 7
+            route.fulfill(json=reply)
+
+        self.page.route("**/api/floor-plan/night-route-history?**", history)
+        plan = self.open_night_route({}, start_checks=False)
+        plan.get_by_role("button", name="Check recorded entries", exact=True).click()
+        recorded = plan.get_by_role("region", name="Recorded route entries", exact=True)
+        expect(recorded.get_by_text("The shadow test uses simulated cases.", exact=False)).to_be_visible()
+        expect(plan.get_by_role("region", name="Night route handover", exact=True)).to_have_count(0)
+        self.assertEqual(requests, [])
+        compare = recorded.get_by_role("button", name="Compare recorded entries", exact=True)
+        compare.click()
+        expect(recorded.get_by_role("heading", name="1 additional motion start matched with the door already open", exact=True)).to_be_visible()
+        expect(recorded.get_by_text("Recent opening only (selected)", exact=True)).to_be_visible()
+        expect(recorded.get_by_text("2 motion starts met recorded checks", exact=True)).to_be_visible()
+        expect(recorded.get_by_text("3 motion starts met recorded checks", exact=True)).to_be_visible()
+        expect(recorded.get_by_text("2 turned on · 4 recorded off · 1 already on · 1 unclear", exact=False)).to_be_visible()
+        expect(recorded.get_by_text("All seven states known for 75% of the window", exact=False)).to_be_visible()
+        self.assertEqual(requests, [{
+            "from": ["living_room"], "to": ["bedroom"], "contact": ["binary_sensor.fixture_door"],
+            "strip": ["light.fixture_strip"], "motion": ["binary_sensor.fixture_motion"], "illuminance": ["sensor.fixture_lux"],
+            "main": ["light.fixture_main"], "pause": ["input_boolean.fixture_pause"], "hours": ["24"], "contactInverted": ["true"],
+            "windowSeconds": ["20"], "luxThreshold": ["20"],
+        }])
+        more = recorded.get_by_text("Signal coverage and examples", exact=True)
+        more.click()
+        expect(recorded.get_by_text("Gaps in Entry door contact.", exact=False)).to_be_visible()
+        expect(recorded.get_by_text("Current checks flagged Destination illuminance.", exact=True)).to_be_visible()
+        expect(recorded.get_by_text("1 motion start with the door already open lacked a recorded contact update in the 5 minutes before motion.", exact=True)).to_be_visible()
+        expect(recorded.get_by_text("Motion within the entry window · Strip turned on within 5 seconds", exact=False)).to_be_visible()
+        recorded.scroll_into_view_if_needed()
+        self.page.screenshot(path=str(fixture.screenshot_dir() / "night-route-recorded-desktop.png"))
+
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        recorded.get_by_role("combobox", name="Recorder window", exact=True).select_option("168")
+        plan.get_by_role("combobox", name="Entry window", exact=True).select_option("10")
+        plan.get_by_role("combobox", name="Illuminance below", exact=True).select_option("30")
+        plan.get_by_role("checkbox", name="Also allow motion after the entry window", exact=False).check()
+        expect(recorded.get_by_text("2 motion starts met recorded checks", exact=True)).to_have_count(0)
+        self.assertEqual(len(requests), 1)
+        compare.click()
+        expect(recorded.get_by_text("Allow an already-open door (selected)", exact=True)).to_be_visible()
+        self.assertEqual(requests[1], {**requests[0], "hours": ["168"], "windowSeconds": ["10"], "luxThreshold": ["30"]})
+        self.assertTrue(recorded.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        recorded.scroll_into_view_if_needed()
+        expect(recorded.get_by_role("heading", name="1 additional motion start matched with the door already open", exact=True)).to_be_in_viewport()
+        self.page.screenshot(path=str(fixture.screenshot_dir() / "night-route-recorded-phone.png"))
+        plan.get_by_role("button", name="Map living room", exact=True).click()
+        expect(plan.get_by_text("Prepare a night route to Map living room", exact=True)).to_be_visible()
+        expect(recorded).to_have_count(0)
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def test_night_route_discards_changed_and_expired_recorder_reads(self):
+        self.page.clock.install()
+        # Allow a synthetic in-flight request to complete even after the UI
+        # cancels it, so late-response handling is exercised independently.
+        self.page.add_init_script("""
+          const originalFetch = window.fetch;
+          window.fetch = (input, options) => originalFetch(input,
+            typeof input === 'string' && input.startsWith('api/floor-plan/night-route-history?')
+              ? { ...options, signal: undefined } : options);
+        """)
+        pending = []
+
+        def history(route):
+            pending.append(route)
+            if len(pending) > 1:
+                reply = {**HISTORY, "observation": {"kind": "no-history"}}
+                route.fulfill(json=reply)
+
+        self.page.route("**/api/floor-plan/night-route-history?**", history)
+        plan = self.open_night_route({}, start_checks=False)
+        open_recorded = plan.get_by_role("button", name="Check recorded entries", exact=True)
+        open_recorded.click()
+        recorded = plan.get_by_role("region", name="Recorded route entries", exact=True)
+        compare = recorded.get_by_role("button", name="Compare recorded entries", exact=True)
+        with self.page.expect_request("**/api/floor-plan/night-route-history?**"):
+            compare.click()
+        expect(recorded.get_by_role("button", name="Reading Recorder…", exact=True)).to_be_disabled()
+        plan.get_by_role("combobox", name="Illuminance below", exact=True).select_option("30")
+        compare.click()
+        no_history = recorded.get_by_text("Recorder returned no usable route history.", exact=False)
+        expect(no_history).to_be_visible()
+        with self.page.expect_response(lambda response: "luxThreshold=20" in response.url):
+            pending[0].fulfill(json=HISTORY)
+        expect(no_history).to_be_visible()
+        expect(recorded.get_by_role("heading")).to_have_count(0)
+        plan.get_by_role("combobox", name="Pause helper", exact=True).select_option("")
+        expect(recorded).to_have_count(0)
+        open_recorded.click()
+        expect(compare).to_be_disabled()
+        expect(recorded.get_by_text("Choose the six route links before reading Recorder.", exact=True)).to_be_visible()
+        plan.get_by_role("combobox", name="Pause helper", exact=True).select_option("input_boolean.fixture_pause")
+        open_recorded.click()
+        compare.click()
+        expect(no_history).to_be_visible()
+        self.page.clock.fast_forward(301000)
+        expect(no_history).to_have_count(0)
+        open_recorded.click()
+        expect(compare).to_be_disabled()
+        self.assertEqual(len(pending), 3)
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def test_night_route_coverage_keeps_small_recording_gaps_visible(self):
+        def history(route):
+            query = parse_qs(urlparse(route.request.url).query)
+            reply = copy.deepcopy(HISTORY)
+            if query["hours"] == ["24"]:
+                reply["observation"]["coverage"] = {"allSignalsKnownMs": 86400000, "windowMs": 86400000, "incompleteSignals": []}
+            else:
+                reply["from"] = "2026-12-05T09:00:00Z"
+                known = 604800000 - 240000 if query["windowSeconds"] == ["20"] else 240000
+                reply["observation"]["coverage"] = {"allSignalsKnownMs": known, "windowMs": 604800000, "incompleteSignals": ["motion"]}
+            route.fulfill(json=reply)
+
+        self.page.route("**/api/floor-plan/night-route-history?**", history)
+        plan = self.open_night_route({}, start_checks=False)
+        plan.get_by_role("button", name="Check recorded entries", exact=True).click()
+        recorded = plan.get_by_role("region", name="Recorded route entries", exact=True)
+        compare = recorded.get_by_role("button", name="Compare recorded entries", exact=True)
+        compare.click()
+        expect(recorded.get_by_text("All seven states known for 100% of the window", exact=False)).to_be_visible()
+        recorded.get_by_role("combobox", name="Recorder window", exact=True).select_option("168")
+        compare.click()
+        expect(recorded.get_by_text("All seven states known for over 99% of the window · 1 signal with gaps", exact=False)).to_be_visible()
+        plan.get_by_role("combobox", name="Entry window", exact=True).select_option("30")
+        compare.click()
+        expect(recorded.get_by_text("All seven states known for under 1% of the window", exact=False)).to_be_visible()
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def test_night_route_unknown_live_signals_are_for_recorder_only(self):
+        requests = []
+        self.page.on("request", lambda request: requests.append(request.url) if "night-route-" in request.url else None)
+        self.page.route("**/api/floor-plan/night-route-history?**", lambda route: route.fulfill(json=HISTORY))
+        plan = self.open_night_route({}, start_checks=False, signal_states={
+            "binary_sensor.fixture_door": "unknown", "light.fixture_strip": "unavailable",
+            "binary_sensor.fixture_motion": "unavailable", "sensor.fixture_lux": "unavailable",
+            "light.fixture_main": "unknown", "input_boolean.fixture_pause": "unknown",
+        })
+        for label, value in [
+            ("Entry door contact", "door"), ("Destination strip", "light.fixture_strip"),
+            ("Destination motion", "binary_sensor.fixture_motion"), ("Destination illuminance", "sensor.fixture_lux"),
+            ("Main light or its switch", "light.fixture_main"), ("Pause helper", "input_boolean.fixture_pause"),
+        ]:
+            options = plan.get_by_role("combobox", name=label, exact=True)
+            options.select_option(value)
+            expect(options.locator("option:checked")).to_contain_text("Recorder only")
+        expect(plan.get_by_role("button", name="Check existing rules", exact=True)).to_be_disabled()
+        expect(plan.get_by_text("Recorder-only links need a usable current state before live review or YAML preparation.", exact=True)).to_be_visible()
+        plan.get_by_role("button", name="Run shadow test", exact=True).click()
+        plan.get_by_role("button", name="Check recorded entries", exact=True).click()
+        recorded = plan.get_by_role("region", name="Recorded route entries", exact=True)
+        recorded.get_by_role("button", name="Compare recorded entries", exact=True).click()
+        expect(recorded.get_by_text("2 motion starts met recorded checks", exact=True)).to_be_visible()
+        expect(plan.get_by_role("button", name="Download YAML", exact=True)).to_have_count(0)
+        expect(plan.get_by_text("Optional AI draft", exact=True)).to_have_count(0)
+        self.assertEqual(len(requests), 1)
+        self.assertIn("/api/floor-plan/night-route-history?", requests[0])
         self.assertEqual(self.posts + self.puts + self.applies, [])
 
 

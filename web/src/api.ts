@@ -17,6 +17,7 @@ import type { HomeObserverResponse, HomeObserverSettingsResponse } from "../../s
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import type { InventorySettings } from "../../shared/inventory.ts";
 import type { NightRouteDraftInput, NightRouteDraftResponse } from "../../shared/night-route-draft.ts";
+import type { NightRouteHistoryRequest, NightRouteHistoryResponse } from "../../shared/night-route-history.ts";
 import type { NightRouteReviewRequest, NightRouteReviewResponse } from "../../shared/night-route-review.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
@@ -101,6 +102,11 @@ export const api = {
   nightRouteRules: (entities: { contact: string; motion?: string; illuminance?: string; strip: string }) =>
     call<NightRouteRulesResponse>(`api/floor-plan/night-route-rules?${new URLSearchParams(entities)}`),
   nightRouteReview: (links: NightRouteReviewRequest) => call<NightRouteReviewResponse>(`api/health/night-route-review?${new URLSearchParams(links)}`),
+  nightRouteHistory: ({ hours, windowSeconds, luxThreshold, contactInverted, ...links }: NightRouteHistoryRequest, signal: AbortSignal) =>
+    call<NightRouteHistoryResponse>(
+      `api/floor-plan/night-route-history?${new URLSearchParams({ ...links, hours: String(hours), windowSeconds: String(windowSeconds), luxThreshold: String(luxThreshold), contactInverted: String(contactInverted) })}`,
+      { cache: "no-store", signal },
+    ),
   automationExplanation: (entityId: string) => call<AutomationExplanationResponse>(automationExplanationPath(entityId)),
   automationRun: (entityId: string, runId: string) => call<AutomationRunResponse>(`${automationExplanationPath(entityId)}/runs/${encodeURIComponent(runId)}`),
   buttons: (refresh = false) => call<ButtonInventoryResponse>(`api/buttons${refresh ? "?refresh=1" : ""}`),

@@ -112,10 +112,10 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
   const windows = openings.filter(({ opening }) => opening.kind === "Window");
   const sharedLights = new Set<string>();
   const mappedLights = new Set<string>();
-  const strips: EntityItem[] = [];
-  const main: EntityItem[] = [];
+  const stripLinks: EntityItem[] = [];
+  const mainLinks: EntityItem[] = [];
   const findings: string[] = [];
-  const routes: Entry[] = [];
+  const doorLinks: Entry[] = [];
   const doorIssues = new Set<string>();
 
   for (const { opening, geometry: location, roomIds } of doors) {
@@ -139,7 +139,7 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
       continue;
     }
     const contact = planEntity(h, signal.entityId);
-    if (!registered(h, contact) || !stableId(contact, "contact") || contact.role !== "opening" || !doorClass(contact) || !binaryState(contact)) {
+    if (!registered(h, contact) || !stableId(contact, "contact") || contact.role !== "opening" || !doorClass(contact)) {
       doorIssues.add("A door contact needs a usable Home Assistant opening signal.");
       continue;
     }
@@ -147,7 +147,8 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
       doorIssues.add("A door contact belongs to a different Home Assistant area.");
       continue;
     }
-    routes.push({ id: opening.id, from, contact, inverted: signal.inverted === true });
+    doorLinks.push({ id: opening.id, from, contact, inverted: signal.inverted === true });
+    if (!binaryState(contact)) doorIssues.add("A door contact needs a usable Home Assistant opening signal.");
   }
 
   let unresolvedFixtures = 0;
@@ -161,20 +162,17 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
     const shared = Boolean(entityId && (reading.channels.get(entityId) ?? 0) > 1);
     if (shared && entity?.domain === "light") sharedLights.add(entity.entityId);
     if (!object.fixture) continue;
-    if (
-      !belongs ||
-      !registered(h, entity) ||
-      !binaryState(entity) ||
-      !stableId(entity, object.strip ? "strip" : "main") ||
-      shared ||
-      reading.contacts.has(entity.entityId)
-    ) {
+    if (!belongs || !registered(h, entity) || !stableId(entity, object.strip ? "strip" : "main") || shared || reading.contacts.has(entity.entityId)) {
       unresolvedFixtures++;
       continue;
     }
-    if (object.strip && entity.role === "light") strips.push(entity);
-    else if (!object.strip && (entity.role === "light" || entity.role === "switch")) main.push(entity);
-    else unresolvedFixtures++;
+    if (object.strip && entity.role === "light") stripLinks.push(entity);
+    else if (!object.strip && (entity.role === "light" || entity.role === "switch")) mainLinks.push(entity);
+    else {
+      unresolvedFixtures++;
+      continue;
+    }
+    if (!binaryState(entity)) unresolvedFixtures++;
   }
 
   const motion = sensorsInRoom(h, floor, room, area, reading, "motion");
@@ -182,6 +180,11 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
   const options = (sensors: Sensor[]) => sensors.filter(({ issue }) => !issue);
   const motionOptions = options(motion);
   const luxOptions = options(lux);
+  const routes = doorLinks.filter(({ contact }) => binaryState(contact));
+  const strips = stripLinks.filter(binaryState);
+  const main = mainLinks.filter(binaryState);
+  const historyOnly = (entity: EntityItem) => !entity.hidden && !binaryState(entity);
+  const sensorsForHistory = (sensors: Sensor[]) => sensors.filter(({ entity, issue }) => !entity.hidden && issue === "no usable reading");
   const windowsWithRead = windows.filter(
     ({ opening, geometry: location, roomIds }) =>
       (location === "One room edge" || location === "Shared span") &&
@@ -255,6 +258,13 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
     main,
     motion: motionOptions,
     lux: luxOptions,
+    historyOnly: {
+      routes: doorLinks.filter(({ contact }) => historyOnly(contact)),
+      strips: stripLinks.filter(historyOnly),
+      main: mainLinks.filter(historyOnly),
+      motion: sensorsForHistory(motion),
+      lux: sensorsForHistory(lux),
+    },
     suggested,
     next,
     findings,
@@ -274,7 +284,7 @@ export function roomOpportunities(h: Hierarchy, plan: FloorPlan, reading: PlanRe
   return { rooms, outside };
 }
 
-export function pauseOptions(h: Hierarchy, area: AreaNode | undefined) {
+export function pauseOptions(h: Hierarchy, area: AreaNode | undefined, includeHistory = false) {
   if (!area) return [];
   return Object.values(h.entities).filter(
     (entity) =>
@@ -282,7 +292,7 @@ export function pauseOptions(h: Hierarchy, area: AreaNode | undefined) {
       entity.platform === "input_boolean" &&
       registered(h, entity) &&
       stableId(entity, "pause") &&
-      binaryState(entity),
+      (binaryState(entity) || (includeHistory && !entity.hidden)),
   );
 }
 

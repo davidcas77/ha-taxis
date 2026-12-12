@@ -13,7 +13,7 @@
 //     job, with an id Taxis chooses.
 //   - reading a bounded slice of state history for a motion group and its inputs.
 //   - reading a bounded slice of recorder history for a trace's comparison sensor.
-//   - comparing a room's selected occupancy signals over a fixed recorder window.
+//   - comparing selected occupancy signals or a night route over a fixed recorder window.
 //
 // https://developers.home-assistant.io/docs/api/rest
 //
@@ -25,7 +25,7 @@
 //   POST       /config/config_entries/flow/<flow_id>
 //   POST       /config/config_entries/options/flow         handler: a config entry id
 //   POST       /config/config_entries/options/flow/<flow_id>
-//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons or selected room occupancy signals
+//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy or a night route
 //
 // DELETE exists in Home Assistant's API (for configs, and to abandon a flow);
 // Taxis never sends it. No service is ever called.
@@ -33,6 +33,7 @@
 import { redact } from "../config.ts";
 import { isLuxHistoryPath } from "./automation-explanation-lux.ts";
 import { boundedHistoryReply, isMotionHistoryPath } from "./motion-history.ts";
+import { isNightRouteHistoryPath } from "./night-route-history.ts";
 import { isRoomOccupancyHistoryPath } from "./room-occupancy-history.ts";
 
 export type ConfigKind = "automation" | "script" | "scene";
@@ -66,7 +67,12 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
     throw new Error(`Refusing to send ${method} to Home Assistant: Taxis only reads and replaces configs and steps through helper flows.`);
   }
   if (CONFIG_PATH.test(path)) return;
-  if (method === "GET" && body === undefined && (isMotionHistoryPath(path) || isLuxHistoryPath(path) || isRoomOccupancyHistoryPath(path))) return;
+  if (
+    method === "GET" &&
+    body === undefined &&
+    (isMotionHistoryPath(path) || isLuxHistoryPath(path) || isRoomOccupancyHistoryPath(path) || isNightRouteHistoryPath(path))
+  )
+    return;
   if (method === "POST") {
     if (path === FLOW_START) {
       const handler = handlerOf(body);
