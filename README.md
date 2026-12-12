@@ -50,6 +50,10 @@ Requires Home Assistant OS or a Supervised installation (the ones with
   for its occupancy helper, motion, and optional activity signal and hold timer.
   Choose a window up to seven days. The result shows overlaps and gaps in Home
   Assistant Recorder coverage and stays local to Taxis.
+- **Check motion and light patterns** in the room overview compares one motion
+  detector and one light over the last 24 hours or 7 days. Use the timestamps
+  to check the automation trace, bridge schedule and raw motion history before
+  adding a rule.
 - **Spaces:** organize floors → spaces → areas, plus areas on no floor and
   entities in no area. Spaces use Home Assistant area labels; an empty space's
   floor placement is stored in a Taxis-owned marker in its label description.
@@ -160,6 +164,11 @@ Every outside address Taxis can contact, and when:
   **AI-assisted planning** sends anonymous case types, counts and possible check
   sequences from the monitor. Each has a maximum of one request per 24 hours
   and uses the configured Strong model and monthly cap.
+- **Motion and light monitor** is a separate opt-in within **Settings → AI**.
+  With the Local Home monitor enabled, it checks up to one room pair per hour
+  over the last 24 hours. Home shows the latest observation and latest pattern
+  while they are retained in memory. Motion and light history and results stay
+  local, including when provider-backed Home features are enabled.
 - **Load models** sends the request for the provider's model list. A connection
   test sends a fixed sentence.
 
@@ -238,6 +247,11 @@ npm run dev:mock
 data; no real Home Assistant or credentials are needed. Mock Home Assistant
 lives in memory and resets when restarted. Taxis's own development settings
 and pending changes are kept in the ignored `data/` directory.
+
+Start the mock with `MOCK_HA_MOTION_OBSERVATION=1` to try the recorded check in
+**Rooms → Hallway → Check motion and light patterns**. Select **Hall PIR** and
+the ceiling light. The invented history repeats every 75 minutes with the light
+on for four minutes.
 
 To work against your own Home Assistant instead, copy `.env.example` to `.env`,
 fill in `HA_URL` and a long-lived `HA_TOKEN`, then run `npm run dev`. The token

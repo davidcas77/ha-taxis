@@ -25,7 +25,7 @@
 //   POST       /config/config_entries/flow/<flow_id>
 //   POST       /config/config_entries/options/flow         handler: a config entry id
 //   POST       /config/config_entries/options/flow/<flow_id>
-//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy or a night route
+//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy, motion/light pairs or a night route
 //
 // DELETE exists in Home Assistant's API (for configs, and to abandon a flow);
 // Taxis never sends it. No service is ever called.
@@ -34,6 +34,7 @@ import { redact } from "../config.ts";
 import { isLuxHistoryPath } from "./automation-explanation-lux.ts";
 import { boundedHistoryReply, isMotionHistoryPath } from "./motion-history.ts";
 import { isNightRouteHistoryPath } from "./night-route-history.ts";
+import { isRoomMotionLightHistoryPath } from "./room-motion-light-history.ts";
 import { isRoomOccupancyHistoryPath } from "./room-occupancy-history.ts";
 
 export type ConfigKind = "automation" | "script" | "scene";
@@ -70,7 +71,11 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
   if (
     method === "GET" &&
     body === undefined &&
-    (isMotionHistoryPath(path) || isLuxHistoryPath(path) || isRoomOccupancyHistoryPath(path) || isNightRouteHistoryPath(path))
+    (isMotionHistoryPath(path) ||
+      isLuxHistoryPath(path) ||
+      isRoomOccupancyHistoryPath(path) ||
+      isRoomMotionLightHistoryPath(path) ||
+      isNightRouteHistoryPath(path))
   )
     return;
   if (method === "POST") {

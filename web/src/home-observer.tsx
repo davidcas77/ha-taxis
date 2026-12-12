@@ -3,6 +3,7 @@ import { HEALTH_CHECK_LABEL } from "../../shared/health.ts";
 import type { HomeObserverResponse, HomeObserverSettingsResponse } from "../../shared/home-observer.ts";
 import { api } from "./api.ts";
 import { HomeInvestigationSettingsPanel } from "./home-investigation.tsx";
+import { HomeMotionLightSettings } from "./home-motion-light.tsx";
 import { AI_SETTINGS, type Route } from "./route.ts";
 import { Button } from "./ui.tsx";
 
@@ -60,6 +61,7 @@ export function HomeObserverSettings() {
           </div>
         )}
       </section>
+      <HomeMotionLightSettings monitorEnabled={settings?.ok ? settings.enabled : undefined} />
       <HomeInvestigationSettingsPanel monitorEnabled={settings?.ok ? settings.enabled : undefined} />
     </div>
   );

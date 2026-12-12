@@ -1110,7 +1110,17 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
     { at: now - on, state: "on" as const },
     { at: now - off, state: "off" as const },
   ];
+  const regularStarts = Array.from({ length: 8 }, (_, index) => now - 20 * 60 * 60_000 + index * 75 * 60_000);
+  const regularHistory = (delay: number, duration: number) => [
+    { at: baseline, state: "off" as const },
+    ...regularStarts.flatMap((start) => [
+      { at: start + delay, state: "on" as const },
+      { at: start + delay + duration, state: "off" as const },
+    ]),
+  ];
   home.motionHistory = {
+    "binary_sensor.hall_motion": regularHistory(0, 40_000),
+    "light.hall_ceiling": regularHistory(1_200, 240_000),
     [group]: states(1_199_800, 1_149_800),
     [entry]: states(1_200_000, 1_160_000),
     [stairs]: states(1_180_000, 1_150_000),
@@ -1142,6 +1152,8 @@ function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestRe
   const until = Date.parse(url.searchParams.get("end_time") ?? "");
   const ids = url.searchParams.get("filter_entity_id")?.split(",") ?? [];
   if (!(until > from) || ids.length === 0) return { status: 400, body: { message: "Invalid history request" } };
+  const minimal = url.searchParams.has("minimal_response");
+  const attributes = url.searchParams.has("no_attributes") ? {} : { attributes: {} };
   const body = ids.flatMap((id) => {
     const history = Object.hasOwn(home.motionHistory!, id) ? home.motionHistory![id] : [];
     const previous = history.findLast(({ at }) => at <= from);
@@ -1150,7 +1162,7 @@ function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestRe
     return [
       rows.map(({ at, state }, index) => {
         const time = new Date(at).toISOString().replace("Z", "+00:00");
-        return { ...(index === 0 ? { entity_id: id, attributes: {}, last_updated: time } : {}), state, last_changed: time };
+        return { ...(!minimal || index === 0 ? { entity_id: id, ...attributes, last_updated: time } : {}), state, last_changed: time };
       }),
     ];
   });

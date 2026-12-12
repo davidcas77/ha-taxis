@@ -285,6 +285,11 @@ export class HaReader {
     return result;
   }
 
+  /** Revalidate a background result against the latest known live inventory without new HA traffic. */
+  currentHierarchy(): Hierarchy | null {
+    return this.applying ? null : (this.cache?.read.live ?? null);
+  }
+
   /** Read an already-cached evidence pair without scheduling any HA request. */
   currentReferenceEvidence() {
     if (this.applying || !this.cache || this.refsCache?.read !== this.cache.read) return null;

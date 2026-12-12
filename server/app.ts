@@ -23,6 +23,7 @@ import { jevPageRoutes } from "./routes/jev.ts";
 import { nightRouteDraftRoutes } from "./routes/night-route-draft.ts";
 import { nightRouteHistoryRoutes } from "./routes/night-route-history.ts";
 import { referenceRoutes } from "./routes/references.ts";
+import { roomMotionLightRoutes } from "./routes/room-motion-light.ts";
 import { roomOccupancyRoutes } from "./routes/room-occupancy.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { uiRoutes } from "./routes/ui.ts";
@@ -98,6 +99,7 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.route("/api", nightRouteHistoryRoutes(ctx));
   app.route("/api", automationExplanationRoutes(ctx));
   app.route("/api", roomOccupancyRoutes(ctx));
+  app.route("/api", roomMotionLightRoutes(ctx));
   app.route("/api", hierarchyRoutes(ctx));
   app.route("/api", changeRoutes(ctx));
   app.route("/api", directSettingsRoutes(ctx));

@@ -11,6 +11,7 @@ import {
 import type { AppContext } from "../context.ts";
 import type { Read } from "../ha/reader.ts";
 import { homeInvestigationForContext, type homeInvestigation } from "./home-investigation.ts";
+import { homeMotionLight } from "./home-motion-light.ts";
 import { readHealthReport } from "./read-report.ts";
 
 const HANDOFF_MS = 1000;
@@ -36,6 +37,7 @@ type Dependencies = {
   readGuard: () => (() => boolean) | null;
   read: () => Promise<HealthReport | { report: HealthReport; read: Read }>;
   investigation?: ReturnType<typeof homeInvestigation>;
+  motionLight?: ReturnType<typeof homeMotionLight>;
 };
 
 const EMPTY: Saved = { enabled: false, lastAttempt: null, failed: false, snapshot: null, cases: {}, capped: false };
@@ -114,6 +116,7 @@ export function homeObserverRoutes(deps: Dependencies) {
       return;
     }
     const version = preferenceVersion;
+    const valid = () => enabled() && version === preferenceVersion && guard();
     running = true;
     try {
       save({ ...saved, lastAttempt: deps.clock(), failed: true });
@@ -121,14 +124,19 @@ export function homeObserverRoutes(deps: Dependencies) {
       const report = "report" in result ? result.report : result;
       // Pause invalidates a read already in flight. If a user started Apply
       // while reading, discard the check and try later without blocking Apply.
-      const valid = () => enabled() && version === preferenceVersion && guard();
       if (valid()) {
         save({ ...saved, ...observe(report, saved), failed: false });
-        if ("read" in result) void deps.investigation?.check(result.read, report, valid);
+        if ("read" in result) {
+          void deps.investigation?.check(result.read, report, valid);
+          void deps.motionLight?.check(result.read.live, valid);
+        }
       }
     } catch {
       // Retain the last successful observation. No upstream text is stored or returned.
-      if (enabled() && version === preferenceVersion && guard()) deps.investigation?.readFailed();
+      if (valid()) {
+        deps.investigation?.readFailed();
+        deps.motionLight?.readFailed();
+      }
     } finally {
       running = false;
       schedule(enabled() && version === preferenceVersion && !guard() ? BUSY_RETRY_MS : undefined);
@@ -148,7 +156,10 @@ export function homeObserverRoutes(deps: Dependencies) {
     if (saved.enabled !== body.enabled) {
       preferenceVersion += 1;
       save({ ...saved, enabled: body.enabled });
-      if (!body.enabled) deps.investigation?.monitorPaused();
+      if (!body.enabled) {
+        deps.investigation?.monitorPaused();
+        deps.motionLight?.pause();
+      }
       schedule();
     }
     return c.json<HomeObserverSettingsResponse>({ ok: true, available: deps.available, enabled: enabled() });
@@ -172,6 +183,7 @@ export function homeObserverRoutes(deps: Dependencies) {
       "/",
       deps.investigation.routes(enabled, () => schedule(HANDOFF_MS)),
     );
+  if (deps.motionLight) app.route("/", deps.motionLight.routes(enabled));
   schedule();
   return app;
 }
@@ -185,5 +197,13 @@ export function homeObserverForContext(ctx: AppContext) {
     readGuard: () => ctx.reader.backgroundReadGuard(),
     read: () => readHealthReport(ctx, false, DEFAULT_HEALTH_OPTIONS, "reporting"),
     investigation: homeInvestigationForContext(ctx, available),
+    motionLight: homeMotionLight({
+      db: ctx.db,
+      available,
+      rest: ctx.rest,
+      clock: ctx.clock,
+      currentHierarchy: () => ctx.reader.currentHierarchy(),
+      redact: ctx.redact,
+    }),
   });
 }

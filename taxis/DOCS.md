@@ -17,6 +17,8 @@ preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxi
 - In the **Room overview**, open **Compare occupancy signals** to read how the
   room's occupancy helper, motion, optional presence or activity signal, and
   hold timer overlapped in Home Assistant Recorder.
+- In the **Room overview**, open **Check motion and light patterns** to review
+  repeated timing for one motion detector and one light.
 - Open **Floor plan** to compare the drawing with linked rooms and devices, inspect
   existing lighting rules and run a night-route shadow test. Review notes are
   available locally. A verified, explicitly reviewed draft can export disabled
@@ -66,6 +68,31 @@ An overlap can stop at a window boundary or a data gap. Treat missing states as
 unknown. Use the rule trace and a real start, hold and clear test to check what
 drives the helper. Recorded overlap alone cannot establish human presence or
 causation.
+
+## Check motion and light patterns
+
+Select a registered motion detector and a light assigned to the room, choose
+**Last 24 hours** or **Last 7 days**, then press **Check history**. The check
+looks for regularly spaced motion starts, with or without a matching pattern
+in the light, and for repeated light on-times. **Show timing evidence** lists
+the observed time ranges, timing differences and start counts, including
+uncertain matches. A light start can
+pair with one motion start up to five seconds earlier. Ties and ambiguous
+matches stay uncertain.
+
+Coverage shows the part of the window where Recorder knew both states. Check
+missing recordings when coverage is incomplete. If a seven-day read exceeds
+the history limit, try the 24-hour window. Check the automation trace, any
+bridge schedule and raw motion history at the reported times before adding a
+rule. Repeated timing cannot establish how the light was controlled or whether
+anyone was in the room.
+
+On supervised Taxis, **Settings → AI → Motion and light monitor** lets you opt
+in to checking the last 24 hours for up to one eligible pair about once an hour
+as the **Local Home monitor** runs. Home shows which pair was checked, the
+coverage and the most recent pattern still in memory. Checks rotate through
+eligible room pairs. Use the room check when you want a particular pair or the
+seven-day window.
 
 ## Areas
 
@@ -1822,6 +1849,11 @@ Locally:
   automation run per hour while both monitoring and investigation are active.
   Summaries stay in Taxis memory. A trace can show which step ran or stopped
   without establishing the physical result.
+- **Check motion and light patterns** and **Motion and light monitor** read
+  Recorder locally. The automatic monitor is off by default. It temporarily
+  keeps the latest observation and latest pattern in memory, and saves only
+  the on/off preference. It makes no Home Assistant changes and shares no
+  monitoring data with AI services.
 - Only Home Assistant users can open Taxis, through Home Assistant's sidebar. It
   answers requests that arrive through Ingress and refuses everything else,
   including requests from inside the app's own container.

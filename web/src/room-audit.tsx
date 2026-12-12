@@ -11,6 +11,7 @@ import type { RoomRecord } from "./guide-room-selection.ts";
 import { IntegrationIncidentCard } from "./integration-incident.tsx";
 import { roomAudit, roomReading, type SharedMotionInputs } from "./room-audit-data.ts";
 import { hasEnabledMotionLighting, RoomLightBehavior } from "./room-light-behavior.tsx";
+import { RoomMotionLightReview } from "./room-motion-light-review.tsx";
 import { RoomOccupancyReview } from "./room-occupancy-review.tsx";
 import { useTaxis, type Route } from "./state.tsx";
 import { Button, Section } from "./ui.tsx";
@@ -348,6 +349,7 @@ export function RoomAudit({
               <RoomLightBehavior h={h} result={controllers} go={go} />
             </section>
           )}
+          <RoomMotionLightReview key={`motion-light:${room.id}`} h={h} areaId={room.id} />
           <MotionInputMatches key={`motion-inputs:${room.id}`} matches={data.motionInputMatches} go={go} />
           <RoomOccupancyReview key={room.id} h={h} room={room} go={go} ruleInputs={data.occupancyInputs} changesVersion={version} />
           <details className="rounded-lg border border-line bg-surface px-3 py-2 text-xs">

@@ -8,6 +8,7 @@ import { HealthRepairsPanel, useHealthRepairs } from "./health-repairs.tsx";
 import { SeverityBadge, useHealth } from "./health.tsx";
 import { homeAnalysisStatus, useHomeAnalysis } from "./home-analysis.tsx";
 import { HomeInvestigationCard } from "./home-investigation.tsx";
+import { HomeMotionLightStatus } from "./home-motion-light.tsx";
 import { HomeObserverStatus } from "./home-observer.tsx";
 import { IntegrationIncidentCard } from "./integration-incident.tsx";
 import { homeHealthWithoutIncidentDuplicates, integrationIncidents } from "./integration-incidents.ts";
@@ -230,6 +231,7 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
         </ol>
       )}
       <HomeObserverStatus go={go} />
+      <HomeMotionLightStatus h={h} go={go} />
       <HealthRepairsPanel result={repairs.result} loading={repairs.loading} />
       {repairs.result?.ok === false && (
         <div>

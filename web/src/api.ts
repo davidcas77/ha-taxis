@@ -23,6 +23,7 @@ import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
 import type { RecipesResponse } from "../../shared/recipes.ts";
+import type { HomeMotionLightResponse, RoomMotionLightHours, RoomMotionLightResponse } from "../../shared/room-motion-light.ts";
 import type { RoomOccupancyHours, RoomOccupancyResponse } from "../../shared/room-occupancy.ts";
 import type {
   BlueprintsResponse,
@@ -89,6 +90,14 @@ export type DirectPreviewResponse =
   | { ok: false; error: string };
 
 export const api = {
+  roomMotionLightHistory: (areaId: string, hours: RoomMotionLightHours, motion: string, light: string, signal: AbortSignal) =>
+    call<RoomMotionLightResponse>(
+      `api/rooms/${encodeURIComponent(areaId)}/motion-light-history?${new URLSearchParams({ hours: String(hours), motion, light })}`,
+      {
+        cache: "no-store",
+        signal,
+      },
+    ),
   roomOccupancyHistory: (areaId: string, window: RoomOccupancyHours, signals: { occupancy: string; motion: string; third?: string; timer?: string }) => {
     const query = new URLSearchParams({ hours: String(window), occupancy: signals.occupancy, motion: signals.motion });
     if (signals.third) query.set("third", signals.third);
@@ -207,6 +216,9 @@ export const api = {
   roomLightControllers: (areaId: string) => call<RoomLightControllersResponse>(`api/health/room-light-controllers?area=${encodeURIComponent(areaId)}`),
   // The health checks. Read-only; refresh reads Home Assistant again.
   homeObserver: () => call<HomeObserverResponse>("api/health/home-observer"),
+  homeMotionLight: () => call<HomeMotionLightResponse>("api/health/home-motion-light", { cache: "no-store" }),
+  saveHomeMotionLight: (enabled: boolean) =>
+    call<HomeMotionLightResponse>("api/settings/home-motion-light", { method: "PUT", body: JSON.stringify({ enabled }) }),
   homeInvestigation: () => call<HomeInvestigationResponse>("api/health/home-investigation"),
   homeInvestigationSettings: () => call<HomeInvestigationSettings>("api/settings/home-investigation"),
   saveHomeInvestigationSettings: (mode: HomeInvestigationMode) =>
