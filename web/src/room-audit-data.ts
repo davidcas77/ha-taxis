@@ -7,6 +7,7 @@ import { areaCodes, type NamingSettings } from "../../shared/naming.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import { roleLights, type ParameterSettings } from "../../shared/parameters.ts";
 import { automationIdFor, type RecipeInstalled } from "../../shared/recipes.ts";
+import { isHelperEntity } from "../../shared/roles.ts";
 import type { AreaNode, Change, EntityItem, Hierarchy } from "../../shared/types.ts";
 import { isEmptyRoom } from "./home-dashboard-data.ts";
 import { integrationIncidents } from "./integration-incidents.ts";
@@ -23,6 +24,40 @@ const auditSensors = [
   "power",
   "leak",
 ] as const satisfies readonly Capability[];
+
+export type SharedMotionInputs = { groups: EntityItem[]; inputs: EntityItem[] };
+
+function isVisibleInput(h: Hierarchy, entity: EntityItem): boolean {
+  return !entity.hidden && !entity.disabled && !entity.maintenance && !entity.restored && !(entity.deviceId && h.devices[entity.deviceId]?.disabled);
+}
+
+function sharedMotionInputs(h: Hierarchy, areaId: string, helpers: readonly { entity: EntityItem }[]): SharedMotionInputs[] {
+  const matches = new Map<string, SharedMotionInputs>();
+  for (const { entity: group } of helpers) {
+    if (group.domain !== "binary_sensor" || group.platform !== "group" || (group.areaId && group.areaId !== areaId) || !isVisibleInput(h, group)) continue;
+    const ids = [...new Set(group.members)].sort();
+    if (ids.length === 0 || ids.length !== group.members.length) continue;
+
+    const inputs = ids.flatMap((id) => {
+      const input = Object.hasOwn(h.entities, id) ? h.entities[id] : undefined;
+      return input &&
+        input.areaId === areaId &&
+        input.domain === "binary_sensor" &&
+        input.role === "motion" &&
+        !isHelperEntity(input) &&
+        isVisibleInput(h, input)
+        ? [input]
+        : [];
+    });
+    // Drop the whole candidate when any input is unverified. Comparing a subset can make different groups look the same.
+    if (inputs.length !== ids.length) continue;
+    const key = JSON.stringify(ids);
+    const match = matches.get(key);
+    if (match) match.groups.push(group);
+    else matches.set(key, { groups: [group], inputs });
+  }
+  return [...matches.values()].filter(({ groups }) => groups.length > 1);
+}
 
 export function auditGoalList(
   automations: readonly RoomAutomation[],
@@ -116,6 +151,7 @@ export function roomAudit(
     controls: individual(auxiliaryCapabilities),
     lights: individual(["lights"]),
     helpers,
+    motionInputMatches: roomChange ? [] : sharedMotionInputs(h, room.id, helpers),
     integrations: affectedIntegrations,
     nightLights,
     goals: assessment

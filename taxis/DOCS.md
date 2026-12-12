@@ -38,6 +38,11 @@ and the full name in the tooltip.
 
 ## Compare occupancy signals
 
+When groups list the same direct motion sensors, **Same motion inputs** in the
+room overview lists each helper and their shared sensors. They cannot provide
+independent evidence of different zones. Open each helper to compare its
+settings and check which automations use it.
+
 Select the room's **Occupancy helper** and **Motion sensor or group**. For the
 four-signal comparison, choose a binary presence or activity signal in the
 third field and a **Hold timer** in the fourth. You can still compare with only

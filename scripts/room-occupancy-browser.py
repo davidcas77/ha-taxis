@@ -71,6 +71,91 @@ class RoomOccupancyBrowser(unittest.TestCase):
         if target.scheme != "http" or target.hostname not in ("localhost", "127.0.0.1", "::1"):
             raise RuntimeError("Run the occupancy comparison only against the isolated loopback Demo House")
 
+    def test_room_overview_matches_reordered_motion_groups_without_merging_them(self):
+        with sync_playwright() as playwright:
+            browser = launch(playwright)
+            page = browser.new_page(viewport={"width": 1440, "height": 1000}, color_scheme="dark")
+            page.set_default_timeout(10000)
+            self.assertEqual(page.request.get(BASE + "/api/hierarchy").json()["hierarchy"]["home"]["name"], "Demo House")
+            entry = "binary_sensor.fixture_entry_pir"
+            desk = "binary_sensor.fixture_desk_pir"
+            first = "binary_sensor.fixture_group_a"
+            second = "binary_sensor.fixture_group_b"
+            nested = "binary_sensor.fixture_group_nested"
+            restricted = []
+            hide_desk = False
+
+            def guard(route):
+                request = route.request
+                path = urlparse(request.url)
+                if (
+                    request.method != "GET" or path.netloc != urlparse(BASE).netloc
+                    or "/occupancy-history" in path.path or "/motion-group-observation/" in path.path
+                ):
+                    restricted.append((request.method, request.url))
+                    route.abort()
+                else:
+                    route.continue_()
+
+            def hierarchy(route):
+                original = route.fetch()
+                body = original.json()
+                h = body["hierarchy"]
+                base = h["entities"][MOTION]
+                for entity_id, name, platform, area, members, hidden in [
+                    (entry, "Fixture entry PIR", "demo", "kitchen", [], False),
+                    (desk, "Fixture desk PIR", "demo", "kitchen", [], hide_desk),
+                    (first, "Fixture Motion A", "group", "kitchen", [entry, desk], False),
+                    (second, "Fixture Motion B", "group", None, [desk, entry], False),
+                    (nested, "Fixture Motion nested", "group", "kitchen", [first, desk], False),
+                ]:
+                    h["entities"][entity_id] = {
+                        **base, "entityId": entity_id, "name": name, "platform": platform, "deviceId": None,
+                        "areaId": area, "ownAreaId": area, "members": members, "hidden": hidden,
+                        "state": "off", "disabled": False, "maintenance": False, "restored": False,
+                    }
+                    if area:
+                        h["areas"][area]["entityIds"].append(entity_id)
+                route.fulfill(response=original, json=body)
+
+            page.route("**/*", guard)
+            page.route("**/api/hierarchy*", hierarchy)
+            page.goto(BASE + "/#guide/kitchen", wait_until="networkidle")
+            overview = page.get_by_role("region", name="Room overview")
+            disclosure = overview.locator("details").filter(has=page.get_by_text("Same motion inputs", exact=False))
+            summary = disclosure.locator("summary")
+            expect(summary).to_have_text("Same motion inputs · 2 groups")
+            expect(disclosure.get_by_text(first, exact=True)).to_be_hidden()
+            summary.click()
+            expect(disclosure.get_by_text("cannot confirm different zones independently", exact=False)).to_be_visible()
+            expect(disclosure.get_by_text("automations that use it", exact=False)).to_be_visible()
+            for name in (entry, desk, first, second):
+                expect(disclosure.get_by_text(name, exact=True)).to_be_visible()
+            expect(disclosure.get_by_text(nested, exact=True)).to_have_count(0)
+            for mode, viewport in [
+                ("desktop", {"width": 1440, "height": 1000}),
+                ("phone", {"width": 390, "height": 844}),
+            ]:
+                page.set_viewport_size(viewport)
+                disclosure.evaluate("el => el.scrollIntoView({block:'center'})")
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                page.screenshot(path=str(screenshot_dir() / f"room-same-motion-inputs-{mode}.png"))
+            overview.get_by_text("Compare occupancy signals", exact=True).click()
+            motion = overview.get_by_label("Motion sensor or group", exact=True)
+            motion.select_option(first)
+            expect(motion).to_have_value(first)
+            motion.select_option(second)
+            expect(motion).to_have_value(second)
+            disclosure.get_by_role("button", name=re.compile(r"^Inspect Fixture Motion B")).click()
+            expect(page).to_have_url(BASE + "/#organize/helpers/" + second)
+            expect(page.get_by_role("region", name="Helper evidence for Fixture Motion B")).to_be_visible()
+            hide_desk = True
+            page.goto(BASE + "/#guide/kitchen")
+            page.reload(wait_until="networkidle")
+            expect(overview.get_by_text("Same motion inputs", exact=False)).to_have_count(0)
+            self.assertEqual(restricted, [])
+            browser.close()
+
     def test_selects_an_unassigned_flag_and_optional_workstation_or_timer(self):
         with sync_playwright() as playwright:
             browser = launch(playwright)

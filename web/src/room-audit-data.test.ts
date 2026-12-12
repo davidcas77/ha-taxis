@@ -5,7 +5,7 @@ import { EMPTY_INVENTORY, setRecipeWanted, type InventorySettings } from "../../
 import { DEFAULT_NAMING } from "../../shared/naming.ts";
 import { EMPTY_PARAMETERS } from "../../shared/parameters.ts";
 import { NOTHING_INSTALLED } from "../../shared/recipes.ts";
-import type { Change } from "../../shared/types.ts";
+import type { Change, EntityItem } from "../../shared/types.ts";
 import { roomAudit, roomReading } from "./room-audit-data.ts";
 
 const fetched = "2026-12-10T09:00:00Z";
@@ -57,6 +57,67 @@ function audit(
   const area = assessHouse(h, inventory, DEFAULT_NAMING, EMPTY_PARAMETERS, guide, NOTHING_INSTALLED, changes).find(({ areaId }) => areaId === room) ?? null;
   return roomAudit(h, h.areas[room], inventory, DEFAULT_NAMING, EMPTY_PARAMETERS, area, NOTHING_INSTALLED, changes);
 }
+
+function motionInputs() {
+  const h = house();
+  const sensor = h.entities["binary_sensor.landing_motion"];
+  const group = h.entities["binary_sensor.landing_group"];
+  const add = (entityId: string, input: EntityItem, fields: Partial<EntityItem>) => {
+    const entity = { ...input, entityId, name: entityId, ...fields };
+    h.entities[entityId] = entity;
+    if (entity.areaId) h.areas[entity.areaId].entityIds.push(entityId);
+    return entity;
+  };
+  const second = add("binary_sensor.second_motion", sensor, {});
+  const third = add("binary_sensor.third_motion", sensor, {});
+  const left = add("binary_sensor.group_a", group, { areaId: "landing", members: [sensor.entityId, second.entityId] });
+  const right = add("binary_sensor.group_b", group, { members: [second.entityId, sensor.entityId] });
+  const other = add("binary_sensor.group_c", group, { members: [third.entityId, sensor.entityId] });
+  return { h, sensor, second, left, right, other };
+}
+
+describe("Same motion inputs", () => {
+  it("matches complete sets regardless of member order and keeps group identities separate", () => {
+    const { h, left, right, other, sensor, second } = motionInputs();
+    expect(audit(h, "landing").motionInputMatches).toEqual([{ groups: [left, right], inputs: [sensor, second] }]);
+    expect(right.members).toEqual([second.entityId, sensor.entityId]);
+    other.members = [...left.members];
+    expect(audit(h, "landing").motionInputMatches[0].groups).toEqual([left, right, other]);
+    expect(audit(h, "study").motionInputMatches).toEqual([]);
+  });
+
+  it.each(["missing", "hidden", "mixed", "duplicate", "nested", "disabled", "wrong room", "helper", "restored"])(
+    "omits shared membership with a %s input",
+    (problem) => {
+      const { h, sensor, second, left, right } = motionInputs();
+      if (problem === "missing") delete h.entities[second.entityId];
+      if (problem === "hidden") second.hidden = true;
+      if (problem === "mixed") second.role = "presence";
+      if (problem === "duplicate") {
+        left.members.push(sensor.entityId);
+        right.members.push(second.entityId);
+      }
+      if (problem === "nested") second.platform = "group";
+      if (problem === "disabled") second.disabled = true;
+      if (problem === "wrong room") second.areaId = "study";
+      if (problem === "helper") second.platform = "template";
+      if (problem === "restored") second.restored = true;
+      expect(audit(h, "landing").motionInputMatches).toEqual([]);
+    },
+  );
+
+  it("omits a hidden, disabled or out-of-room matching group", () => {
+    const { h, right } = motionInputs();
+    right.hidden = true;
+    expect(audit(h, "landing").motionInputMatches).toEqual([]);
+    right.hidden = false;
+    right.disabled = true;
+    expect(audit(h, "landing").motionInputMatches).toEqual([]);
+    right.disabled = false;
+    right.areaId = "study";
+    expect(audit(h, "landing").motionInputMatches).toEqual([]);
+  });
+});
 
 describe("Room audit", () => {
   it("reports available equipment even when a different goal requirement is missing", () => {

@@ -9,7 +9,7 @@ import type { AreaNode, EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import type { RoomRecord } from "./guide-room-selection.ts";
 import { IntegrationIncidentCard } from "./integration-incident.tsx";
-import { roomAudit, roomReading } from "./room-audit-data.ts";
+import { roomAudit, roomReading, type SharedMotionInputs } from "./room-audit-data.ts";
 import { hasEnabledMotionLighting, RoomLightBehavior } from "./room-light-behavior.tsx";
 import { RoomOccupancyReview } from "./room-occupancy-review.tsx";
 import { useTaxis, type Route } from "./state.tsx";
@@ -39,6 +39,57 @@ function Reading({ entity, row }: { entity: EntityItem; row?: InventoryRow }) {
         </>
       )}
     </span>
+  );
+}
+
+function MotionInputMatches({ matches, go }: { matches: readonly SharedMotionInputs[]; go: Go }) {
+  if (!matches.length) return null;
+  const groups = matches.reduce((count, match) => count + match.groups.length, 0);
+  return (
+    <details className="min-w-0 rounded-lg border border-line bg-surface p-3">
+      <summary className="cursor-pointer rounded text-sm font-semibold">
+        Same motion inputs <span className="font-normal text-muted">· {groups} groups</span>
+      </summary>
+      <div className="mt-2 grid gap-2 text-xs">
+        <p>
+          These groups share their direct sensors, so they cannot confirm different zones independently. Compare each helper’s settings and the automations that
+          use it.
+        </p>
+        {matches.map(({ groups, inputs }) => (
+          <div key={groups[0].entityId} className="grid gap-2 rounded-md border border-line p-2.5 sm:grid-cols-2">
+            <div className="min-w-0">
+              <p className="font-medium">Motion groups</p>
+              <ul className="mt-1 grid gap-1">
+                {groups.map((group) => (
+                  <li key={group.entityId} className="min-w-0">
+                    <button
+                      type="button"
+                      className="block min-h-8 max-w-full rounded text-left font-medium text-accent wrap-anywhere hover:underline"
+                      aria-label={`Inspect ${group.name} (${group.entityId})`}
+                      onClick={() => go({ page: "organize", type: "helpers", id: group.entityId })}
+                    >
+                      {group.name}
+                    </button>
+                    <code className="block text-muted wrap-anywhere">{group.entityId}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="min-w-0">
+              <p className="font-medium">Shared sensors</p>
+              <ul className="mt-1 grid gap-1">
+                {inputs.map((input) => (
+                  <li key={input.entityId} className="grid wrap-anywhere">
+                    <span>{input.name}</span>
+                    <code className="text-muted">{input.entityId}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -297,6 +348,7 @@ export function RoomAudit({
               <RoomLightBehavior h={h} result={controllers} go={go} />
             </section>
           )}
+          <MotionInputMatches key={`motion-inputs:${room.id}`} matches={data.motionInputMatches} go={go} />
           <RoomOccupancyReview key={room.id} h={h} room={room} go={go} ruleInputs={data.occupancyInputs} changesVersion={version} />
           <details className="rounded-lg border border-line bg-surface px-3 py-2 text-xs">
             <summary className="cursor-pointer rounded font-medium wrap-anywhere">
