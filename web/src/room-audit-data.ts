@@ -9,6 +9,7 @@ import { roleLights, type ParameterSettings } from "../../shared/parameters.ts";
 import { automationIdFor, type RecipeInstalled } from "../../shared/recipes.ts";
 import type { AreaNode, Change, EntityItem, Hierarchy } from "../../shared/types.ts";
 import { isEmptyRoom } from "./home-dashboard-data.ts";
+import { integrationIncidents } from "./integration-incidents.ts";
 
 const auxiliaryCapabilities = ["thermostat", "speaker", "tv", "cover", "fan"] as const satisfies readonly Capability[];
 const auditSensors = [
@@ -101,16 +102,8 @@ export function roomAudit(
         return organizeEntityType(entity) !== "helpers" && (row.capability !== "fan" || entity.domain !== "switch" || row.counts);
       });
   const sensors = individual(auditSensors);
-  const affectedIntegrations = new Map<string, { title: string; state: string; sensorIds: string[] }>();
-  const setupFailures = new Set(["setup_error", "setup_retry", "migration_error", "failed_unload"]);
-  for (const { entityId } of sensors) {
-    const entity = h.entities[entityId];
-    const integration = entity.configEntryId ? h.configEntries[entity.configEntryId] : undefined;
-    if (!integration || integration.disabledBy || !setupFailures.has(integration.state) || !["unavailable", "unknown"].includes(entity.state ?? "")) continue;
-    const evidence = affectedIntegrations.get(integration.id) ?? { title: integration.title, state: integration.state, sensorIds: [] };
-    evidence.sensorIds.push(entityId);
-    affectedIntegrations.set(integration.id, evidence);
-  }
+  const { incidents } = integrationIncidents(h);
+  const affectedIntegrations = incidents.filter(({ roomIds, unverified }) => roomIds.includes(room.id) || unverified.some(({ areaId }) => areaId === room.id));
   return {
     active: allEntities.filter((entity) => !entity.disabled).length,
     devices: room.deviceIds.length,
@@ -120,7 +113,7 @@ export function roomAudit(
     controls: individual(auxiliaryCapabilities),
     lights: individual(["lights"]),
     helpers,
-    integrations: [...affectedIntegrations.values()],
+    integrations: affectedIntegrations,
     nightLights,
     goals: assessment
       ? auditGoalList(

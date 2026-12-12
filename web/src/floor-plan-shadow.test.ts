@@ -3,9 +3,16 @@ import { describe, expect, it } from "vitest";
 import { evaluateNightRoute, nightRouteCases } from "./floor-plan-shadow.ts";
 
 describe("night route shadow scenarios", () => {
-  it("requests only the strip for timely dark motion or the already-open door fallback", () => {
-    for (const { input } of [nightRouteCases["night entry"], nightRouteCases["door already open"]]) {
-      expect(evaluateNightRoute("current", true, "none reported", input).result).toBe("Would turn on the strip");
+  it("requires a fresh opening by default and lets later motion qualify only with the explicit fallback", () => {
+    expect(evaluateNightRoute("current", true, "none reported", nightRouteCases["night entry"].input).result).toBe("Would turn on the strip");
+    for (const { input } of [nightRouteCases["late motion"], nightRouteCases["door already open"]]) {
+      expect(evaluateNightRoute("current", true, "none reported", input).result).toBe("No action");
+      expect(evaluateNightRoute("current", true, "none reported", input, { windowSeconds: 20, luxThreshold: 20, allowAlreadyOpen: true }).result).toBe(
+        "Would turn on the strip",
+      );
+      expect(
+        evaluateNightRoute("current", true, "none reported", { ...input, stale: true }, { windowSeconds: 20, luxThreshold: 20, allowAlreadyOpen: true }).result,
+      ).toBe("No action");
     }
   });
 
@@ -21,7 +28,7 @@ describe("night route shadow scenarios", () => {
       result: "No action",
       reason: "Motion arrived outside the 10-second entry window.",
     });
-    expect(evaluateNightRoute("current", true, "none reported", nightRouteCases["door already open"].input, limits)).toEqual({
+    expect(evaluateNightRoute("current", true, "none reported", nightRouteCases["door already open"].input, { ...limits, allowAlreadyOpen: true })).toEqual({
       result: "No action",
       reason: "The simulated route requires a valid reading below 10 lx.",
     });

@@ -1,8 +1,10 @@
 """Floor plan tests against an isolated demo house and synthetic NeonPlan data."""
 import importlib.util
+import copy
 import json
 from pathlib import Path
 import unittest
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect
 
@@ -100,6 +102,86 @@ class FloorPlanRegression(fixture.GuideRegression):
         expect(plan.get_by_text("Home Assistant could not verify the open plan.", exact=False)).to_be_visible()
         expect(plan.get_by_role("button", name="Map living room", exact=True)).to_be_visible()
         self.assertEqual(len(calls), 5)
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def open_night_route(self, review):
+        bedroom = "bedroom"
+        self.add_entity("binary_sensor.fixture_door", "opening", "door")
+        self.add_entity("binary_sensor.fixture_motion", "motion", "motion", area=bedroom)
+        self.add_entity("sensor.fixture_lux", "illuminance", "illuminance", area=bedroom)
+        self.add_entity("light.fixture_strip", "light", area=bedroom)
+        self.add_entity("light.fixture_main", "light", area=bedroom)
+        self.add_entity("input_boolean.fixture_pause", "helper", platform="input_boolean", area=None)
+        snapshot = copy.deepcopy(NORMALIZED)
+        floor = snapshot["floors"][0]
+        floor["openings"] = [{"id": "door", "kind": "Door", "roomId": "left", "wallId": None, "edge": 1,
+                              "offset": 1.5, "width": 1, "signals": [{"kind": "Contact", "entityId": "binary_sensor.fixture_door", "inverted": True}]}]
+        floor["objects"] = [{"id": "strip", "name": "Fixture strip", "point": [4.5, 1.5], "fixture": True, "strip": True, "entityId": "light.fixture_strip"},
+                            {"id": "main", "name": "Fixture main", "point": [5, 2], "fixture": True, "strip": False, "entityId": "light.fixture_main"}]
+        self.page.route("**/api/floor-plan/plans", lambda route: route.fulfill(json={"ok": True, "plans": [{"id": "main", "name": None, "revision": 3}]}))
+        self.page.route("**/api/floor-plan/plans/main", lambda route: route.fulfill(json={"ok": True, "snapshot": {"id": "main", "version": "4.1.2", "plan": snapshot}}))
+        self.page.route("**/api/floor-plan/night-route-rules?**", lambda route: route.fulfill(json={"ok": True, "rules": [], "truncated": False}))
+        def verify(request):
+            self.assertEqual(request.request.method, "GET")
+            self.assertEqual(parse_qs(urlparse(request.request.url).query), {
+                "from": ["living_room"], "to": [bedroom], "contact": ["binary_sensor.fixture_door"], "motion": ["binary_sensor.fixture_motion"],
+                "strip": ["light.fixture_strip"], "illuminance": ["sensor.fixture_lux"], "main": ["light.fixture_main"], "pause": ["input_boolean.fixture_pause"],
+            })
+            request.fulfill(json=review)
+        self.page.route("**/api/health/night-route-review?**", verify)
+        plan = self.open_plan()
+        plan.get_by_role("button", name="Find Home Assistant plans", exact=True).click()
+        plan.get_by_role("button", name="Load selected plan", exact=True).click()
+        plan.get_by_role("button", name="Map bedroom", exact=True).click()
+        plan.get_by_text("Prepare a night route to Map bedroom", exact=True).click()
+        plan.get_by_role("button", name="Run shadow test", exact=True).click()
+        plan.get_by_role("button", name="Check existing rules", exact=True).click()
+        return plan
+
+    def test_night_route_exports_only_reviewed_disabled_yaml_and_expires(self):
+        self.page.clock.install()
+        plan = self.open_night_route({"ok": True, "controllers": [], "opaque": [], "truncated": False, "issues": []})
+        handover = plan.get_by_role("region", name="Night route handover", exact=True)
+        confirm = handover.get_by_role("checkbox", name="I checked the strip’s other controls", exact=False)
+        expect(confirm).to_be_visible()
+        expect(handover.get_by_role("button", name="Download YAML", exact=True)).to_have_count(0)
+        plan.get_by_role("combobox", name="Entry window", exact=False).select_option("30")
+        plan.get_by_role("combobox", name="Illuminance below", exact=False).select_option("10")
+        plan.get_by_role("checkbox", name="Also allow motion after the entry window", exact=False).check()
+        confirm.check()
+        handover.get_by_text("Home Assistant YAML · starts disabled", exact=True).click()
+        expect(handover.locator("pre")).to_contain_text("initial_state: false")
+        expect(handover.locator("pre")).to_contain_text("id: already_open")
+        expect(handover.locator("pre")).to_contain_text("timeout: 30")
+        expect(handover.locator("pre")).to_contain_text("0 <= level < 10")
+        expect(handover.locator("pre")).to_contain_text("input_boolean.fixture_pause")
+        self.page.screenshot(path=str(fixture.screenshot_dir() / "night-route-disabled-yaml.png"), full_page=True)
+        with self.page.expect_download() as downloaded:
+            handover.get_by_role("button", name="Download YAML", exact=True).click()
+        self.assertEqual(downloaded.value.suggested_filename, "taxis_night_route_fixture_strip.yaml")
+        self.assertIn("entity_id: light.fixture_strip", Path(downloaded.value.path()).read_text(encoding="utf-8"))
+        self.page.clock.fast_forward(61000)
+        expect(handover.get_by_role("button", name="Download YAML", exact=True)).to_have_count(0)
+        expect(handover.get_by_text("The controller check expired.", exact=False)).to_be_visible()
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
+    def test_night_route_existing_controller_exports_review_notes_only(self):
+        self.add_entity("automation.fixture_lighting", "automation", platform="automation", area=None)
+        plan = self.open_night_route({"ok": True, "controllers": [{"id": "fixture_lighting", "entityId": "automation.fixture_lighting",
+                                     "name": "Existing lighting", "state": "off", "kind": "automation"}], "opaque": [], "truncated": False, "issues": []})
+        handover = plan.get_by_role("region", name="Night route handover", exact=True)
+        expect(plan.get_by_role("button", name="Existing lighting", exact=True)).to_be_visible()
+        expect(handover.get_by_text("Compare or reuse the existing controller.", exact=False)).to_be_visible()
+        expect(handover.get_by_role("button", name="Download YAML", exact=True)).to_have_count(0)
+        self.page.screenshot(path=str(fixture.screenshot_dir() / "night-route-existing-controller.png"), full_page=True)
+        with self.page.expect_download() as downloaded:
+            handover.get_by_role("button", name="Download review notes", exact=True).click()
+        notes = Path(downloaded.value.path()).read_text(encoding="utf-8")
+        self.assertIn("Existing lighting", notes)
+        self.assertIn("Main light or its switch: light.fixture_main", notes)
+        self.assertIn("Compare existing rule", notes)
+        plan.get_by_role("button", name="Existing lighting", exact=True).click()
+        expect(self.page).to_have_url(fixture.BASE + "/#organize/automations/automation.fixture_lighting")
         self.assertEqual(self.posts + self.puts + self.applies, [])
 
 

@@ -94,7 +94,7 @@ const FLOW_MADE: ReadonlySet<Kind> = new Set<Kind>(["group", "min_max", "templat
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 const membersOf = (reg: RawRegistry, entityId: string): string[] | null => {
   const m = reg.states.find((s) => s.entity_id === entityId)?.attributes?.entity_id;
-  return Array.isArray(m) ? m.filter((x): x is string => typeof x === "string") : null;
+  return Array.isArray(m) && m.every((x): x is string => typeof x === "string") ? m : null;
 };
 
 // What Home Assistant said when it didn't do what the flow expected.
@@ -434,6 +434,7 @@ export async function applyHelperChanges(all: Change[], io: HelperIO): Promise<O
     if (now && sameSet(now, wanted)) return { ok: true, message: "Applied (the members were already these)." };
     // Changed in Home Assistant since the edit was made: reported, not overwritten.
     const was = (c.before.entities as string[] | undefined) ?? [];
+    if (!now && was.length) return { ok: false, message: "Its members could not be verified after review. Remove this change and plan again." };
     if (now && !sameSet(now, was.map(current)))
       return { ok: false, message: "Its members were changed in Home Assistant after you made this edit. Remove this change and plan again." };
     try {

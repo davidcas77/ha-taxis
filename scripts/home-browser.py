@@ -123,6 +123,44 @@ class HomeRegression(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="How Taxis builds your home")).to_be_visible()
         expect(self.page.get_by_role("region", name="Automation ideas").get_by_role("link")).not_to_have_count(0)
 
+    def test_one_integration_incident_explains_six_unavailable_readings(self):
+        report = copy.deepcopy(self.health)
+        bridge_ids = {"unavailable:device:demo_cellar_monitor", "unavailable:device:demo_garage_monitor"}
+        report["report"]["findings"] = [
+            finding for finding in report["report"]["findings"]
+            if finding["id"] in bridge_ids or finding["title"].startswith("Hall PIR has not reported")
+        ]
+        self.assertEqual(len(report["report"]["findings"]), 3)
+        self.assertEqual(report["report"]["readAt"], self.body["hierarchy"]["fetchedAt"])
+        self.stub_read("**/api/health/report*", lambda url: report)
+        self.open_home()
+        health = self.page.get_by_role("region", name="What needs attention")
+        incidents = health.get_by_role("region", name="Integration issues", exact=True)
+        expect(incidents.get_by_role("article")).to_have_count(1)
+        bridge = incidents.get_by_role("article", name="Cellar MQTT bridge")
+        expect(bridge).to_contain_text("6 sensors unavailable across 2 rooms")
+        expect(bridge).to_contain_text("Settings › Devices & services")
+        expect(health.get_by_role("heading", name=re.compile("Hall PIR has not reported"))).to_be_visible()
+        expect(health.get_by_role("heading", name=re.compile("climate monitor has not reported"))).to_have_count(0)
+        expect(bridge.get_by_text("Connection refused", exact=False)).not_to_be_visible()
+        bridge.get_by_text("Show integration evidence", exact=True).click()
+        expect(bridge.get_by_text("Connection refused", exact=False)).to_be_visible()
+        expect(bridge.get_by_text("sensor.cellar_bridge_pressure", exact=True)).to_be_visible()
+        expect(bridge.get_by_text("sensor.garage_bridge_pressure", exact=True)).to_be_visible()
+        expect(bridge).not_to_contain_text("sensor.garage_bridge_signal")
+        expect(bridge).not_to_contain_text("sensor.workshop_bridge_temperature")
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 360)
+        self.page.screenshot(path=screenshot_dir() / "home-integration-incident-mobile.png")
+        bridge.get_by_role("button", name="Garage", exact=True).click()
+        expect(self.page).to_have_url(re.compile(r"#guide/garage$"))
+        incident = self.page.get_by_role("region", name="Integration issues in this room").get_by_role("article", name="Cellar MQTT bridge")
+        expect(incident).to_contain_text("3 sensors unavailable in this room · 6 unavailable in total")
+        incident.get_by_text("Show integration evidence", exact=True).click()
+        expect(incident.get_by_text("sensor.garage_bridge_pressure", exact=True)).to_be_visible()
+        expect(incident.get_by_text("sensor.cellar_bridge_pressure", exact=True)).to_have_count(0)
+        expect(incident.get_by_role("button", name="Cellar", exact=True)).to_be_visible()
+
     def test_phone_chooses_room_from_long_list_and_resumes_after_reload(self):
         h = self.body["hierarchy"]
         floor = {"id": "guest_floor", "name": "Όροφος δοκιμής", "level": 2, "icon": None, "areaIds": []}

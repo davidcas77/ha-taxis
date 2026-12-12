@@ -2,20 +2,28 @@ import type { HelperRow } from "../../shared/helpers.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 
+export type HelperMember = {
+  id: string;
+  entity: EntityItem | undefined;
+  state: "Missing" | "Unavailable" | "Disabled" | "No usable state" | "Reporting";
+};
+
+export function helperInput(h: Hierarchy, id: string): HelperMember {
+  const entity = Object.hasOwn(h.entities, id) ? h.entities[id] : undefined;
+  const state = !entity
+    ? "Missing"
+    : entity.disabled
+      ? "Disabled"
+      : entity.state === "unavailable" && !entity.restored
+        ? "Unavailable"
+        : entity.restored || !entity.state || entity.state === "unknown"
+          ? "No usable state"
+          : "Reporting";
+  return { id, entity, state };
+}
+
 export function helperEvidence(h: Hierarchy, helper: EntityItem) {
-  const members = [...new Set(helper.members)].map((id) => {
-    const entity = Object.hasOwn(h.entities, id) ? h.entities[id] : undefined;
-    const state = !entity
-      ? "Missing"
-      : entity.disabled
-        ? "Disabled"
-        : entity.state === "unavailable"
-          ? "Unavailable"
-          : entity.restored || !entity.state || entity.state === "unknown"
-            ? "No usable state"
-            : "Reporting";
-    return { id, entity, state };
-  });
+  const members = [...new Set(helper.members)].map((id) => helperInput(h, id));
   const consumers = Object.values(h.entities)
     .filter((entity) => entity.entityId !== helper.entityId && entity.members.includes(helper.entityId) && organizeEntityType(entity) === "helpers")
     .sort((a, b) => a.name.localeCompare(b.name) || a.entityId.localeCompare(b.entityId));

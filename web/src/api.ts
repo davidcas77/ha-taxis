@@ -15,6 +15,7 @@ import type { HomeObserverResponse, HomeObserverSettingsResponse } from "../../s
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import type { InventorySettings } from "../../shared/inventory.ts";
 import type { NightRouteDraftInput, NightRouteDraftResponse } from "../../shared/night-route-draft.ts";
+import type { NightRouteReviewRequest, NightRouteReviewResponse } from "../../shared/night-route-review.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
@@ -90,6 +91,7 @@ export const api = {
   neonPlan: (id: string) => call<NeonPlanReadResponse>(`api/floor-plan/plans/${encodeURIComponent(id)}`),
   nightRouteRules: (entities: { contact: string; motion?: string; illuminance?: string; strip: string }) =>
     call<NightRouteRulesResponse>(`api/floor-plan/night-route-rules?${new URLSearchParams(entities)}`),
+  nightRouteReview: (links: NightRouteReviewRequest) => call<NightRouteReviewResponse>(`api/health/night-route-review?${new URLSearchParams(links)}`),
   automationExplanation: (entityId: string) => call<AutomationExplanationResponse>(automationExplanationPath(entityId)),
   automationRun: (entityId: string, runId: string) => call<AutomationRunResponse>(`${automationExplanationPath(entityId)}/runs/${encodeURIComponent(runId)}`),
   buttons: (refresh = false) => call<ButtonInventoryResponse>(`api/buttons${refresh ? "?refresh=1" : ""}`),

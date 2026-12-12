@@ -78,6 +78,15 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
     }
     return total;
   }, [drawing]);
+  const contactLinks = useMemo(() => {
+    const total = new Map<string, number>();
+    for (const floor of drawing?.plan.floors ?? []) {
+      for (const { signals } of floor.openings) {
+        for (const { entityId } of signals) total.set(entityId, (total.get(entityId) ?? 0) + 1);
+      }
+    }
+    return total;
+  }, [drawing]);
 
   const chooseFloor = (floor?: PlanFloor) => {
     setFloorId(floor?.id ?? "");
@@ -336,6 +345,7 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
               geometry={geometry}
               channels={channels}
               areas={areaLinks}
+              contacts={contactLinks}
               status={drawing.source === "file" ? "file" : drawing.status}
               expiresAt={expiry}
               go={go}

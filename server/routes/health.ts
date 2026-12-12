@@ -1,7 +1,14 @@
 import { Hono } from "hono";
 
 import type { HealthRepairsResponse, HealthReportResponse } from "../../shared/health.ts";
-import { roomLightControllers, type RoomLightControllersResponse } from "../../shared/health/lights.ts";
+import { reviewNightRoute, roomLightControllers, type RoomLightControllersResponse } from "../../shared/health/lights.ts";
+import {
+  nightRouteFields,
+  validNightRouteId,
+  type NightRouteField,
+  type NightRouteReviewRequest,
+  type NightRouteReviewResponse,
+} from "../../shared/night-route-review.ts";
 import type { HealthResponse } from "../../shared/types.ts";
 import type { AppContext } from "../context.ts";
 import { healthSnapshot } from "../health/assemble.ts";
@@ -48,6 +55,45 @@ export function healthRoutes(ctx: AppContext): Hono {
       const message = ctx.errorText(e);
       ctx.logger.error("Reading room light controllers failed", message);
       return c.json<RoomLightControllersResponse>({ ok: false, error: message }, 502);
+    }
+  });
+
+  app.get("/health/night-route-review", async (c) => {
+    c.header("Cache-Control", "no-store");
+    if (!ha || !rest) return c.json<NightRouteReviewResponse>({ ok: false, error: ctx.notConfigured }, 503);
+    const fields = Object.keys(nightRouteFields) as NightRouteField[];
+    const query = c.req.queries();
+    const allowed = new Set(["from", "to", ...fields]);
+    const request = c.req.query() as NightRouteReviewRequest;
+    if (
+      Object.entries(query).some(([field, entries]) => !allowed.has(field) || entries.length !== 1) ||
+      [request.from, request.to].some((id) => !id || id.length > 255 || /[\x00-\x1f\x7f]/.test(id)) ||
+      request.from === request.to ||
+      fields.some((field) => (request[field] !== "" || field === "contact" || field === "strip") && !validNightRouteId(field, request[field] ?? ""))
+    )
+      return c.json<NightRouteReviewResponse>({ ok: false, error: "The night route links are invalid." }, 400);
+    const ids = fields.map((field) => request[field]).filter(Boolean);
+    if (new Set(ids).size !== ids.length) return c.json<NightRouteReviewResponse>({ ok: false, error: "Choose distinct entities for each signal." }, 400);
+    try {
+      const { read } = await reader.read(true);
+      const snapshot = await reader.references(read, true);
+      const changes = ctx.changes.list();
+      return c.json<NightRouteReviewResponse>(
+        reviewNightRoute(
+          {
+            snapshot: healthSnapshot(read.raw, read.live, snapshot, null),
+            inventory: settings.inventory(),
+            naming: settings.naming(),
+            parameters: settings.parameters(),
+            changes,
+            now: ctx.clock(),
+          },
+          request,
+        ),
+      );
+    } catch (e) {
+      ctx.logger.error("Reading night route controllers failed", ctx.errorText(e));
+      return c.json<NightRouteReviewResponse>({ ok: false, error: "Home Assistant could not verify the night route." }, 502);
     }
   });
 

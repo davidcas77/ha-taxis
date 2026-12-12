@@ -19,11 +19,12 @@ import {
   withSmartDemo,
   withButtonDemo,
   withDiagnosticsDemo,
+  withIntegrationOutageDemo,
 } from "./mock-ha-core.ts";
 
 const PORT = Number(process.env.MOCK_HA_PORT ?? 8124);
 const TOKEN = "mock";
-const registry = withDiagnosticsDemo(withButtonDemo(withSmartDemo(withHealthDemo(withRecipeDemo(buildMockRegistry())))));
+const registry = withIntegrationOutageDemo(withDiagnosticsDemo(withButtonDemo(withSmartDemo(withHealthDemo(withRecipeDemo(buildMockRegistry()))))));
 
 // REST and WebSocket share one port, like HA.
 const server = createServer((req, res) => {

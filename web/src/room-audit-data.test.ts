@@ -87,8 +87,13 @@ describe("Room audit", () => {
       }),
       expect.objectContaining({ entity: expect.objectContaining({ entityId: "timer.landing_hold" }), relation: "Assigned here" }),
     ]);
-    expect(data.integrations).toEqual([
-      { title: "Test Bridge", state: "setup_retry", sensorIds: ["binary_sensor.landing_motion", "sensor.landing_temperature"] },
+    expect(data.integrations).toMatchObject([
+      {
+        entry: { title: "Test Bridge", state: "setup_retry" },
+        unavailable: [{ entityId: "binary_sensor.landing_motion" }],
+        unverified: [{ entityId: "sensor.landing_temperature" }],
+        roomIds: ["landing"],
+      },
     ]);
     expect(roomReading(h.entities["binary_sensor.landing_motion"], "motion")).toBe("Unavailable");
     expect(roomReading(h.entities["sensor.landing_temperature"], "temperature")).toBe("No usable reading");

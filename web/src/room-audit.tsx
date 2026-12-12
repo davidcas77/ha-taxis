@@ -8,6 +8,7 @@ import type { RecipeInstalled } from "../../shared/recipes.ts";
 import type { AreaNode, EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import type { RoomRecord } from "./guide-room-selection.ts";
+import { IntegrationIncidentCard } from "./integration-incident.tsx";
 import { roomAudit, roomReading } from "./room-audit-data.ts";
 import { useTaxis, type Route } from "./state.tsx";
 import { Button, Section } from "./ui.tsx";
@@ -346,16 +347,10 @@ export function RoomAudit({
       ) : (
         <>
           {data.integrations.length > 0 && (
-            <section aria-label="Sensor integration problems" className="grid gap-1 rounded-lg border border-warn/30 bg-warn-soft p-3 text-xs">
-              <h3 className="text-sm font-semibold">Check Home Assistant integrations</h3>
-              <ul className="grid gap-2">
-                {data.integrations.map(({ title, state, sensorIds }) => (
-                  <li key={sensorIds[0]} className="wrap-anywhere">
-                    <strong>{title}</strong> · {state.replaceAll("_", " ")}. {sensorIds.length} linked {sensorIds.length === 1 ? "sensor has" : "sensors have"}{" "}
-                    no usable state. {sensorIds.map((id) => h.entities[id]?.name ?? id).join(", ")}.
-                  </li>
-                ))}
-              </ul>
+            <section aria-label="Integration issues in this room" className="grid gap-2">
+              {data.integrations.map((incident) => (
+                <IntegrationIncidentCard key={incident.entry.id} incident={incident} h={h} room={room} go={go} />
+              ))}
             </section>
           )}
           {inspectLights && <LightingControllers h={h} room={room} result={controllers} ownState={lighting?.runtime} go={go} />}

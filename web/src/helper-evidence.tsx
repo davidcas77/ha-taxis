@@ -3,6 +3,9 @@ import { organizeEntityType } from "../../shared/organize.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import { HelperConsumers } from "./helper-consumers.tsx";
 import { helperEvidence } from "./helper-evidence-data.ts";
+import { OpenHomeAssistantHelpers } from "./helper-evidence-link.tsx";
+import { HelperGroupRecovery } from "./helper-group-recovery.tsx";
+import { HelperTemplateInputs } from "./helper-template-inputs.tsx";
 import { useTaxis, type Route } from "./state.tsx";
 import { Button } from "./ui.tsx";
 
@@ -17,6 +20,7 @@ export function HelperEvidence({ h, entity, go, registry = false }: { h: Hierarc
   const broken = members.filter(({ state }) => state === "Missing");
   const unready = members.filter(({ state }) => state !== "Reporting" && state !== "Missing");
   const inspect = (item: EntityItem) => go({ page: "organize", type: organizeEntityType(item), id: item.entityId });
+  const ruleCheck = !previewOnly && <HelperConsumers key={entity.entityId} entityId={entity.entityId} go={go} />;
   return (
     <section aria-label={`Helper evidence for ${entity.name}`} className="grid min-w-0 gap-2 rounded-lg border border-line bg-surface p-3 text-xs">
       {registry && (
@@ -34,16 +38,16 @@ export function HelperEvidence({ h, entity, go, registry = false }: { h: Hierarc
         State · {entity.disabled ? "Disabled" : entity.restored ? "Restored state" : entity.state || "No state reported"}
       </p>
       {membershipUnknown && (
-        <p className="text-warn">Home Assistant did not report members in the entity state. Check its configuration to verify its sources.</p>
-      )}
-      {broken.length > 0 && (
         <p className="text-warn">
-          Verify the missing {broken.length === 1 ? "member’s" : "members’"} intended replacements in Home Assistant. If the group still serves the same
-          purpose, keep its entity ID and review its consumers before changing membership.
+          Home Assistant did not report a member list. Check the helper's configuration to verify its sources.{" "}
+          {entity.configEntryId && <OpenHomeAssistantHelpers />}
         </p>
       )}
-      {unready.length > 0 && (
-        <p className="text-warn">Some registered members lack a usable state. Check their signal before treating the group’s state as a reliable summary.</p>
+      {entity.platform !== "group" && broken.length > 0 && (
+        <p className="text-warn">Verify the missing inputs in Home Assistant and review the helper's consumers before changing its sources.</p>
+      )}
+      {entity.platform !== "group" && unready.length > 0 && (
+        <p className="text-warn">Some registered inputs lack a usable state. Check their signals before relying on the helper's state.</p>
       )}
       {members.length > 0 && (
         <div>
@@ -82,7 +86,16 @@ export function HelperEvidence({ h, entity, go, registry = false }: { h: Hierarc
           <p className="text-muted">No other helper lists this entity as a member.</p>
         )}
       </div>
-      {!previewOnly && <HelperConsumers key={entity.entityId} entityId={entity.entityId} go={go} />}
+      {entity.platform === "template" && (
+        <HelperTemplateInputs key={entity.entityId} h={h} changes={changes} hasHelperSettings={Boolean(entity.configEntryId)} inspect={inspect} />
+      )}
+      {!previewOnly && entity.platform === "group" ? (
+        <HelperGroupRecovery h={h} group={entity} members={members} go={go}>
+          {ruleCheck}
+        </HelperGroupRecovery>
+      ) : (
+        ruleCheck
+      )}
     </section>
   );
 }

@@ -1879,6 +1879,63 @@ export function withHealthDemo(reg: MockHome, now = Date.now()): MockHome {
   }
   return reg;
 }
+
+export function withIntegrationOutageDemo(reg: MockHome): MockHome {
+  const failingEntry = "01JBROKENBRIDGE";
+  const healthyEntry = "01JWORKINGBRIDGE";
+  (reg.integrations ??= []).push({ entry_id: healthyEntry, domain: "mqtt", title: "Workshop MQTT bridge", state: "loaded" });
+  const stoppedAt = new Date(Date.now() - 50 * 3_600_000).toISOString();
+  for (const [areaId, id, name, entry, readings] of [
+    [
+      "cellar",
+      "demo_cellar_monitor",
+      "Cellar climate monitor",
+      failingEntry,
+      [
+        ["sensor.cellar_bridge_humidity", "Cellar bridge humidity", "humidity", "%", "unavailable"],
+        ["sensor.cellar_bridge_pressure", "Cellar bridge pressure", "pressure", "hPa", "unavailable"],
+      ],
+    ],
+    [
+      "garage",
+      "demo_garage_monitor",
+      "Garage climate monitor",
+      failingEntry,
+      [
+        ["sensor.garage_bridge_temperature", "Garage bridge temperature", "temperature", "°C", "unavailable"],
+        ["sensor.garage_bridge_humidity", "Garage bridge humidity", "humidity", "%", "unavailable"],
+        ["sensor.garage_bridge_pressure", "Garage bridge pressure", "pressure", "hPa", "unavailable"],
+      ],
+    ],
+    [
+      "garage",
+      "demo_workshop_monitor",
+      "Workshop climate monitor",
+      healthyEntry,
+      [["sensor.workshop_bridge_temperature", "Workshop bridge temperature", "temperature", "°C", "19.4"]],
+    ],
+  ] as const) {
+    reg.devices.push({ id, name, area_id: areaId, manufacturer: "Demo" });
+    for (const [entityId, label, deviceClass, unit, state] of readings) {
+      reg.entities.push({ entity_id: entityId, platform: "mqtt", device_id: id, original_name: label, config_entry_id: entry });
+      reg.states.push({
+        entity_id: entityId,
+        state,
+        ...(state === "unavailable" ? { last_changed: stoppedAt } : {}),
+        attributes: { friendly_name: label, device_class: deviceClass, unit_of_measurement: unit },
+      });
+    }
+  }
+  reg.entities.push({
+    entity_id: "sensor.garage_bridge_signal",
+    platform: "mqtt",
+    device_id: "demo_garage_monitor",
+    config_entry_id: failingEntry,
+    original_name: "Garage bridge signal strength",
+    disabled_by: "user",
+  });
+  return reg;
+}
 // ---------------------------------------------------------------------------
 // The demo house with the rooms the later recipes need, for `npm run mock-ha`
 // (the tests build their own). Everything is invented.
