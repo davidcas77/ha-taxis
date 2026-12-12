@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildHierarchy, type RawRegistry } from "../../server/model/hierarchy.ts";
 import { parseNeonPlan } from "../../shared/floor-plan.ts";
-import type { FloorPlanLinkHistoryChannel } from "../../shared/floor-plan-link-history.ts";
+import { classifyFloorPlanHistoryChannel, type FloorPlanLinkHistoryChannel } from "../../shared/floor-plan-link-history.ts";
+import type { EntityItem } from "../../shared/types.ts";
 import { inspectPlanLinks, linkHistoryStatus, linkHistoryTotals } from "./floor-plan-link-audit-data.ts";
 import { inspectPlan, roomOpportunities } from "./floor-plan-opportunities.ts";
 
@@ -67,7 +68,7 @@ function fixture() {
       roomOpportunities(h, plan, reading).rooms.flatMap(({ rooms }) => rooms),
     );
   };
-  return { plan, check };
+  return { plan, h, check };
 }
 
 describe("whole-plan link review", () => {
@@ -79,6 +80,7 @@ describe("whole-plan link review", () => {
       opening: { positions: 3, linked: 2, distinct: 2 },
       motion: { positions: 2, linked: 2, distinct: 1 },
       presence: { positions: 1, linked: 1, distinct: 1 },
+      linkedChannels: 9,
       noHALinks: false,
     });
     expect(link(CONTACT)).toMatchObject({ issues: [], roomKeys: ["0", "1"], ownerKey: "1", positions: 1 });
@@ -86,13 +88,35 @@ describe("whole-plan link review", () => {
     expect(result.rooms[0].unlinkedLights).toBe(1);
     expect(result.rooms[1].unlinkedOpenings).toBe(1);
     expect(link(MOTION)?.issues).toEqual(["Unavailable now", "Linked to multiple openings or sensor positions"]);
-    expect(link(MISSING)?.issues).toEqual(["Missing in Home Assistant"]);
+    expect(link(MISSING)).toMatchObject({ issues: ["Missing in Home Assistant"], canOpenHistory: false });
     expect(link(AREA_ONLY)?.issues).toEqual(["Area only"]);
-    expect(link(DISABLED)?.issues).toEqual(["Disabled in Home Assistant"]);
-    expect(link(GROUP)?.issues).toEqual(["Unsupported for Recorder check"]);
+    expect(link(DISABLED)).toMatchObject({ issues: ["Disabled in Home Assistant"], canOpenHistory: false });
+    expect(link(GROUP)).toMatchObject({ issues: ["Home Assistant group with combined states"], canOpenHistory: true });
     expect(link(FOREIGN)?.issues).toEqual(["Different Home Assistant area"]);
     expect(link(SWITCH)?.issues).toEqual(["No Home Assistant area"]);
     expect(result.eligible).toEqual([CONTACT, MOTION, PRESENCE, FOREIGN, LIGHT, SWITCH]);
+  });
+
+  it("keeps wrapped lights and uncertain sources out of the comparison while showing their Home Assistant role", () => {
+    const { h, check } = fixture();
+    const light = h.entities[GROUP];
+    const skipped: [Partial<EntityItem>, string][] = [
+      [{ platform: "switch_as_x" }, "Switch shown as a light (Switch as X)"],
+      [{ platform: "template" }, "Home Assistant helper"],
+      [{ platform: "", inRegistry: false }, "No Home Assistant entity registry entry to verify the source"],
+      [{ platform: "" }, "Home Assistant did not identify the source integration"],
+      [{ platform: "demo", role: "other" }, "Role or device class could not be verified for this check"],
+    ];
+    for (const [changes, text] of skipped) {
+      h.entities[GROUP] = { ...light, ...changes };
+      const { links, eligible } = check();
+      expect(links.find(({ id }) => id === GROUP)).toMatchObject({ issues: [text], kind: null, role: changes.role ?? "light", canOpenHistory: true });
+      expect(eligible).toEqual([CONTACT, MOTION, PRESENCE, FOREIGN, LIGHT, SWITCH]);
+    }
+    expect(classifyFloorPlanHistoryChannel(h, h.entities[MOTION])).toEqual({ kind: "motion", reason: null });
+    // A device class the user set still counts: docs/decisions/2026-12-28-user-set-device-classes-count.md
+    h.entities[MOTION] = { ...h.entities[MOTION], deviceClassOverride: "motion" };
+    expect(classifyFloorPlanHistoryChannel(h, h.entities[MOTION])).toEqual({ kind: "motion", reason: null });
   });
 
   it("keeps links off the Recorder request for an export without Home Assistant links", () => {

@@ -23,6 +23,15 @@ const localDate = new Intl.DateTimeFormat(undefined, {
 });
 
 const plural = (count: number, unit: string, units = `${unit}s`) => `${count} ${count === 1 ? unit : units}`;
+const skipNote = "Skipped channels may still have history in Home Assistant.";
+const manualHistory = "Open History in Home Assistant and search by entity ID.";
+
+function linkCounts({ eligible, linkedChannels, links }: PlanLinkAudit) {
+  return [
+    `${plural(linkedChannels, "unique linked channel")} · ${eligible.length} eligible for Recorder · ${linkedChannels - eligible.length} skipped.`,
+    `Area only · ${plural(links.length - linkedChannels, "eligible channel")} assigned in Home Assistant without a drawing link.`,
+  ];
+}
 
 function unlocatedNote({ lights, openings }: PlanLinkAudit["unlocated"]) {
   const counts = [
@@ -66,7 +75,7 @@ function historyTotals(evidence: History, links: ReadonlyMap<string, PlanLink>) 
 
 function historyNotes(link: PlanLink, row?: FloorPlanLinkHistoryChannel) {
   const status = linkHistoryStatus(link, row);
-  if (!row || !status) return [link.kind && link.positions ? "Recorder not checked" : null];
+  if (!row || !status) return link.positions ? [link.kind ? "Recorder not checked" : "Skipped by this Recorder check"] : [];
   const comparable = row.kind === link.kind && row.areaId === link.areaId;
   const hasAvailableHistory = comparable && (row.status === "changed" || row.status === "steady");
   return [status, hasAvailableHistory && row.hasGaps ? "History has gaps" : null, comparable && row.currentUnavailable ? "Unavailable at read" : null];
@@ -74,9 +83,11 @@ function historyNotes(link: PlanLink, row?: FloorPlanLinkHistoryChannel) {
 
 function downloadReport(audit: PlanLinkAudit, revision: string | null, evidence: History | null, byId: ReadonlyMap<string, PlanLink>) {
   const observed = new Map(evidence?.channels.map((row) => [row.entityId, row]));
-  const lines = ["Floor plan link check", revision ? `Drawing revision ${revision}` : "", ...overview(audit)];
+  const lines = ["Floor plan link check", revision ? `Drawing revision ${revision}` : "", ...overview(audit), ...linkCounts(audit)];
   if (evidence) lines.push("", `Recorder window ${evidence.from} to ${evidence.until}`, ...historyTotals(evidence, byId));
   else lines.push("", "Recorder not checked");
+  if (audit.linkedChannels > audit.eligible.length) lines.push(skipNote);
+  if (audit.links.some(({ canOpenHistory }) => canOpenHistory)) lines.push(manualHistory);
   lines.push("History describes recorded states. Confirm physical placement and what each circuit controls in the room.", "", "Rooms");
   for (const room of audit.rooms) lines.push([room.label, ...roomNotes(room)].join(" · "));
   const unlocated = unlocatedNote(audit.unlocated);
@@ -223,7 +234,7 @@ function CheckPlanLinks({
     return rows.length ? [{ key, rows }] : [];
   });
   const roomCount = audit.rooms.filter((item) => roomNotes(item).length).length;
-  const areaOnlyCount = audit.links.length - audit.linkedChannels;
+  const inIngress = typeof window !== "undefined" && window.location.pathname.startsWith("/api/hassio_ingress/");
   const unlocated = unlocatedNote(audit.unlocated);
   const outside = Boolean(unlocated) || audit.links.some(({ ownerKey }) => !ownerKey);
 
@@ -249,8 +260,13 @@ function CheckPlanLinks({
           Download link report
         </Button>
       </div>
+      <div className="grid gap-1 text-xs text-muted">
+        {linkCounts(audit).map((count) => (
+          <p key={count}>{count}</p>
+        ))}
+        {audit.linkedChannels > audit.eligible.length && <p>{skipNote}</p>}
+      </div>
       <p className="text-xs text-muted">
-        {plural(audit.eligible.length, "linked channel")} eligible for Recorder. {areaOnlyCount ? `${areaOnlyCount} area only. ` : ""}
         {batchCount > 1 && `${channels.length} in this batch, sorted by entity ID. Room and channel filters affect the list below. `}
         {channels.length
           ? "History shows recorded states. Confirm the placement and what each circuit controls in the room."
@@ -284,6 +300,7 @@ function CheckPlanLinks({
         <div className="grid min-w-0 gap-2 border-t border-line pt-2">
           <h3 className="text-sm font-semibold">What to check next</h3>
           {roomCount > 0 && <p className="text-xs text-muted">{plural(roomCount, "room")} with drawing links to review.</p>}
+          {!inIngress && audit.links.some(({ canOpenHistory }) => canOpenHistory) && <p className="text-xs text-muted">{manualHistory}</p>}
           <div className="grid min-w-0 gap-2 sm:grid-cols-3">
             <label className="grid min-w-0 gap-1 text-xs font-medium">
               Filter by room
@@ -361,6 +378,16 @@ function CheckPlanLinks({
                         ` · Drawing rooms ${link.roomKeys.map((roomKey) => audit.roomsByKey.get(roomKey)?.opportunity.room.name).join(", ")}`}
                     </p>
                     <p className="text-muted">{[...link.issues, ...historyNotes(link, observed.get(link.id))].filter(Boolean).join(" · ")}</p>
+                    {inIngress && link.canOpenHistory && (
+                      <a
+                        href={`/history?${new URLSearchParams({ entity_id: link.id })}`}
+                        target="_top"
+                        aria-label={`Open ${link.id} in Home Assistant History`}
+                        className="w-fit rounded font-medium text-accent hover:underline"
+                      >
+                        Open in Home Assistant History
+                      </a>
+                    )}
                   </li>
                 ))}
               </ul>

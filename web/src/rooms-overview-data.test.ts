@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import { buildHierarchy, type RawRegistry } from "../../server/model/hierarchy.ts";
 import { assessHouse, EMPTY_GUIDE, type GuideSettings } from "../../shared/guide.ts";
 import { canonicalId, helperSuffixes } from "../../shared/helpers.ts";
+import { buildHomeRoomReport, projectHomeRoomReport } from "../../shared/home-room-report.ts";
 import { EMPTY_INVENTORY, setAreaType, setCounts, setRecipeWanted, type InventorySettings } from "../../shared/inventory.ts";
 import { areaCodes, DEFAULT_NAMING } from "../../shared/naming.ts";
 import { EMPTY_PARAMETERS } from "../../shared/parameters.ts";
 import { NOTHING_INSTALLED, type RecipeInstalled } from "../../shared/recipes.ts";
 import type { Change, Hierarchy } from "../../shared/types.ts";
+import { reportIntegrationEvidence } from "./home-room-report-view-data.ts";
+import { integrationIncidents } from "./integration-incidents.ts";
 import { filterRoomGroups, roomsOverview } from "./rooms-overview-data.ts";
 
 const fetched = "2026-12-10T09:00:00Z";
@@ -84,6 +87,38 @@ describe("Rooms overview", () => {
       detail: expect.stringContaining("Landing Motion"),
     });
     expect(data.get("landing")?.equipment).toBe("1 light reporting · 2 equipment entities without a usable reading");
+  });
+
+  it("keeps integration evidence separate from report priority and preserves partial coverage", () => {
+    const h = house();
+    const report = (hierarchy: Hierarchy) =>
+      buildHomeRoomReport({
+        h: hierarchy,
+        inventory: EMPTY_INVENTORY,
+        naming: DEFAULT_NAMING,
+        parameters: EMPTY_PARAMETERS,
+        guide: EMPTY_GUIDE,
+        installed: NOTHING_INSTALLED,
+        changes: [],
+      });
+    expect(overview(h).get("kitchen")?.next.attention).toBe(true);
+    expect(report(h).rooms.find(({ areaId }) => areaId === "kitchen")?.priority).not.toBe("attention");
+    expect(projectHomeRoomReport(report(h))).toEqual(projectHomeRoomReport(report({ ...h, configEntries: {} })));
+    const evidence = integrationIncidents(h);
+    expect(reportIntegrationEvidence(evidence, true)).toEqual({
+      status: "2 integration entries reported setup retries or failures.",
+      coverage: null,
+    });
+
+    const partial = { ...h, configEntries: { bridge: h.configEntries.bridge } };
+    expect(reportIntegrationEvidence(integrationIncidents(partial), true)).toEqual({
+      status: "Test Bridge · Home Assistant is retrying setup.",
+      coverage: "Some linked integration statuses are missing.",
+    });
+    expect(reportIntegrationEvidence(integrationIncidents({ ...h, configEntries: {} }), false)).toEqual({
+      status: null,
+      coverage: "No integration status was returned.",
+    });
   });
 
   it("treats a matching unassigned sensor as a candidate and keeps ambiguous names out of the room", () => {

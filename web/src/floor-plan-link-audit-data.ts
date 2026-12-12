@@ -1,21 +1,45 @@
+import { ENTITY_ID_RE } from "../../shared/changes.ts";
 import type { FloorPlan, PlanSignal } from "../../shared/floor-plan.ts";
-import { floorPlanHistoryChannel, type FloorPlanHistoryKind, type FloorPlanLinkHistoryChannel } from "../../shared/floor-plan-link-history.ts";
+import {
+  classifyFloorPlanHistoryChannel,
+  floorPlanHistoryChannel,
+  type FloorPlanHistoryKind,
+  type FloorPlanHistorySkipReason,
+  type FloorPlanLinkHistoryChannel,
+} from "../../shared/floor-plan-link-history.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { planArea, planEntity, type PlanReading, type RoomOpportunity } from "./floor-plan-opportunities.ts";
 
 const issue = {
-  missing: "Missing in Home Assistant",
-  disabled: "Disabled in Home Assistant",
   unavailable: "Unavailable now",
   areaMismatch: "Different Home Assistant area",
   areaAbsent: "No Home Assistant area",
   unresolvedRoom: "Room area link needs review",
   areaOnly: "Area only",
-  unsupported: "Unsupported for Recorder check",
   roleMismatch: "Drawn link and Home Assistant role differ",
   placement: "Drawing position needs review",
   repeated: "Linked to multiple openings or sensor positions",
 } as const;
+
+const skipIssue: Record<FloorPlanHistorySkipReason, string> = {
+  missing: "Missing in Home Assistant",
+  disabled: "Disabled in Home Assistant",
+  unregistered: "No Home Assistant entity registry entry to verify the source",
+  "unknown-integration": "Home Assistant did not identify the source integration",
+  "unclear-id": "Entity ID could not be verified",
+  "outside-domain": "Home Assistant entity type is outside this check",
+  "unclear-area": "Home Assistant area assignment could not be verified",
+  hidden: "Hidden in Home Assistant",
+  maintenance: "Configuration or diagnostic entity",
+  restored: "Home Assistant only reports a restored state",
+  "switch-wrapper": "Switch shown as another entity type (Switch as X)",
+  group: "Home Assistant group with combined states",
+  helper: "Home Assistant helper",
+  "camera-device": "Entity belongs to a camera device",
+  "unknown-device": "Home Assistant device link could not be verified",
+  "service-device": "Entity belongs to a Home Assistant service device",
+  "unverified-role": "Role or device class could not be verified for this check",
+};
 
 type LinkUse = "fixture" | "pin" | PlanSignal["kind"];
 type Position = { key: string; rooms: LinkRoom[]; owner?: LinkRoom; use: LinkUse; uncertain: boolean };
@@ -35,8 +59,9 @@ export type PlanLink = {
   positions: number;
   roomKeys: string[];
   ownerKey: string;
-  issues: (typeof issue)[keyof typeof issue][];
+  issues: string[];
   kind: FloorPlanHistoryKind | null;
+  canOpenHistory: boolean;
   role: string;
   areaId: string | null;
   areaLabel: string;
@@ -55,17 +80,15 @@ const drawingRole = (use: LinkUse, kind: FloorPlanHistoryKind) =>
 
 function identifyLink(h: Hierarchy, id: string, positions: Position[], areaOnly?: LinkRoom): PlanLink {
   const entity = planEntity(h, id);
-  const kind = floorPlanHistoryChannel(h, entity);
-  const issues = new Set<PlanLink["issues"][number]>();
+  const { kind, reason } = classifyFloorPlanHistoryChannel(h, entity);
+  const issues = new Set<string>();
   const area = planArea(h, entity?.areaId ?? null);
-  if (!entity) issues.add(issue.missing);
-  else {
-    const device = entity.deviceId && Object.hasOwn(h.devices, entity.deviceId) ? h.devices[entity.deviceId] : undefined;
-    if (entity.disabled || device?.disabled) issues.add(issue.disabled);
-    else if (entity.state === null || entity.state === "unavailable" || entity.state === "unknown" || entity.restored) issues.add(issue.unavailable);
+  if (entity) {
+    if (reason !== "disabled" && (entity.state === null || entity.state === "unavailable" || entity.state === "unknown" || entity.restored))
+      issues.add(issue.unavailable);
     if (!area) issues.add(issue.areaAbsent);
-    if (!kind && !issues.has(issue.disabled)) issues.add(issue.unsupported);
   }
+  if (reason) issues.add(reason === "switch-wrapper" && entity?.domain === "light" ? "Switch shown as a light (Switch as X)" : skipIssue[reason]);
   if (areaOnly) issues.add(issue.areaOnly);
   for (const position of positions) {
     if (position.uncertain) issues.add(issue.placement);
@@ -89,6 +112,7 @@ function identifyLink(h: Hierarchy, id: string, positions: Position[], areaOnly?
     ownerKey: areaOnly?.key ?? positions.find(({ owner }) => owner && area?.id === owner.opportunity.area?.id)?.owner?.key ?? positions[0]?.owner?.key ?? "",
     issues: [...issues],
     kind,
+    canOpenHistory: Boolean(reason && reason !== "missing" && reason !== "disabled" && reason !== "unclear-id" && id.length <= 255 && ENTITY_ID_RE.test(id)),
     role: kind ?? entity?.role ?? "unknown",
     areaId: entity?.areaId ?? null,
     areaLabel: area?.name ?? entity?.areaId ?? "Unassigned",

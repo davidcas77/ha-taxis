@@ -75,6 +75,7 @@ class WholeHomeRoomsBrowser(unittest.TestCase):
         self.errors = []
         self.recipe_mode = "ok"
         self.fail_hierarchy = False
+        self.integration_state = "loaded"
         self.changes = []
 
     def tearDown(self):
@@ -126,7 +127,15 @@ class WholeHomeRoomsBrowser(unittest.TestCase):
     def hierarchy_read(self):
         if self.fail_hierarchy:
             return {"ok": False, "error": "Demo Home Assistant read failed"}
-        return self.fixture
+        body = copy.deepcopy(self.fixture)
+        if self.integration_state is not None:
+            body["hierarchy"]["configEntries"]["demo_bridge"] = {
+                "id": "demo_bridge", "domain": "demo", "title": "Demo Bridge", "state": self.integration_state,
+                "reason": None, "disabledBy": None,
+            }
+        if self.integration_state == "setup_retry":
+            body["hierarchy"]["entities"]["binary_sensor.studio_motion"].update(configEntryId="demo_bridge", state="unknown")
+        return body
 
     def recipe_read(self):
         if self.recipe_mode == "failed":
@@ -138,7 +147,7 @@ class WholeHomeRoomsBrowser(unittest.TestCase):
         report = self.open_report()
         entry = report.get_by_role("article", name="Entry", exact=True)
         expect(report.get_by_role("article").first).to_have_accessible_name("Entry")
-        expect(entry).to_contain_text("Needs attention")
+        expect(entry).to_contain_text("Equipment issue")
         expect(entry).to_contain_text("reports unavailable")
         expect(entry.get_by_text("Sensor", exact=True)).to_be_visible()
         expect(entry.get_by_text("Light", exact=True)).to_be_visible()
@@ -146,7 +155,7 @@ class WholeHomeRoomsBrowser(unittest.TestCase):
         expect(report.locator("[data-room-probe]")).to_have_count(0)
         self.page.screenshot(path=screenshot_dir() / "whole-home-rooms-desktop.png")
 
-        priority = report.get_by_role("combobox", name="Report priority")
+        priority = report.get_by_role("combobox", name="Report findings")
         priority.select_option("attention")
         expect(report.get_by_role("article")).to_have_count(1)
         search = report.get_by_role("textbox", name="Search whole-home report")
@@ -218,6 +227,31 @@ class WholeHomeRoomsBrowser(unittest.TestCase):
         expect(report.get_by_text("The latest data read failed. Some evidence may be out of date.", exact=True)).to_be_visible()
         report.get_by_role("button", name="Open room Entry", exact=True).click()
         expect(self.page).to_have_url(re.compile(r"#guide/entry$"))
+
+    def test_integration_retry_is_separate_from_equipment_findings(self):
+        self.integration_state = "setup_retry"
+        report = self.open_report(mobile=True)
+        expect(report.get_by_text("4 of 4 rooms assessed · 1 room with equipment issues", exact=True)).to_be_visible()
+        expect(report.get_by_text("Demo Bridge · Home Assistant is retrying setup.", exact=True)).to_be_in_viewport()
+        self.page.screenshot(path=screenshot_dir() / "whole-home-integration-retry-phone.png")
+        self.page.get_by_role("button", name="Room by room", exact=True).click()
+        expect(self.page.get_by_text("4 rooms · 3 with follow-ups", exact=True)).to_be_visible()
+        self.page.get_by_role("combobox", name="Room follow-up").select_option(label="Follow-up needed")
+        expect(self.page.get_by_role("button", name=re.compile("^Studio"))).to_contain_text("Integration needs attention")
+        self.page.get_by_role("button", name="Whole home", exact=True).click()
+
+        self.fail_hierarchy = True
+        self.page.get_by_role("button", name="Refresh", exact=True).click()
+        expect(report.get_by_text("The latest data read failed. Some evidence may be out of date.", exact=True)).to_be_visible()
+        expect(report.get_by_text("Previous read · Demo Bridge · Home Assistant is retrying setup.", exact=True)).to_be_visible()
+
+        self.integration_state = None
+        self.fail_hierarchy = False
+        self.page.get_by_role("button", name="Refresh", exact=True).click()
+        expect(report.get_by_text("No integration status was returned.", exact=True)).to_be_visible()
+        expect(report.get_by_text("Demo Bridge", exact=False)).to_have_count(0)
+        report.get_by_role("button", name="Integration status on Home").click()
+        expect(self.page).to_have_url(re.compile(r"#home$"))
 
 
 if __name__ == "__main__":
