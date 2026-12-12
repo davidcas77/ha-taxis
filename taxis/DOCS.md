@@ -14,6 +14,9 @@ preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxi
 - Open **Rooms → Whole-home report** for a local list of registered areas,
   including rooms with incomplete evidence. Open a room from its row to inspect
   equipment or rules. The text download includes local labels, so review it before sharing.
+- In the **Room overview**, open **Compare occupancy signals** to read how the
+  room's occupancy helper, motion, optional presence or activity signal, and
+  hold timer overlapped in Home Assistant Recorder.
 - Open **Floor plan** to compare the drawing with linked rooms and devices, inspect
   existing lighting rules and run a night-route shadow test. Review notes are
   available locally. A verified, explicitly reviewed draft can export disabled
@@ -32,6 +35,32 @@ Long entity ids end in an ellipsis with the whole id in a tooltip, never broken 
 the middle. The first column stays in view while a wide table scrolls sideways. The
 matrices under Parameters (Capabilities and Helpers) use short headers with an icon
 and the full name in the tooltip.
+
+## Compare occupancy signals
+
+Select the room's **Occupancy helper** and **Motion sensor or group**. For the
+four-signal comparison, choose a binary presence or activity signal in the
+third field and a **Hold timer** in the fourth. You can still compare with only
+motion, a third binary signal, or a timer. **Fill known room signals** uses
+recognized inputs of the room's saved Taxis occupancy rule and unambiguous
+in-room sensors. It keeps existing selections. Review any unassigned source
+before choosing it.
+
+Choose **Past 7 days** for a longer view. The default remains eight hours.
+**Compare recorded states** performs a read for the selected signals. If Recorder
+returns too much history for the window, try a shorter span. No data goes to an
+AI service and the comparison makes no Home Assistant changes.
+
+The four-signal summary shows how long occupancy stayed on with motion clear and
+the timer idle, the longest such overlap, and the number of overlaps observed
+for more than five minutes. It also shows how much of that time the activity
+signal was on, off, or unknown, and how long it was on while occupancy was off.
+Under **Signal overlaps and timing**, compare changes in the same direction
+within two seconds and see how much Recorder coverage the signals had together.
+An overlap can stop at a window boundary or a data gap. Treat missing states as
+unknown. Use the rule trace and a real start, hold and clear test to check what
+drives the helper. Recorded overlap alone cannot establish human presence or
+causation.
 
 ## Areas
 

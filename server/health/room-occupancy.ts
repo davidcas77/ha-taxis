@@ -1,12 +1,14 @@
 import {
   isOccupancyRecordedState,
   type OccupancyHistoryIssue,
+  type OccupancyInterval,
   type OccupancyRecordedState,
   type RoomOccupancyObservation,
   type RoomOccupancySignal,
   type ThirdOccupancySignal,
 } from "../../shared/room-occupancy.ts";
 import type { EntityItem } from "../../shared/types.ts";
+import { occupancyPatterns, recorderTimestamp } from "./room-occupancy-patterns.ts";
 
 type Signal = { key: RoomOccupancySignal; entity: Pick<EntityItem, "entityId" | "domain" | "state" | "lastChanged"> };
 type State = OccupancyRecordedState | "unavailable" | "unknown-state" | "ambiguous" | "recorder-gap";
@@ -58,7 +60,13 @@ function readSeries(body: unknown, signals: readonly Signal[], until: number) {
 
 const known = (state: State | undefined): state is OccupancyRecordedState =>
   state === "on" || state === "off" || state === "active" || state === "idle" || state === "paused";
-const stamp = (time: number) => new Date(Math.floor(time / 1000)).toISOString();
+type TimerSummary = Extract<ThirdOccupancySignal, { kind: "timer" }>;
+const timerSummary = (): TimerSummary => ({ kind: "timer", activeMs: 0, idleMs: 0, pausedMs: 0, unknownMs: 0 });
+
+function addTimerDuration(summary: TimerSummary, timer: State | undefined, durationMs: number) {
+  if (timer === "active" || timer === "idle" || timer === "paused") summary[`${timer}Ms`] += durationMs;
+  else summary.unknownMs += durationMs;
+}
 
 export function observeRoomOccupancy(body: unknown, signals: readonly Signal[], fromMs: number, untilMs: number): RoomOccupancyObservation {
   const from = fromMs * 1000;
@@ -111,15 +119,17 @@ export function observeRoomOccupancy(body: unknown, signals: readonly Signal[], 
   let occupiedMs = 0;
   let motionOnMs = 0;
   let motionClearMs = 0;
-  let longestClear: { from: string; until: string; durationMs: number } | null = null;
+  let longestClear: OccupancyInterval | null = null;
   let longestDurationMs = 0;
   let clearSince: number | null = null;
   const thirdSource = signals.find(({ key }) => key === "third");
   const third: ThirdOccupancySignal | null = thirdSource
     ? thirdSource.entity.domain === "timer"
-      ? { kind: "timer", activeMs: 0, idleMs: 0, pausedMs: 0, unknownMs: 0 }
+      ? timerSummary()
       : { kind: "binary", onMs: 0, offMs: 0, unknownMs: 0, occupancyOffWhileOnMs: 0, jointKnownMs: 0 }
     : null;
+  const timer = signals.some(({ key }) => key === "timer") ? timerSummary() : null;
+  const patterns = third ? occupancyPatterns(third.kind === "binary", third.kind === "timer" || Boolean(timer)) : null;
   let since = from;
   if (!ticks.has(until)) ticks.set(until, []);
   for (const [at, batch] of [...ticks].sort(([a], [b]) => a - b)) {
@@ -129,6 +139,9 @@ export function observeRoomOccupancy(body: unknown, signals: readonly Signal[], 
       if (state && !known(state)) issue(key, state);
     }
     const { occupancy, motion } = current;
+    const binary = third?.kind === "binary" ? current.third : undefined;
+    const hold = third?.kind === "timer" ? current.third : current.timer;
+    patterns?.interval(since, at, { occupancy, motion, binary, timer: hold });
     if (known(occupancy) && known(motion)) pairKnownMs += durationMs;
     if (third?.kind === "binary" && known(occupancy) && known(current.third)) {
       third.jointKnownMs += durationMs;
@@ -144,20 +157,29 @@ export function observeRoomOccupancy(body: unknown, signals: readonly Signal[], 
       const duration = (at - clearSince) / 1000;
       if (duration > longestDurationMs) {
         longestDurationMs = duration;
-        longestClear = { from: stamp(clearSince), until: stamp(at), durationMs: duration };
+        longestClear = { from: recorderTimestamp(clearSince), until: recorderTimestamp(at), durationMs: duration };
       }
       if (third?.kind === "binary") third[current.third === "on" ? "onMs" : current.third === "off" ? "offMs" : "unknownMs"] += durationMs;
-      if (third?.kind === "timer") {
-        const timerState = current.third;
-        if (timerState === "active" || timerState === "idle" || timerState === "paused") third[`${timerState}Ms`] += durationMs;
-        else third.unknownMs += durationMs;
-      }
+      if (third?.kind === "timer") addTimerDuration(third, hold, durationMs);
+      if (timer) addTimerDuration(timer, hold, durationMs);
     } else {
       clearSince = null;
     }
     for (const { key, state } of batch) current[key] = state;
+    if (at < until && third?.kind === "binary") patterns?.transition(at, occupancy, binary, current.occupancy, current.third);
     since = at;
   }
 
-  return { kind: "observed", pairKnownMs, occupiedMs, motionOnMs, motionClearMs, longestClear, third, issues };
+  return {
+    kind: "observed",
+    pairKnownMs,
+    occupiedMs,
+    motionOnMs,
+    motionClearMs,
+    longestClear,
+    third,
+    ...(timer && { timer }),
+    ...(patterns && { patterns: patterns.finish(until) }),
+    issues,
+  };
 }

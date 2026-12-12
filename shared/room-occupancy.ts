@@ -2,9 +2,9 @@ import { isMotionGroup } from "./motion-group-observation.ts";
 import { isHelperEntity } from "./roles.ts";
 import type { EntityItem, Hierarchy } from "./types.ts";
 
-export const ROOM_OCCUPANCY_HOURS = [1, 8, 24] as const;
+export const ROOM_OCCUPANCY_HOURS = [1, 8, 24, 168] as const;
 export type RoomOccupancyHours = (typeof ROOM_OCCUPANCY_HOURS)[number];
-export type RoomOccupancySignal = "occupancy" | "motion" | "third";
+export type RoomOccupancySignal = "occupancy" | "motion" | "third" | "timer";
 export type SignalRelation = "assigned" | "room-members" | "unassigned";
 export type OccupancyRecordedState = "on" | "off" | "active" | "idle" | "paused";
 
@@ -23,7 +23,9 @@ export function roomOccupancyRelation(h: Hierarchy, areaId: string, entity: Enti
       ? entity.domain === "input_boolean" || (binary && helper && !motion && (entity.role === "presence" || entity.deviceClass === null))
       : signal === "motion"
         ? motion || (binary && helper && entity.deviceClass === null && entity.areaId === areaId)
-        : entity.domain === "timer" || (binary && (entity.role === "presence" || helper || entity.deviceClass === null));
+        : signal === "timer"
+          ? entity.domain === "timer"
+          : entity.domain === "timer" || (binary && (entity.role === "presence" || helper || entity.deviceClass === null));
   if (!usable) return null;
   if (entity.areaId === areaId) return "assigned";
   if (entity.members.length > 0 && entity.members.every((id) => Object.hasOwn(h.entities, id) && h.entities[id].areaId === areaId && !h.entities[id].hidden))
@@ -41,6 +43,24 @@ export type ThirdOccupancySignal =
   | { kind: "binary"; onMs: number; offMs: number; unknownMs: number; occupancyOffWhileOnMs: number; jointKnownMs: number }
   | { kind: "timer"; activeMs: number; idleMs: number; pausedMs: number; unknownMs: number };
 
+export type OccupancyInterval = { from: string; until: string; durationMs: number };
+export type OccupancyPattern = {
+  totalMs: number;
+  longest: OccupancyInterval | null;
+  sustainedCount: number;
+  sustainedMs: number;
+};
+export type OccupancyTransitionCount = { binary: number; occupancy: number; matched: number; tied: number };
+export type OccupancyPatterns = {
+  occupiedClearIdle: OccupancyPattern | null;
+  occupiedClearIdleBinary: { off: OccupancyPattern; on: OccupancyPattern; unknown: OccupancyPattern } | null;
+  occupancyOffBinaryOn: OccupancyPattern | null;
+  occupiedClearBinaryOn: OccupancyPattern | null;
+  binaryToOccupancy: { jointKnownMs: number; on: OccupancyTransitionCount; off: OccupancyTransitionCount } | null;
+  timerKnownMs: number | null;
+  allKnownMs: number | null;
+};
+
 export type RoomOccupancyObservation =
   | { kind: "history-unavailable" | "history-limited" | "no-history" }
   | { kind: "current-issues"; signals: RoomOccupancySignal[] }
@@ -50,8 +70,11 @@ export type RoomOccupancyObservation =
       occupiedMs: number;
       motionOnMs: number;
       motionClearMs: number;
-      longestClear: { from: string; until: string; durationMs: number } | null;
+      longestClear: OccupancyInterval | null;
       third: ThirdOccupancySignal | null;
+      timer?: Extract<ThirdOccupancySignal, { kind: "timer" }>;
+      patterns?: OccupancyPatterns;
+      currentIssues?: RoomOccupancySignal[];
       issues: OccupancyHistoryIssue[];
     };
 

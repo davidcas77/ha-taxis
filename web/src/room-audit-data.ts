@@ -65,11 +65,13 @@ export function roomAudit(
   const inv = areaInventory(h, inventory, room.id, helperExclusions(h, naming)(room.id));
   const assignedHelpers = new Set(allEntities.filter((entity) => organizeEntityType(entity) === "helpers").map(({ entityId }) => entityId));
   const referenced = new Set<string>();
+  let occupancyInputs: Record<string, unknown> | undefined;
   if (installed && assessment?.automations.some(({ installed }) => installed)) {
     const code = areaCodes(h, naming)[room.id].code;
     for (const automation of assessment.automations) {
       const inputs = installed.automations[automationIdFor(automation.key, code)]?.input;
       for (const id of entityIdsIn(inputs, ENTITY_DOMAINS)) referenced.add(id);
+      if (automation.key === "occupancy" && automation.installed) occupancyInputs = inputs;
     }
   }
   const helpers = Object.values(h.entities)
@@ -109,6 +111,7 @@ export function roomAudit(
     devices: room.deviceIds.length,
     empty: isEmptyRoom(room),
     roomChange,
+    occupancyInputs,
     sensors,
     controls: individual(auxiliaryCapabilities),
     lights: individual(["lights"]),

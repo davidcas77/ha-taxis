@@ -45,6 +45,10 @@ Requires Home Assistant OS or a Supervised installation (the ones with
   Assistant, plan a selected room's automation or review a night route. Open
   **Helpers** to inspect group inputs and dependent rules, or use **Check template
   inputs** to check pasted template references locally.
+- In a room’s overview, **Compare occupancy signals** checks recorded overlaps
+  for its occupancy helper, motion, and optional activity signal and hold timer.
+  Choose a window up to seven days. The result shows overlaps and gaps in Home
+  Assistant Recorder coverage and stays local to Taxis.
 - **Spaces:** organize floors → spaces → areas, plus areas on no floor and
   entities in no area. Spaces use Home Assistant area labels; an empty space's
   floor placement is stored in a Taxis-owned marker in its label description.

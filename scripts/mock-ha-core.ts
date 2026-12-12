@@ -25,7 +25,7 @@ type MockTrace = {
 // dashboards: what Taxis 0.4 reads (and rewrites) when it renames an entity.
 export type MockHome = RawRegistry & {
   diagnostics?: { traces: MockTrace[]; repairs: Config[] };
-  motionHistory?: Record<string, { at: number; state: "on" | "off" }[]>;
+  motionHistory?: Record<string, { at: number; state: "on" | "off" | "active" | "idle" }[]>;
   // UI automations as in automations.yaml, by their id.
   automations: Record<string, Config>;
   // Automations from YAML packages, by attributes.id. They have states but the
@@ -1076,6 +1076,7 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
   const stairs = "binary_sensor.demo_stairs_motion";
   const occupancy = "input_boolean.demo_hallway_occupied";
   const presence = "binary_sensor.demo_hallway_presence";
+  const timer = "timer.demo_hallway_hold";
   for (const [id, name] of [
     [group, "Demo motion group"],
     [entry, "Demo entry motion"],
@@ -1095,13 +1096,17 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
   home.entities.push(
     { entity_id: occupancy, platform: "input_boolean", original_name: "Demo hallway occupancy flag" },
     { entity_id: presence, platform: "template", area_id: "hallway", original_name: "Demo hallway presence" },
+    { entity_id: timer, platform: "timer", area_id: "hallway", original_name: "Demo hallway hold timer" },
   );
   home.states.push(
     { entity_id: occupancy, state: "off", attributes: { friendly_name: "Demo hallway occupancy flag" } },
     { entity_id: presence, state: "off", attributes: { friendly_name: "Demo hallway presence", device_class: "occupancy" } },
+    { entity_id: timer, state: "idle", attributes: { friendly_name: "Demo hallway hold timer" } },
   );
+  const baseline = now - 8 * 24 * 60 * 60_000;
+  const earlier = now - 2 * 24 * 60 * 60_000;
   const states = (on: number, off: number) => [
-    { at: now - 9 * 60 * 60_000, state: "off" as const },
+    { at: baseline, state: "off" as const },
     { at: now - on, state: "on" as const },
     { at: now - off, state: "off" as const },
   ];
@@ -1109,8 +1114,23 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
     [group]: states(1_199_800, 1_149_800),
     [entry]: states(1_200_000, 1_160_000),
     [stairs]: states(1_180_000, 1_150_000),
-    [occupancy]: states(30 * 60_000, 10 * 60_000),
-    [presence]: states(12 * 60_000, 5 * 60_000),
+    [occupancy]: [
+      { at: baseline, state: "off" },
+      { at: earlier + 200, state: "on" },
+      { at: earlier + 15 * 60_000, state: "off" },
+      ...states(30 * 60_000, 10 * 60_000).slice(1),
+    ],
+    [presence]: [
+      { at: baseline, state: "off" },
+      { at: earlier, state: "on" },
+      { at: earlier + 15 * 60_000, state: "off" },
+      ...states(12 * 60_000, 5 * 60_000).slice(1),
+    ],
+    [timer]: [
+      { at: baseline, state: "idle" },
+      { at: now - 30 * 60_000, state: "active" },
+      { at: now - 25 * 60_000, state: "idle" },
+    ],
   };
   return home;
 }

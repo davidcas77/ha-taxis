@@ -22,6 +22,7 @@ import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
 import type { RecipesResponse } from "../../shared/recipes.ts";
+import type { RoomOccupancyHours, RoomOccupancyResponse } from "../../shared/room-occupancy.ts";
 import type {
   BlueprintsResponse,
   ApplyRun,
@@ -87,6 +88,12 @@ export type DirectPreviewResponse =
   | { ok: false; error: string };
 
 export const api = {
+  roomOccupancyHistory: (areaId: string, window: RoomOccupancyHours, signals: { occupancy: string; motion: string; third?: string; timer?: string }) => {
+    const query = new URLSearchParams({ hours: String(window), occupancy: signals.occupancy, motion: signals.motion });
+    if (signals.third) query.set("third", signals.third);
+    if (signals.timer) query.set("timer", signals.timer);
+    return call<RoomOccupancyResponse>(`api/rooms/${encodeURIComponent(areaId)}/occupancy-history?${query}`);
+  },
   nightRouteDraft: (input: NightRouteDraftInput) =>
     call<NightRouteDraftResponse>("api/floor-plan/night-route-draft", { method: "POST", body: JSON.stringify(input) }),
   neonPlanChoices: () => call<NeonPlanChoicesResponse>("api/floor-plan/plans"),

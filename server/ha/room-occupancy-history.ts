@@ -6,9 +6,9 @@ const PATH = "/history/period/";
 export const ROOM_OCCUPANCY_RECORDER_SETTLE_MS = 5_000;
 
 export function validRoomOccupancyEntityId(id: string, signal: RoomOccupancySignal): boolean {
-  if (validMotionEntityId(id)) return true;
+  if (signal !== "timer" && validMotionEntityId(id)) return true;
   if (id.length > 255 || !ENTITY_ID_RE.test(id)) return false;
-  return (signal === "occupancy" && id.startsWith("input_boolean.")) || (signal === "third" && id.startsWith("timer."));
+  return (signal === "occupancy" && id.startsWith("input_boolean.")) || ((signal === "third" || signal === "timer") && id.startsWith("timer."));
 }
 
 export function roomOccupancyHistoryPath(ids: readonly string[], from: string, until: string): string {
@@ -23,7 +23,7 @@ export function roomOccupancyHistoryPath(ids: readonly string[], from: string, u
 }
 
 export function isRoomOccupancyHistoryPath(path: string): boolean {
-  if (!path.startsWith(PATH) || path.length > 1024) return false;
+  if (!path.startsWith(PATH) || path.length > 1200) return false;
   const [stamp, query, extra] = path.slice(PATH.length).split("?");
   if (!stamp || !query || extra !== undefined) return false;
   const params = new URLSearchParams(query);
@@ -36,11 +36,17 @@ export function isRoomOccupancyHistoryPath(path: string): boolean {
     return false;
   }
   const span = canonicalUtc(until) - canonicalUtc(from);
+  const validOptional =
+    ids.length === 2 ||
+    (ids.length === 3 && validRoomOccupancyEntityId(ids[2], "third")) ||
+    (ids.length === 4 && validMotionEntityId(ids[2]) && validRoomOccupancyEntityId(ids[3], "timer"));
   return (
     ROOM_OCCUPANCY_HOURS.some((hours) => span === hours * 3_600_000) &&
-    (ids.length === 2 || ids.length === 3) &&
+    validOptional &&
+    (ids.length === 4 || path.length <= 1024) &&
     new Set(ids).size === ids.length &&
-    ids.every((id, index) => validRoomOccupancyEntityId(id, index === 0 ? "occupancy" : index === 1 ? "motion" : "third")) &&
+    validRoomOccupancyEntityId(ids[0], "occupancy") &&
+    validRoomOccupancyEntityId(ids[1], "motion") &&
     path === roomOccupancyHistoryPath(ids, from, until)
   );
 }

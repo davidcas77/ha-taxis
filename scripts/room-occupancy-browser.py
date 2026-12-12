@@ -3,6 +3,7 @@
 import os
 import re
 import unittest
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -18,9 +19,58 @@ MINUTE = 60_000
 DEMO_FLAG = "input_boolean.demo_hallway_occupied"
 DEMO_MOTION = "binary_sensor.demo_motion_group"
 DEMO_PRESENCE = "binary_sensor.demo_hallway_presence"
+DEMO_TIMER = "timer.demo_hallway_hold"
+
+
+def pattern(total, longest=0, sustained=0, sustained_minutes=0, offset=0):
+    start = datetime(2026, 3, 1, tzinfo=timezone.utc) + timedelta(minutes=offset)
+    def stamp(value):
+        return value.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return {
+        "totalMs": total * MINUTE,
+        "longest": {
+            "from": stamp(start),
+            "until": stamp(start + timedelta(minutes=longest)),
+            "durationMs": longest * MINUTE,
+        } if longest else None,
+        "sustainedCount": sustained,
+        "sustainedMs": sustained_minutes * MINUTE,
+    }
+
+
+FOUR_WAY = {
+    "ok": True, "from": "2026-03-01T00:00:00.000Z", "until": "2026-03-08T00:00:00.000Z",
+    "observation": {
+        "kind": "observed", "pairKnownMs": (10080 - 2) * MINUTE, "occupiedMs": 57 * MINUTE,
+        "motionOnMs": 4 * MINUTE, "motionClearMs": 53 * MINUTE,
+        "longestClear": pattern(53, 18)["longest"],
+        "third": {"kind": "binary", "onMs": 15 * MINUTE, "offMs": 28 * MINUTE, "unknownMs": 10 * MINUTE,
+                  "occupancyOffWhileOnMs": 17 * MINUTE, "jointKnownMs": (10080 - 10) * MINUTE},
+        "timer": {"kind": "timer", "activeMs": 18 * MINUTE, "idleMs": 31 * MINUTE, "pausedMs": MINUTE, "unknownMs": 3 * MINUTE},
+        "currentIssues": ["third"], "issues": [{"signal": "third", "reason": "unavailable"}],
+        "patterns": {
+            "occupiedClearIdle": pattern(31, 18, 2, 25),
+            "occupiedClearIdleBinary": {"on": pattern(12, 8, 1, 8), "off": pattern(9, 7, 1, 7, offset=78), "unknown": pattern(10, 10, 1, 10, offset=8)},
+            "occupancyOffBinaryOn": pattern(17, 11, 2, 17, offset=10080 - 11),
+            "occupiedClearBinaryOn": pattern(15, 8, 1, 8),
+            "binaryToOccupancy": {
+                "jointKnownMs": (10080 - 10) * MINUTE,
+                "on": {"binary": 4, "occupancy": 3, "matched": 2, "tied": 1},
+                "off": {"binary": 3, "occupancy": 2, "matched": 1, "tied": 0},
+            },
+            "timerKnownMs": (10080 - 6) * MINUTE, "allKnownMs": (10080 - 13) * MINUTE,
+        },
+    },
+}
 
 
 class RoomOccupancyBrowser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        target = urlparse(BASE)
+        if target.scheme != "http" or target.hostname not in ("localhost", "127.0.0.1", "::1"):
+            raise RuntimeError("Run the occupancy comparison only against the isolated loopback Demo House")
+
     def test_selects_an_unassigned_flag_and_optional_workstation_or_timer(self):
         with sync_playwright() as playwright:
             browser = launch(playwright)
@@ -123,6 +173,116 @@ class RoomOccupancyBrowser(unittest.TestCase):
             page.screenshot(path=str(screenshot_dir() / "room-occupancy-comparison-phone.png"), full_page=True)
             browser.close()
 
+    def test_four_way_week_preserves_selection_and_disregards_late_evidence(self):
+        with sync_playwright() as playwright:
+            browser = launch(playwright)
+            page = browser.new_page(viewport={"width": 390, "height": 844}, color_scheme="dark")
+            page.set_default_timeout(10000)
+            self.assertEqual(page.request.get(BASE + "/api/hierarchy").json()["hierarchy"]["home"]["name"], "Demo House")
+            reads, unexpected, errors = [], [], []
+            waiting = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+
+            def guard(route):
+                if route.request.method != "GET" or urlparse(route.request.url).netloc != urlparse(BASE).netloc:
+                    unexpected.append((route.request.method, route.request.url))
+                    route.abort()
+                else:
+                    route.continue_()
+
+            def hierarchy(route):
+                original = route.fetch()
+                body = original.json()
+                h = body["hierarchy"]
+                entities = h["entities"]
+                base = entities["binary_sensor.kitchen_occupied"]
+                # Only one reporting motion source in this area. Neither unassigned
+                # helper should be picked by the local fallback.
+                for entity in entities.values():
+                    if entity["areaId"] == "kitchen" and entity["role"] == "motion" and entity["entityId"] != MOTION:
+                        entity["disabled"] = True
+                for entity_id, name, domain, state in [
+                    (FLAG, "Fixture occupancy flag", "input_boolean", "on"),
+                    (PROXY, "Fixture workstation activity", "binary_sensor", "unavailable"),
+                    (TIMER, "Fixture hold timer", "timer", "idle"),
+                ]:
+                    entities[entity_id] = {
+                        **base, "entityId": entity_id, "name": name, "domain": domain, "platform": "demo" if domain == "binary_sensor" else domain,
+                        "state": state, "areaId": None, "ownAreaId": None, "deviceClass": None,
+                        "role": "sensor" if domain == "binary_sensor" else "helper", "members": [],
+                        "disabled": False, "hidden": False, "maintenance": False, "restored": False,
+                    }
+                route.fulfill(response=original, json=body)
+
+            def comparison(route):
+                self.assertEqual(route.request.method, "GET")
+                reads.append(parse_qs(urlparse(route.request.url).query))
+                if len(reads) == 1:
+                    waiting.append(route)
+                else:
+                    route.fulfill(json=FOUR_WAY)
+
+            page.route("**/*", guard)
+            page.route("**/api/hierarchy*", hierarchy)
+            page.route("**/api/rooms/kitchen/occupancy-history?*", comparison)
+            page.goto(BASE + "/#guide/kitchen", wait_until="networkidle")
+            overview = page.get_by_role("region", name="Room overview")
+            overview.get_by_text("Compare occupancy signals", exact=True).click()
+            occupancy = overview.get_by_label("Occupancy helper", exact=True)
+            motion = overview.get_by_label("Motion sensor or group", exact=True)
+            third = overview.get_by_label("Third signal or hold timer (optional)", exact=True)
+            timer = overview.get_by_label("Hold timer (optional)", exact=True)
+            span = overview.get_by_label("Recorder window", exact=True)
+            button = overview.get_by_role("button", name="Compare recorded states")
+            expect(span).to_have_value("8")
+            expect(button).to_be_disabled()
+            occupancy.select_option(FLAG)
+            third.select_option(PROXY)
+            expect(third.locator(f'option[value="{PROXY}"]')).to_contain_text("current state unavailable")
+            timer.select_option(TIMER)
+            overview.get_by_role("button", name="Fill known room signals").click()
+            expect(occupancy).to_have_value(FLAG)
+            expect(motion).to_have_value(MOTION)
+            expect(third).to_have_value(PROXY)
+            expect(timer).to_have_value(TIMER)
+            self.assertEqual(reads, [])
+            span.select_option("168")
+            with page.expect_request("**/occupancy-history?*"):
+                button.click()
+            expect(overview.get_by_role("button", name="Reading recorder history…", exact=True)).to_be_disabled()
+            span.select_option("24")
+            span.select_option("168")
+            with page.expect_response("**/occupancy-history?*"):
+                waiting.pop().fulfill(json=FOUR_WAY)
+            expect(overview.get_by_text("The selection or room evidence changed.", exact=False)).to_be_visible()
+            results = overview.get_by_role("region", name="Occupancy observations")
+            expect(results).to_have_count(0)
+            button.click()
+            expect(results).to_be_visible()
+            expect(results.get_by_test_id("room-occupancy-clear-idle-total")).to_have_text("31 min")
+            expect(results.get_by_text("18 min longest", exact=False)).to_be_visible()
+            expect(results.get_by_text("2 periods over 5 min · 25 min combined", exact=True)).to_be_visible()
+            expect(results.get_by_test_id("room-occupancy-off-third-on")).to_have_text("17 min")
+            expect(results.get_by_text("12 min on · 9 min off · 10 min unknown.", exact=False)).to_be_visible()
+            expect(results.get_by_text("Current state unavailable for Fixture workstation activity.", exact=False)).to_be_visible()
+            expect(results.get_by_text("The hold timer was active for 18 min", exact=False)).to_be_visible()
+            expect(results.get_by_test_id("room-occupancy-joint-coverage")).to_have_text("All four states known for 6 d 23 hr 47 min of 7 d.")
+            expect(results.get_by_text("Inspect the room rule at the longest clear-and-idle overlap.", exact=False)).to_be_visible()
+            expect(results.get_by_text("Same-direction changes within 2 seconds", exact=True)).to_be_hidden()
+            results.evaluate("el => el.scrollIntoView({block:'center'})")
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            page.screenshot(path=str(screenshot_dir() / "room-occupancy-week-phone.png"))
+            page.set_viewport_size({"width": 1440, "height": 1000})
+            results.get_by_text("Signal overlaps and timing", exact=True).click()
+            expect(results.get_by_test_id("room-occupancy-idle-activity-unknown")).to_have_text("10 min")
+            expect(results.get_by_test_id("room-occupancy-transition-counts")).to_contain_text("2 matched pairs (1 at the same timestamp) · 4 activity changes · 3 helper changes")
+            expect(results.get_by_text("touches the window boundary", exact=False)).to_have_count(2)
+            results.scroll_into_view_if_needed()
+            page.screenshot(path=str(screenshot_dir() / "room-occupancy-week-desktop.png"))
+            self.assertEqual(reads, [{"hours": ["168"], "occupancy": [FLAG], "motion": [MOTION], "third": [PROXY], "timer": [TIMER]}] * 2)
+            self.assertEqual(unexpected + errors, [])
+            browser.close()
+
     @unittest.skipUnless(os.environ.get("TAXIS_QA_OBSERVATION") == "1", "requires MOCK_HA_MOTION_OBSERVATION=1 on the demo")
     def test_hallway_comparison_uses_the_demo_recorder_endpoint(self):
         with sync_playwright() as playwright:
@@ -154,6 +314,22 @@ class RoomOccupancyBrowser(unittest.TestCase):
             })
             overview.get_by_text("Longest occupied interval with motion clear").scroll_into_view_if_needed()
             page.screenshot(path=str(screenshot_dir() / "room-occupancy-hallway-demo-phone.png"), full_page=True)
+            overview.get_by_label("Hold timer (optional)", exact=True).select_option(DEMO_TIMER)
+            overview.get_by_label("Recorder window", exact=True).select_option("168")
+            with page.expect_response(lambda response: "/api/rooms/hallway/occupancy-history?" in response.url) as received:
+                overview.get_by_role("button", name="Compare recorded states").click()
+            self.assertEqual(received.value.status, 200)
+            results = overview.get_by_role("region", name="Occupancy observations")
+            expect(results.get_by_test_id("room-occupancy-clear-idle-total")).to_have_text("29 min 9 sec")
+            expect(results.get_by_text("3 periods over 5 min", exact=False)).to_be_visible()
+            expect(results.get_by_test_id("room-occupancy-off-third-on")).to_have_text("5 min")
+            results.get_by_text("Signal overlaps and timing", exact=True).click()
+            expect(results.get_by_test_id("room-occupancy-transition-counts")).to_contain_text("1 matched pair (1 at the same timestamp)")
+            self.assertEqual(len(history), 2)
+            self.assertEqual(history[1].method, "GET")
+            self.assertEqual(parse_qs(urlparse(history[1].url).query), {
+                "hours": ["168"], "occupancy": [DEMO_FLAG], "motion": [DEMO_MOTION], "third": [DEMO_PRESENCE], "timer": [DEMO_TIMER],
+            })
             browser.close()
 
 

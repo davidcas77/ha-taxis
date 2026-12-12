@@ -237,7 +237,7 @@ export function RoomAudit({
   go: Go;
   open?: (record: RoomRecord) => void;
 }) {
-  const { inventory, naming, parameters, changes, inventoryLoaded, namingLoaded } = useTaxis();
+  const { inventory, naming, parameters, changes, version, inventoryLoaded, namingLoaded } = useTaxis();
   const data = useMemo(
     () => roomAudit(h, room, inventory, naming, parameters, assessment, installed, changes),
     [h, room, inventory, naming, parameters, assessment, installed, changes],
@@ -297,7 +297,7 @@ export function RoomAudit({
               <RoomLightBehavior h={h} result={controllers} go={go} />
             </section>
           )}
-          <RoomOccupancyReview key={room.id} h={h} room={room} go={go} />
+          <RoomOccupancyReview key={room.id} h={h} room={room} go={go} ruleInputs={data.occupancyInputs} changesVersion={version} />
           <details className="rounded-lg border border-line bg-surface px-3 py-2 text-xs">
             <summary className="cursor-pointer rounded font-medium wrap-anywhere">
               Sensors {sensorCount}/{data.sensors.length} reporting · Helpers {data.helpers.length} linked · Lights {reportingLights}/{data.lights.length}{" "}
