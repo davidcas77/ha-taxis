@@ -470,7 +470,7 @@ findings name real entities, so they are **not in this repository**: they are in
 git-ignored). Read it before touching the owner's HA, and ask the owner before
 every write there.
 
-Releases stay on **0.7.x** until the owner says otherwise; release only when asked.
+Releases stay on **0.8.x** until the owner says otherwise. Release only when the owner asks.
 
 Taxis, not done:
 

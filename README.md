@@ -10,7 +10,7 @@ and no account. Out of the box it talks only to your own Home Assistant; the
 optional AI and Jev features contact the services you enable.
 See [Privacy](#privacy) for when they send data.
 
-> **Status: 0.7.x, still young.** Taxis reads and edits the organisation of your
+> **Status: 0.8.x, still young.** Taxis reads and edits the organisation of your
 > home, checks naming and configuration health, guides setup room by room, plans
 > native helpers and recipe automations, maps remote and wall-button gestures to
 > actions, and offers optional AI advice that cannot change anything. Every

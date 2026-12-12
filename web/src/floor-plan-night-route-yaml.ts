@@ -49,12 +49,12 @@ export function nightRouteYaml(links: NightRouteEntities, policy: NightRoutePoli
                    and state_attr('${illuminance}', 'unit_of_measurement') == 'lx'
                    and 0 <= level < ${luxThreshold}
                    and 0 <= as_timestamp(now()) - as_timestamp(meter.last_reported | default(none), 0) <= ${NIGHT_ROUTE_REPORT_SECONDS} }}
-            - action: light.turn_on
+            - service: light.turn_on
               target:
                 entity_id: ${strip}`;
   const alreadyOpenTrigger = allowAlreadyOpen
     ? `
-    - trigger: state
+    - platform: state
       entity_id: ${motion}
       from: "off"
       to: "on"
@@ -84,20 +84,20 @@ export function nightRouteYaml(links: NightRouteEntities, policy: NightRoutePoli
   initial_state: false
   mode: parallel
   max: 4
-  triggers:
-    - trigger: state
+  trigger:
+    - platform: state
       entity_id: ${contact}
       from: "${closed}"
       to: "${open}"
       id: recent_entry${alreadyOpenTrigger}
-  actions:
+  action:
     - choose:
         - conditions:
             - condition: trigger
               id: recent_entry
           sequence:
             - wait_for_trigger:
-                - trigger: state
+                - platform: state
                   entity_id: ${motion}
                   from: "off"
                   to: "on"

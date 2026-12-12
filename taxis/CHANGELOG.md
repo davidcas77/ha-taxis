@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- **Home diagnostics.** Start with a prioritized next check. See how integration outages affect inputs, helpers and automations, inspect available Home Assistant traces and review all rooms in one downloadable report.
+- **Rooms and helpers.** Compare recorded motion, presence, occupancy, hold timers and lighting. See repeated timing and gaps in coverage. Find motion groups that share sensors, check helper inputs and see which automations use them before reviewing a replacement.
+- **Buttons.** See related controls together, with the original integration sources, press types, conditions and automations available for each mapping.
+- **NeonPlan.** Import a drawing or open it from a supported Home Assistant connection. Check linked devices room by room and compare drawing links against up to seven days of Recorder history. Walk a room and check recent device changes. Compare a night route against simulated cases and recorded entries, then review and download a disabled YAML draft when the route checks allow it.
+- **Optional monitoring and advice.** Enable the read-only Local Home monitor on supervised installations. Retained trace and motion-and-light checks have separate controls. AI planning and Jev comparisons are optional. Strong or Jev background ranking requires explicit permission and uses limited, anonymized evidence within request limits.
+- **Faster startup.** Taxis downloads less JavaScript when Home opens. Tools such as Floor plan, Buttons and AI settings load when you open them.
+
 ## 0.7.100
 
 - **Press details.** Tree and Table show a short summary for each press. Expand any press to see its automations, conditions, and assignment controls.
