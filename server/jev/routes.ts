@@ -17,16 +17,15 @@ export function jevRoutes(deps: {
   protect: (secret: string) => void;
   redact: (text: string) => string;
   fetch?: FetchLike;
+  service?: ReturnType<typeof jevService>;
   checkReaders?: JevCheckReaders;
   clock?: () => number;
 }) {
   const app = new Hono();
-  const service = jevService(deps);
-  let generation = 0;
-  const checks = deps.checkReaders
-    ? jevCheckSessions({ ...deps, reads: deps.checkReaders, check: service.check, authorizationGeneration: () => generation })
-    : null;
-  const planAdvice = jevPlanAdvice({ ...deps, check: service.check, authorizationGeneration: () => generation });
+  const service = deps.service ?? jevService(deps);
+  const authorizationGeneration = () => deps.settings.jevRevision();
+  const checks = deps.checkReaders ? jevCheckSessions({ ...deps, reads: deps.checkReaders, check: service.check, authorizationGeneration }) : null;
+  const planAdvice = jevPlanAdvice({ ...deps, check: service.check, authorizationGeneration });
   const limit = bodyLimit({
     maxSize: 16 * 1024,
     onError: (c) => c.json({ ok: false, error: "The Jev request is too large." }, 413),
@@ -37,16 +36,7 @@ export function jevRoutes(deps: {
     if (!checked.ok) return c.json({ ok: false, error: checked.error }, 400);
     if (checked.key) deps.protect(checked.key);
     try {
-      const previous = deps.settings.jev();
-      const previousKey = deps.settings.jevKey();
       deps.settings.saveJev(checked.value, checked.key);
-      if (
-        checked.value.enabled !== previous.enabled ||
-        checked.value.model !== previous.model ||
-        checked.value.monthlyRequestLimit !== previous.monthlyRequestLimit ||
-        deps.settings.jevKey() !== previousKey
-      )
-        generation++;
     } catch {
       return c.json({ ok: false, error: "Couldn't save Jev settings. The previous settings were kept." }, 500);
     }

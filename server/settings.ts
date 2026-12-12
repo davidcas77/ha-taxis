@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { DEFAULT_GENERAL, validateGeneral, type GeneralSettings } from "../shared/general-settings.ts";
 import { RECIPE_KEYS, isHouseRecipe, type AreaRecipeKey } from "../shared/blueprints.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -193,10 +194,20 @@ export function settingsStore(db: DatabaseSync) {
     jevView(): JevView {
       return { ...this.jev(), keySet: this.jevKey() !== null };
     },
+    jevRevision(): string {
+      return (get.get("jev_revision") as { value: string } | undefined)?.value ?? "0";
+    },
     saveJev(value: JevSettings, key?: string | null): void {
       db.exec("BEGIN IMMEDIATE");
       try {
+        const previous = this.jev();
+        const changed =
+          previous.enabled !== value.enabled ||
+          previous.model !== value.model ||
+          previous.monthlyRequestLimit !== value.monthlyRequestLimit ||
+          (key !== undefined && key !== this.jevKey());
         put.run("jev", JSON.stringify(value));
+        if (changed) put.run("jev_revision", randomUUID());
         if (key === null) del.run("jev_key");
         else if (key !== undefined) put.run("jev_key", JSON.stringify(key));
         db.exec("COMMIT");

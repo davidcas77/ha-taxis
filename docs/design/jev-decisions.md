@@ -55,6 +55,31 @@ reused in memory for five minutes under the same Jev settings, with the original
 check time and a cached indicator. The usage ledger keeps request metadata and
 cost estimates without plan evidence or decisions.
 
+## Background Home investigation
+
+With the supervised **Local Home monitor** enabled, open **Settings → AI →
+Home investigation** and choose **Allow Jev background ranking**. This is a
+separate permission from enabling Jev or opening a configuration check. It uses
+the saved Jev key and model without a Strong provider. Pausing monitoring,
+leaving Jev mode or changing the Jev configuration or key revokes permission.
+An already submitted request can finish and count toward usage. Its answer is
+discarded when permission or the source evidence is no longer current.
+
+Jev receives one Choice over local alternatives, using anonymous case and path
+numbers, issue and check categories, and capped counts of affected inputs,
+groups, automations and rooms. It receives no names, entity IDs, states,
+timestamps, notes, drawings or trace data. Taxis assembles the plan and links
+locally, and stays local when evidence does not distinguish choices or Jev
+cannot make a clear selection. Optional retained trace checks use a separate
+permission and stay local.
+
+Home investigation can attempt one paid request per 24 hours across Jev and
+Strong, even after a restart. A Jev attempt uses the same monthly request limit
+and single-flight guard as other Jev checks. Taxis can reuse a matching recent
+decision with the original decision time while the same permission and evidence
+remain current. No complete provider response or household evidence is saved in
+the attempt record.
+
 ## Credentials and requests
 
 - A dedicated `jev_key` SQLite settings row holds the key server-side. GET/PUT
@@ -102,6 +127,7 @@ a dollar spending cap. The existing generative AI spending cap remains separate.
 - `POST /api/jev/checks/preview`: prepare a read-only configuration check without a provider call.
 - `POST /api/jev/checks/run`: validate the reviewed fingerprint and return an advisory decision.
 - `POST /api/jev/plan-advice` compares locally offered outcomes using anonymous room planning evidence.
+- `GET/PUT /api/settings/home-investigation` and `GET /api/health/home-investigation` manage unattended consent and show the source and age of a plan.
 
 All writes and paid endpoints use the existing Taxis request-header guard. The
 settings endpoint also uses the shared If-Match revision middleware. Tests use

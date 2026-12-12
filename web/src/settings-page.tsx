@@ -1,4 +1,5 @@
 import { Bot, SlidersHorizontal } from "lucide-react";
+import { useState } from "react";
 
 import type { Hierarchy } from "../../shared/types.ts";
 import { AiAdminPanel } from "./ai-admin.tsx";
@@ -20,6 +21,7 @@ const TABS: TabItem<SettingsTab>[] = [
 ];
 
 export function SettingsPage({ h, tab, focus, go }: { h: Hierarchy | null; tab: SettingsTab; focus?: "jev"; go: (r: Route) => void }) {
+  const [jevVersion, setJevVersion] = useState(0);
   return (
     <Page width="4xl">
       <PageHeader title="Settings" description="These settings live in Taxis; they don't change anything in Home Assistant." />
@@ -39,8 +41,8 @@ export function SettingsPage({ h, tab, focus, go }: { h: Hierarchy | null; tab: 
             <AiAdminPanel />
             <AiSection />
             <HomeAnalysisSettings />
-            <HomeObserverSettings />
-            <JevSection focus={focus === "jev"} />
+            <HomeObserverSettings jevVersion={jevVersion} />
+            <JevSection focus={focus === "jev"} onSettingsSaved={() => setJevVersion((value) => value + 1)} />
           </>
         )}
       </div>

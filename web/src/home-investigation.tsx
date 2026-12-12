@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   HomeInvestigationMode,
   HomeInvestigationResponse,
@@ -9,11 +9,11 @@ import type {
   InvestigationTraceObservation,
   InvestigationVerification,
 } from "../../shared/home-investigation.ts";
-import { api, call } from "./api.ts";
-import { AI_SETTINGS, type Route } from "./route.ts";
+import { api, type HomeInvestigationPreference } from "./api.ts";
+import { AI_SETTINGS, JEV_SETTINGS, toHash, type Route } from "./route.ts";
 import { Button } from "./ui.tsx";
 
-const MODE: Record<HomeInvestigationMode, string> = { paused: "Paused", local: "Local planning", ai: "AI-assisted planning" };
+const MODE: Record<HomeInvestigationMode, string> = { paused: "Paused", local: "Local planning", ai: "AI-assisted planning", jev: "Jev-assisted ranking" };
 const STATUS: Record<Status, string> = {
   paused: "Investigation is paused.",
   "monitor-paused": "The Home monitor is paused.",
@@ -30,8 +30,17 @@ const STATUS: Record<Status, string> = {
   busy: "Using local evidence. The AI service was busy at the last check.",
   cooldown: "Using local evidence. AI planning was attempted in the last 24 hours.",
   "single-path": "Using local evidence. There was only one investigation path to check.",
+  ambiguous: "Using local evidence. The model could not confidently rank the possible checks.",
   unavailable: "The last investigation did not complete.",
-  prepared: "AI selected the steps from verified local evidence.",
+  prepared: "Strong AI selected the steps from verified local evidence.",
+};
+const JEV_STATUS: Partial<Record<Status, string>> = {
+  setup: "Using local evidence. Enable Jev and save a key in Settings.",
+  consent: "Using local evidence. Allow Jev background ranking again in Settings.",
+  budget: "Using local evidence. The monthly Jev request limit was reached.",
+  busy: "Using local evidence. Jev was busy at the last check.",
+  cooldown: "Using local evidence. Jev or Strong was already tried in the last 24 hours.",
+  ambiguous: "Using local evidence. Jev could not confidently rank the possible checks.",
 };
 const STEP: Record<InvestigationStep, string> = {
   "restore-integration": "Check the reported integration failure and restore its connection or setup in Home Assistant.",
@@ -55,27 +64,25 @@ const OBSERVATION: Record<InvestigationTraceObservation, string> = {
   "step-unconfirmed": "This trace did not establish what happened at the linked step.",
 };
 
-export function HomeInvestigationSettingsPanel({ monitorEnabled }: { monitorEnabled?: boolean }) {
+export function HomeInvestigationSettingsPanel({ monitorEnabled, jevVersion }: { monitorEnabled?: boolean; jevVersion: number }) {
   const [settings, setSettings] = useState<HomeInvestigationSettings | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = async () => {
+  const request = useRef(0);
+  const load = async (preference?: HomeInvestigationPreference) => {
+    const reading = ++request.current;
     setBusy(true);
-    setSettings(await api.homeInvestigationSettings());
+    const result = await (preference ? api.saveHomeInvestigationSettings(preference) : api.homeInvestigationSettings());
+    if (reading !== request.current) return;
+    setSettings(result);
     setBusy(false);
   };
   useEffect(() => {
     void load();
-  }, [monitorEnabled]);
-  const set = async (mode: HomeInvestigationMode) => {
-    setBusy(true);
-    setSettings(await api.saveHomeInvestigationSettings(mode));
-    setBusy(false);
-  };
-  const setVerification = async (verifyRetainedTrace: boolean) => {
-    setBusy(true);
-    setSettings(await call<HomeInvestigationSettings>("api/settings/home-investigation", { method: "PUT", body: JSON.stringify({ verifyRetainedTrace }) }));
-    setBusy(false);
-  };
+    return () => {
+      request.current++;
+    };
+  }, [monitorEnabled, jevVersion]);
+  const monitorOn = monitorEnabled ?? (settings?.ok && settings.monitorEnabled);
   return (
     <section aria-labelledby="home-investigation-settings" className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3.5">
       <h2 id="home-investigation-settings" className="text-sm font-semibold">
@@ -86,30 +93,48 @@ export function HomeInvestigationSettingsPanel({ monitorEnabled }: { monitorEnab
         plan stays available in Home while Taxis runs, even with this page closed. Taxis only reads Home Assistant.
       </p>
       <p className="max-w-[72ch] text-[13px] text-muted">
-        Local planning needs no AI setup. AI-assisted planning sends case numbers, issue categories, counts and possible check sequences to your configured
-        Strong AI provider. Home Assistant names, entity IDs, locations, configuration and free text stay local. AI uses the shared monthly budget and can run
-        at most once in 24 hours.
+        Local planning needs no AI setup. AI-assisted planning uses your Strong provider and its monthly budget. Both providers receive anonymous case and path
+        numbers, issue categories, counts and possible checks. Home Assistant names, entity IDs, locations, configuration and free text stay local.
       </p>
       {settings?.ok && settings.available && (
         <>
           <p role="status" className="text-xs text-muted">
             {MODE[settings.mode]}
-            {settings.needsConsent ? " · AI permission needed" : ""}
-            {!(monitorEnabled ?? settings.monitorEnabled) && " · Enable Home monitoring to run checks"}
+            {settings.needsConsent ? ` · ${settings.mode === "jev" ? "Jev" : "AI"} permission needed` : ""}
+            {!monitorOn && " · Enable Home monitoring to run checks"}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void set("local")} disabled={busy || settings.mode === "local"}>
+            <Button onClick={() => void load({ mode: "local" })} disabled={busy || settings.mode === "local"}>
               Use local planning
             </Button>
-            <Button
-              onClick={() => void set("ai")}
-              disabled={busy || !(monitorEnabled ?? settings.monitorEnabled) || (settings.mode === "ai" && !settings.needsConsent)}
-            >
-              {settings.needsConsent ? "Allow AI planning again" : "Allow AI-assisted planning"}
+            <Button onClick={() => void load({ mode: "ai" })} disabled={busy || !monitorOn || (settings.mode === "ai" && !settings.needsConsent)}>
+              {settings.mode === "ai" && settings.needsConsent ? "Allow AI planning again" : "Allow AI-assisted planning"}
             </Button>
-            <Button tone="ghost" onClick={() => void set("paused")} disabled={busy || settings.mode === "paused"}>
+            <Button tone="ghost" onClick={() => void load({ mode: "paused" })} disabled={busy || settings.mode === "paused"}>
               Pause investigation
             </Button>
+          </div>
+          <div className="grid justify-items-start gap-1 border-t border-line pt-2" aria-labelledby="home-jev-ranking">
+            <h3 id="home-jev-ranking" className="text-[13px] font-medium">
+              Jev background ranking
+            </h3>
+            <p className="max-w-[72ch] text-[13px] text-muted">Jev ranks possible next checks in the background. You can use it without a Strong model.</p>
+            <p className="max-w-[72ch] text-xs text-muted">
+              Home investigation makes at most one provider request in 24 hours across Jev and Strong. Jev attempts may incur charges and count toward your
+              shared monthly Jev request limit (UTC).
+            </p>
+            {settings.jevReady === false && (
+              <p className="text-xs text-muted">Enable Jev and save a key to allow background ranking. Taxis can still use local planning.</p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                disabled={busy || !monitorOn || !settings.jevReady || (settings.mode === "jev" && !settings.needsConsent)}
+                onClick={() => void load({ mode: "jev", allowUnattendedJev: true, jevRevision: settings.jevRevision })}
+              >
+                {settings.mode === "jev" ? (settings.needsConsent ? "Allow Jev ranking again" : "Jev ranking allowed") : "Allow Jev background ranking"}
+              </Button>
+              {settings.jevReady === false && <JevSetupLink />}
+            </div>
           </div>
           <div className="grid justify-items-start gap-1 border-t border-line pt-2">
             <p className="max-w-[72ch] text-[13px] text-muted">
@@ -118,8 +143,8 @@ export function HomeInvestigationSettingsPanel({ monitorEnabled }: { monitorEnab
             </p>
             <Button
               tone="ghost"
-              onClick={() => void setVerification(!settings.verifyRetainedTrace)}
-              disabled={busy || (!settings.verifyRetainedTrace && (settings.mode === "paused" || !(monitorEnabled ?? settings.monitorEnabled)))}
+              onClick={() => void load({ verifyRetainedTrace: !settings.verifyRetainedTrace })}
+              disabled={busy || (!settings.verifyRetainedTrace && (settings.mode === "paused" || !monitorOn))}
             >
               {settings.verifyRetainedTrace ? "Turn off retained trace checks" : "Allow retained trace checks"}
             </Button>
@@ -143,6 +168,21 @@ export function HomeInvestigationSettingsPanel({ monitorEnabled }: { monitorEnab
         </div>
       )}
     </section>
+  );
+}
+
+function JevSetupLink() {
+  const hash = toHash(JEV_SETTINGS);
+  return (
+    <a
+      href={hash}
+      className="rounded px-1 py-1.5 text-xs font-medium text-accent hover:underline"
+      onClick={() => {
+        if (window.location.hash === hash) document.getElementById("jev-settings")?.focus();
+      }}
+    >
+      Set up Jev
+    </a>
   );
 }
 
@@ -172,6 +212,12 @@ function EvidenceLink({ link, go }: { link: InvestigationLink; go: (route: Route
 
 const labelCount = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
 const localTime = (iso: string) => <time dateTime={iso}>{new Date(iso).toLocaleString()}</time>;
+
+function investigationStatus({ mode, status, source }: Extract<HomeInvestigationResponse, { ok: true }>) {
+  if (status === "prepared" && source === "jev") return "Ranked by Jev from verified local evidence.";
+  if (mode === "jev" && status === "unavailable" && source === "local") return "Using local evidence. Jev did not complete the ranking.";
+  return (mode === "jev" ? JEV_STATUS[status] : undefined) ?? STATUS[status];
+}
 
 function TraceVerification({ verification, go }: { verification: InvestigationVerification; go: (route: Route) => void }) {
   return (
@@ -209,7 +255,7 @@ export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route)
       const current = await api.homeInvestigation();
       if (!active) return;
       setResult(current);
-      if (current.ok && current.available && current.mode !== "paused") timer = setTimeout(() => void load(), 30_000);
+      if (!current.ok || (current.available && current.mode !== "paused")) timer = setTimeout(() => void load(), 30_000);
     };
     void load();
     return () => {
@@ -230,7 +276,7 @@ export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route)
         .join(" · ")
     : "";
   return (
-    <section aria-labelledby="home-investigation-heading" className="grid gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
+    <section aria-labelledby="home-investigation-heading" className="grid min-w-0 gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="home-investigation-heading" className="font-semibold">
           Home investigation
@@ -239,9 +285,13 @@ export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route)
           Manage investigation
         </button>
       </div>
-      <p role="status" className="text-muted">
-        {STATUS[result.status]}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {result.mode !== "paused" && <p className="font-medium">{MODE[result.mode]}</p>}
+        <p role="status" className="text-muted">
+          {investigationStatus(result)}
+        </p>
+        {result.mode === "jev" && result.status === "setup" && <JevSetupLink />}
+      </div>
       {plan && (
         <>
           <h4 className="wrap-anywhere text-sm font-semibold">{plan.title}</h4>
@@ -276,7 +326,13 @@ export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route)
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted">
         {result.attemptedAt && <span>Last check {localTime(result.attemptedAt)}</span>}
         {result.readAt && <span>Evidence read {localTime(result.readAt)}</span>}
-        {result.aiAt && (
+        {result.aiAt && result.source === "jev" && (
+          <span>
+            {result.cached ? "Reused Jev ranking from " : "New Jev ranking "}
+            {localTime(result.aiAt)}
+          </span>
+        )}
+        {result.aiAt && result.source === "strong" && (
           <span>
             {result.cached ? "Reused AI plan from " : "AI plan prepared "}
             {localTime(result.aiAt)}

@@ -3,14 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AI } from "../../shared/ai.ts";
 import { DEFAULT_HEALTH_OPTIONS } from "../../shared/health.ts";
 import type { InvestigationVerification } from "../../shared/home-investigation.ts";
+import { DEFAULT_JEV } from "../../shared/jev.ts";
 import { HOME_OBSERVER_INTERVAL_MS } from "../../shared/home-observer.ts";
+import type { FetchLike } from "../ai/http.ts";
 import type { AiAnswer, AiCall, BackgroundAiResult } from "../ai/service.ts";
 import type { Read } from "../ha/reader.ts";
+import { jevLedger } from "../jev/ledger.ts";
+import { jevRoutes } from "../jev/routes.ts";
+import { jevService, type JevProviderRequest } from "../jev/service.ts";
 import { buildHierarchy, type RawRegistry } from "../model/hierarchy.ts";
 import type { Snapshot } from "../references/snapshot.ts";
 import { settingsStore } from "../settings.ts";
 import { homeInvestigation } from "./home-investigation.ts";
 import { homeObserverRoutes } from "./home-observer.ts";
+import { jevInvestigation } from "./investigation-jev.ts";
 import { homeInvestigationEvidence, investigationChoice, investigationPlan, type InvestigationEvidence } from "./investigation-evidence.ts";
 import type { ActiveTraceTarget } from "./investigation-trace.ts";
 import { reportFromRead } from "./read-report.ts";
@@ -40,7 +46,10 @@ function fixture(available = true) {
   const db = new DatabaseSync(":memory:");
   stores.push(db);
   db.exec(
-    "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE setting_revisions (path TEXT PRIMARY KEY, revision INTEGER NOT NULL);",
+    `CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+     CREATE TABLE setting_revisions (path TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+     CREATE TABLE jev_usage (id INTEGER PRIMARY KEY, at TEXT NOT NULL, job TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL,
+       input_tokens INTEGER, output_tokens INTEGER, estimated_usd REAL);`,
   );
   const settings = settingsStore(db);
   settings.saveAi({ ...DEFAULT_AI, enabled: true, models: { ...DEFAULT_AI.models, strong: "claude-sonnet-5-5" } });
@@ -132,6 +141,17 @@ function fixture(available = true) {
     onStart();
     return answer('{"case":0,"path":1}');
   });
+  const requests: JevProviderRequest[] = [];
+  const jevReply = vi.fn(async (request: JevProviderRequest) => providerAnswer(request, "case_0_path_1"));
+  const fetchJev: FetchLike = async (endpoint, init) => {
+    expect(endpoint).toBe("https://api.typesafe.ai/v1/systemone");
+    expect(init).toMatchObject({ method: "POST", redirect: "manual", headers: { Authorization: "Bearer mock-jev-only" } });
+    const body = JSON.parse(String(init?.body)) as JevProviderRequest;
+    requests.push(body);
+    return jevReply(body);
+  };
+  const ledger = jevLedger(db, () => new Date(clock()));
+  const jev = jevService({ settings, ledger, fetch: fetchJev, redact: () => "[redacted]" });
   const peek = vi.fn(evidence);
   const verify = vi.fn(async (_input: Read, target: ActiveTraceTarget, _valid: () => boolean): Promise<InvestigationVerification> => ({
     kind: "retained",
@@ -139,16 +159,18 @@ function fixture(available = true) {
     startedAt: "2026-12-11T09:00:00.000Z",
     observation: "condition-blocked",
   }));
-  const job = homeInvestigation({
-    db,
-    available,
-    clock,
-    settings,
-    ai: { completeBackground },
-    read: async (source, report) => homeInvestigationEvidence(source.live, report, snapshot, raw.integrations !== undefined),
-    peek,
-    verify,
-  });
+  const createJob = () =>
+    homeInvestigation({
+      db,
+      available,
+      clock,
+      settings,
+      ai: { completeBackground },
+      jev,
+      read: async (source, report) => homeInvestigationEvidence(source.live, report, snapshot, raw.integrations !== undefined),
+      peek,
+      verify,
+    });
   let version = 0;
   const app = homeObserverRoutes({
     db,
@@ -159,14 +181,23 @@ function fixture(available = true) {
       return () => readVersion === version;
     },
     read: async () => read(),
-    investigation: job,
+    investigation: createJob(),
   });
+  app.route("/", jevRoutes({ settings, ledger, service: jev, protect: () => {}, redact: (text) => text }));
   const save = (path: string, value: unknown) => app.request(path, { method: "PUT", body: JSON.stringify(value) });
+  const consent = (jevRevision = settings.jevRevision()) => save("/settings/home-investigation", { mode: "jev", allowUnattendedJev: true, jevRevision });
   return {
     db,
     settings,
     raw,
     snapshot,
+    read,
+    requests,
+    jevReply,
+    ledger,
+    consent,
+    createJob,
+    manualJev: () => app.request("/jev/test", { method: "POST", body: "{}" }),
     evidence,
     peek,
     verify,
@@ -183,6 +214,266 @@ function fixture(available = true) {
     tick: (ms = HOME_OBSERVER_INTERVAL_MS) => vi.advanceTimersByTimeAsync(ms),
   };
 }
+
+function providerAnswer(request: JevProviderRequest, choice: string, confidence = 0.9, probability = 0.9) {
+  const keys = Object.keys(request.questions.investigation.criteria);
+  const probabilities = Object.fromEntries(keys.map((key) => [key, key === choice ? probability : (1 - probability) / (keys.length - 1)]));
+  return Response.json({
+    model: request.model,
+    usage: { input_tokens: 80, output_tokens: 20 },
+    answers: { investigation: { type: "choice", choice, confidence, probabilities, private: "provider-generated-steps" } },
+  });
+}
+
+describe("unattended Jev investigation", () => {
+  const config = { ...DEFAULT_JEV, enabled: true };
+  const key = "mock-jev-only";
+  const missing = "binary_sensor.synthetic_absent_contact";
+  const addSecondCause = (t: ReturnType<typeof fixture>) => {
+    t.snapshot.items[1].config = {
+      conditions: [
+        { condition: "state", entity_id: id.east, state: "on" },
+        { condition: "state", entity_id: missing, state: "off" },
+      ],
+    };
+  };
+
+  it("only sends bounded anonymous alternatives after explicit current consent, then builds and caches the chosen local plan", async () => {
+    const t = fixture();
+    t.settings.saveAi(DEFAULT_AI);
+    t.settings.saveAiKey("anthropic", null);
+    t.settings.saveJev(config, key);
+    addSecondCause(t);
+    expect((await t.consent()).status).toBe(409);
+    await t.monitor();
+    await t.mode("jev");
+    await t.tick(1000);
+    expect(await t.status()).toMatchObject({ status: "consent", source: "local", plan: { title: "Check Hidden bridge first" } });
+    expect(t.requests).toEqual([]);
+
+    t.jevReply.mockImplementationOnce(async (request) => providerAnswer(request, "case_1_path_0"));
+    expect(await (await t.consent()).json()).toMatchObject({ mode: "jev", needsConsent: false, jevReady: true });
+    await t.tick(1000);
+    const first = await t.status();
+    expect(first).toMatchObject({
+      status: "prepared",
+      source: "jev",
+      cached: false,
+      cases: 2,
+      verification: null,
+      plan: { title: `Find the replacement for ${missing}`, steps: [{ action: "identify-input" }, { action: "check-condition", target: { id: id.direct } }] },
+    });
+    expect(t.verify).not.toHaveBeenCalled();
+    const [request] = t.requests;
+    expect(Object.keys(request)).toEqual(["model", "state", "questions"]);
+    expect(request.state).toEqual({
+      casesOutsideBatch: 0,
+      cases: [
+        {
+          index: 0,
+          cause: "integration",
+          inputs: 2,
+          groups: 2,
+          automations: 2,
+          rooms: 2,
+          paths: [
+            { path: 0, steps: ["restore-integration", "check-reporting", "check-group-state", "check-trigger"] },
+            { path: 1, steps: ["restore-integration", "check-reporting", "check-condition"] },
+          ],
+        },
+        {
+          index: 1,
+          cause: "missing-input",
+          inputs: 1,
+          groups: 0,
+          automations: 1,
+          rooms: 1,
+          paths: [{ path: 0, steps: ["identify-input", "check-condition"] }],
+        },
+      ],
+    });
+    expect(Object.keys(request.questions)).toEqual(["investigation"]);
+    expect(Object.keys(request.questions.investigation.criteria)).toEqual(["defer", "case_0_path_0", "case_0_path_1", "case_1_path_0"]);
+    expect(JSON.stringify(request)).not.toMatch(/hidden|private|entry-private|binary_sensor|2026-12|local-1|mqtt|mock-jev-only/i);
+    await t.tick();
+    expect(await t.status()).toMatchObject({ status: "prepared", source: "jev", cached: true, aiAt: first.aiAt });
+    expect(t.requests).toHaveLength(1);
+    expect(t.completeBackground).not.toHaveBeenCalled();
+    expect(t.ledger.monthToDate(config.monthlyRequestLimit)).toMatchObject({ attempts: 1, completed: 1, inputTokens: 80 });
+    expect(JSON.stringify(t.db.prepare("SELECT value FROM settings WHERE key LIKE 'home-investigation%'").all())).not.toMatch(
+      /hidden|private|binary_sensor|local-1|mock-jev-only|provider-generated-steps/i,
+    );
+  });
+
+  it("keeps local planning with no configured key and rejects stale or malformed consent", async () => {
+    const t = fixture();
+    const dev = fixture(false);
+    dev.settings.saveJev(config, key);
+    expect((await dev.consent()).status).toBe(409);
+    await t.monitor();
+    await t.mode("jev");
+    await t.tick(1000);
+    expect(await t.status()).toMatchObject({ status: "setup", source: "local", plan: {} });
+    expect((await t.consent()).status).toBe(409);
+    const stale = t.settings.jevRevision();
+    t.settings.saveJev(config, key);
+    expect((await t.consent(stale)).status).toBe(409);
+    expect((await t.consent("missing")).status).toBe(409);
+    expect(await t.settingsResponse()).toMatchObject({ mode: "jev", jevReady: true, needsConsent: true });
+    expect(t.requests).toEqual([]);
+  });
+
+  it.each(["defer", "low confidence", "close probability", "foreign choice", "malformed probability", "provider failure"] as const)(
+    "uses the local plan for %s and records the paid attempt",
+    async (scenario) => {
+      const t = fixture();
+      t.settings.saveJev(config, key);
+      t.jevReply.mockImplementationOnce(async (request) => {
+        if (scenario === "defer") return providerAnswer(request, "defer");
+        if (scenario === "low confidence") return providerAnswer(request, "case_0_path_1", 0.6);
+        if (scenario === "close probability") return providerAnswer(request, "case_0_path_1", 0.9, 0.5);
+        if (scenario === "foreign choice") return providerAnswer(request, "case_99_path_99");
+        if (scenario === "malformed probability") return providerAnswer(request, "case_0_path_1", 0.9, 1.5);
+        return new Response(null, { status: 503 });
+      });
+      await t.monitor();
+      await t.consent();
+      await t.tick(1000);
+      expect(await t.status()).toMatchObject({
+        status: ["defer", "low confidence", "close probability"].includes(scenario) ? "ambiguous" : "unavailable",
+        source: "local",
+        aiAt: null,
+        cached: false,
+        plan: { title: "Check Hidden bridge first" },
+      });
+      expect(t.ledger.monthToDate(config.monthlyRequestLimit).attempts).toBe(1);
+      await t.tick();
+      expect(await t.status()).toMatchObject({ status: "cooldown", source: "local" });
+      expect(t.requests).toHaveLength(1);
+    },
+  );
+
+  it("does not reserve a paid request for one path, no finding or exhausted shared quota", async () => {
+    const t = fixture();
+    t.settings.saveJev({ ...config, monthlyRequestLimit: 1 }, key);
+    await t.monitor();
+    await t.consent();
+    const condition = t.snapshot.items[1].config;
+    t.snapshot.items[1].config = {};
+    await t.tick(1000);
+    expect(await t.status()).toMatchObject({ status: "single-path", source: "local" });
+    t.raw.integrations![0].state = "loaded";
+    t.raw.states[0].state = t.raw.states[1].state = "off";
+    await t.tick();
+    expect(await t.status()).toMatchObject({ status: "clear", source: null, plan: null });
+    t.raw.integrations![0].state = "setup_retry";
+    t.raw.states[0].state = t.raw.states[1].state = "unavailable";
+    t.snapshot.items[1].config = condition;
+    expect(t.ledger.reserve("test", config.model, 1)).not.toBeNull();
+    await t.tick();
+    expect(await t.status()).toMatchObject({ status: "budget", source: "local", plan: {} });
+    expect(t.requests).toEqual([]);
+    expect(t.ledger.monthToDate(1).attempts).toBe(1);
+  });
+
+  it.each(["settings away and back", "key away and back", "monitor pause", "mode change", "Apply", "new evidence"] as const)(
+    "discards an in-flight reply after %s without losing the cooldown",
+    async (scenario) => {
+      const t = fixture();
+      t.settings.saveJev(config, key);
+      const oldRevision = t.settings.jevRevision();
+      let finish!: () => void;
+      t.jevReply.mockImplementationOnce(
+        async (request) =>
+          new Promise((resolve) => {
+            finish = () => resolve(providerAnswer(request, "case_0_path_1"));
+          }),
+      );
+      await t.monitor();
+      await t.consent();
+      await t.tick(1000);
+      expect(await t.status()).toMatchObject({ status: "checking", source: "local" });
+      expect((await t.manualJev()).status).toBe(409);
+      if (scenario === "settings away and back") {
+        t.settings.saveJev({ ...config, model: "jev-1.13.0" });
+        t.settings.saveJev(config);
+      }
+      if (scenario === "key away and back") {
+        t.settings.saveJev(config, null);
+        t.settings.saveJev(config, key);
+      }
+      if (scenario === "monitor pause") await t.monitor(false);
+      if (scenario === "mode change") await t.mode("local");
+      if (scenario === "Apply") t.invalidated();
+      if (scenario === "new evidence") addSecondCause(t);
+      finish();
+      await t.tick(0);
+      expect(await t.status()).toMatchObject({ aiAt: null, cached: false, verification: null });
+      expect(t.verify).not.toHaveBeenCalled();
+      if (scenario === "settings away and back" || scenario === "key away and back") {
+        expect(t.settings.jevRevision()).not.toBe(oldRevision);
+        expect((await t.consent(oldRevision)).status).toBe(409);
+        expect(await t.status()).toMatchObject({ status: "consent", source: "local" });
+      }
+      if (scenario === "monitor pause") {
+        expect(await t.status()).toMatchObject({ status: "monitor-paused", source: null });
+        await t.monitor();
+      }
+      await t.consent();
+      await t.tick(1000);
+      expect(await t.status()).toMatchObject({ status: "cooldown", source: "local" });
+      expect(t.requests).toHaveLength(1);
+      expect(t.ledger.monthToDate(config.monthlyRequestLimit).attempts).toBe(1);
+    },
+  );
+
+  it("does not ask Jev to break a tie between indistinguishable anonymized paths", () => {
+    const t = fixture();
+    const evidence = t.evidence()!;
+    const example = evidence.projection.cases[0];
+    const path = example.paths[0];
+    evidence.projection.cases = [
+      { ...example, index: 0, paths: [path] },
+      { ...example, index: 1, paths: [path] },
+    ];
+    expect(jevInvestigation(config.model, evidence)).toEqual({ kind: "ambiguous" });
+    evidence.projection.cases[0].paths = example.paths;
+    const comparison = jevInvestigation(config.model, evidence);
+    expect(comparison.kind).toBe("compare");
+    if (comparison.kind !== "compare") return;
+    expect(
+      comparison.pick({
+        choice: "case_1_path_0",
+        confidence: 1,
+        probabilities: { case_1_path_0: 1, case_0_path_0: 0, case_0_path_1: 0, defer: 0 },
+      }),
+    ).toBeNull();
+  });
+
+  it("shares the persisted cooldown with Strong after a restart", async () => {
+    const t = fixture();
+    t.settings.saveJev(config, key);
+    await t.monitor();
+    await t.consent();
+    await t.tick(1000);
+    expect(await t.status()).toMatchObject({ status: "prepared", source: "jev", cached: false });
+
+    const current = t.read();
+    const restarted = t.createJob();
+    await restarted.check(current.read, current.report, () => true);
+    const routes = restarted.routes(
+      () => true,
+      () => {},
+    );
+    const response = async () => (await routes.request("/health/home-investigation")).json();
+    expect(await response()).toMatchObject({ status: "prepared", source: "jev", cached: true });
+    await routes.request("/settings/home-investigation", { method: "PUT", body: JSON.stringify({ mode: "ai" }) });
+    await restarted.check(current.read, current.report, () => true);
+    expect(await response()).toMatchObject({ status: "cooldown", source: "local" });
+    expect(t.completeBackground).not.toHaveBeenCalled();
+    expect(t.requests).toHaveLength(1);
+  });
+});
 
 describe("hourly Home investigation", () => {
   it("opts into local trace checks separately, reads only the selected automation and keeps a single hourly slot", async () => {

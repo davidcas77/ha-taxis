@@ -79,6 +79,8 @@ export async function call<T extends { ok: boolean }>(path: string, init?: Reque
 
 export type { ApplyRun };
 export type Repair = RepairItem;
+export type HomeInvestigationPreference =
+  { mode: Exclude<HomeInvestigationMode, "jev"> } | { mode: "jev"; allowUnattendedJev: true; jevRevision: string } | { verifyRetainedTrace: boolean };
 const buttonReferencesPath = (controlId: string) => `api/buttons/${encodeURIComponent(controlId)}/references`;
 const automationExplanationPath = (entityId: string) => `api/automation-explanation/${encodeURIComponent(entityId)}`;
 export type DirectPreviewResponse =
@@ -228,10 +230,10 @@ export const api = {
   homeMotionLight: () => call<HomeMotionLightResponse>("api/health/home-motion-light", { cache: "no-store" }),
   saveHomeMotionLight: (enabled: boolean) =>
     call<HomeMotionLightResponse>("api/settings/home-motion-light", { method: "PUT", body: JSON.stringify({ enabled }) }),
-  homeInvestigation: () => call<HomeInvestigationResponse>("api/health/home-investigation"),
-  homeInvestigationSettings: () => call<HomeInvestigationSettings>("api/settings/home-investigation"),
-  saveHomeInvestigationSettings: (mode: HomeInvestigationMode) =>
-    call<HomeInvestigationSettings>("api/settings/home-investigation", { method: "PUT", body: JSON.stringify({ mode }) }),
+  homeInvestigation: () => call<HomeInvestigationResponse>("api/health/home-investigation", { cache: "no-store" }),
+  homeInvestigationSettings: () => call<HomeInvestigationSettings>("api/settings/home-investigation", { cache: "no-store" }),
+  saveHomeInvestigationSettings: (preference: HomeInvestigationPreference) =>
+    call<HomeInvestigationSettings>("api/settings/home-investigation", { method: "PUT", body: JSON.stringify(preference) }),
   homeObserverSettings: () => call<HomeObserverSettingsResponse>("api/settings/home-observer"),
   saveHomeObserverSettings: (enabled: boolean) =>
     call<HomeObserverSettingsResponse>("api/settings/home-observer", { method: "PUT", body: JSON.stringify({ enabled }) }),

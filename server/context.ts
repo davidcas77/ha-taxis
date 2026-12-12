@@ -6,6 +6,7 @@ import type { AiLedger } from "./ai/ledger.ts";
 import type { AiService } from "./ai/service.ts";
 import type { FetchLike } from "./ai/http.ts";
 import type { JevLedger } from "./jev/ledger.ts";
+import type { jevService } from "./jev/service.ts";
 import type { HaTargetResult } from "./config.ts";
 import type { HaReader } from "./ha/reader.ts";
 import type { HaRest } from "./ha/rest.ts";
@@ -67,6 +68,7 @@ export type AppContext = AppDeps & {
   ai: AiService;
   aiLedger: AiLedger;
   jevLedger: JevLedger;
+  jev: ReturnType<typeof jevService>;
   // Why Home Assistant can't be used, for the 503 answers.
   notConfigured: string;
 };

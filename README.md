@@ -144,11 +144,11 @@ The commands Taxis may send are fixed in `server/ha/socket.ts` and
 
 Every outside address Taxis can contact, and when:
 
-| Address                                                                                                | When                                                                                                                                                     | What it receives                                                                                                  |
-| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Home Assistant through the Supervisor (`ws://supervisor/core/websocket`, `http://supervisor/core/api`) | Taxis connects to HA for local work, including opt-in monitoring                                                                                         | Reads of registered data, states and configuration, and writes for edits you confirm or apply                     |
-| Anthropic (`https://api.anthropic.com`) or your configured OpenAI-compatible service                   | AI is on and you send a reviewed request, load models, test the connection, or opt in to Home ranking or AI investigation                                | Provider key and the evidence listed below                                                                        |
-| TypeSafe (`https://api.typesafe.ai/v1/systemone`)                                                      | Jev is on with a key and you view a supported check with new evidence, press **Review notes with Jev** or **Ask Jev to compare**, or test the connection | Jev key and model, bounded check evidence, typed notes with selected checklist criteria, or a fixed test sentence |
+| Address                                                                                                | When                                                                                                                                                                                       | What it receives                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home Assistant through the Supervisor (`ws://supervisor/core/websocket`, `http://supervisor/core/api`) | Taxis connects to HA for local work, including opt-in monitoring                                                                                                                           | Reads of registered data, states and configuration, and writes for edits you confirm or apply                                                       |
+| Anthropic (`https://api.anthropic.com`) or your configured OpenAI-compatible service                   | AI is on and you send a reviewed request, load models, test the connection, or opt in to Home ranking or AI investigation                                                                  | Provider key and the evidence listed below                                                                                                          |
+| TypeSafe (`https://api.typesafe.ai/v1/systemone`)                                                      | Jev is on with a key and you view a supported check with new evidence, press **Review notes with Jev** or **Ask Jev to compare**, test the connection, or allow **Jev background ranking** | Jev key and model, bounded check evidence, typed notes with checklist criteria, a fixed test sentence, or anonymous Home investigation alternatives |
 
 - **Ask Taxis** sends your question and reviewed context. Ordinary chat can send
   up to six earlier messages. The anonymous whole-home report sends only your
@@ -160,10 +160,13 @@ Every outside address Taxis can contact, and when:
 - **Local Home monitor** reads Home Assistant about hourly while supervised
   Taxis is running, when enabled. Local investigation and separately enabled
   retained trace checks also stay local. Optional **Automatic home analysis**
-  ranks up to eight anonymous cases while Home is open. Separately opted-in
-  **AI-assisted planning** sends anonymous case types, counts and possible check
-  sequences from the monitor. Each has a maximum of one request per 24 hours
-  and uses the configured Strong model and monthly cap.
+  ranks up to eight anonymous cases while Home is open using the Strong model.
+  Home investigation can separately use **AI-assisted planning** with Strong or
+  **Jev background ranking** with a saved Jev key. Either sends only anonymous
+  case and path numbers, categories, counts and possible check sequences.
+  Background investigation shares one paid attempt per 24 hours across both
+  modes and uses the active provider's cap. Pausing the monitor or changing
+  Jev settings requires fresh permission for Jev ranking.
 - **Motion and light monitor** is a separate opt-in within **Settings → AI**.
   With the Local Home monitor enabled, it checks up to one room pair per hour
   over the last 24 hours. Home shows the latest observation and latest pattern

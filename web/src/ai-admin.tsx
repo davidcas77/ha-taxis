@@ -100,6 +100,15 @@ export function AiAdminPanel() {
         data: "Anonymous equipment counts, evidence categories and locally offered outcomes. Each new request counts toward Jev usage.",
         authority: "Suggests where to start and one check. Changes nothing in Home Assistant.",
       },
+      {
+        key: "jev-home-investigation",
+        name: "Jev background Home investigation",
+        engine: `Jev · ${jevConfigured ? "Optional" : "Needs setup"}`,
+        engineText: `Jev · ${jevConfigured ? "Optional" : "Needs setup"}`,
+        trigger: "Local Home monitoring is on and you allow Jev ranking, at most once per 24 hours across Jev and Strong",
+        data: "Anonymous case and path numbers, issue categories, counts and possible checks",
+        authority: "Ranks read-only checks from local evidence",
+      },
       ...[
         {
           key: "home-ranking",
@@ -111,7 +120,7 @@ export function AiAdminPanel() {
         {
           key: "home-investigation",
           name: "AI-assisted Home investigation",
-          trigger: "Local Home monitoring is enabled and you allow AI planning, at most once per 24 hours",
+          trigger: "Local Home monitoring is on and you allow AI planning, at most once per 24 hours across Jev and Strong",
           data: "Case numbers, issue categories, counts and possible check sequences",
           authority: "Selects read-only checks from local evidence",
         },

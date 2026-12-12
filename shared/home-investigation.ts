@@ -1,9 +1,19 @@
 import type { HealthCheck } from "./health.ts";
 import type { OrganizeEntityType } from "./organize.ts";
 
-export type HomeInvestigationMode = "paused" | "local" | "ai";
+export type HomeInvestigationMode = "paused" | "local" | "ai" | "jev";
+export type HomeInvestigationSource = "local" | "strong" | "jev";
 export type HomeInvestigationSettings =
-  | { ok: true; available: boolean; monitorEnabled: boolean; mode: HomeInvestigationMode; needsConsent: boolean; verifyRetainedTrace: boolean }
+  | {
+      ok: true;
+      available: boolean;
+      monitorEnabled: boolean;
+      mode: HomeInvestigationMode;
+      needsConsent: boolean;
+      verifyRetainedTrace: boolean;
+      jevReady: boolean;
+      jevRevision: string;
+    }
   | { ok: false; error: string };
 
 export type InvestigationCause = "integration" | "reporting" | "missing-input" | "group";
@@ -63,6 +73,7 @@ export type HomeInvestigationStatus =
   | "busy"
   | "cooldown"
   | "single-path"
+  | "ambiguous"
   | "unavailable"
   | "prepared";
 
@@ -72,6 +83,7 @@ export type HomeInvestigationResponse =
       available: boolean;
       mode: HomeInvestigationMode;
       status: HomeInvestigationStatus;
+      source: HomeInvestigationSource | null;
       attemptedAt: string | null;
       readAt: string | null;
       aiAt: string | null;

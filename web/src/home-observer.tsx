@@ -7,7 +7,7 @@ import { HomeMotionLightSettings } from "./home-motion-light.tsx";
 import { AI_SETTINGS, type Route } from "./route.ts";
 import { Button } from "./ui.tsx";
 
-export function HomeObserverSettings() {
+export function HomeObserverSettings({ jevVersion }: { jevVersion: number }) {
   const [settings, setSettings] = useState<HomeObserverSettingsResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const load = async () => {
@@ -62,7 +62,7 @@ export function HomeObserverSettings() {
         )}
       </section>
       <HomeMotionLightSettings monitorEnabled={settings?.ok ? settings.enabled : undefined} />
-      <HomeInvestigationSettingsPanel monitorEnabled={settings?.ok ? settings.enabled : undefined} />
+      <HomeInvestigationSettingsPanel monitorEnabled={settings?.ok ? settings.enabled : undefined} jevVersion={jevVersion} />
     </div>
   );
 }

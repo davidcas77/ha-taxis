@@ -10,6 +10,7 @@ import { HaReader } from "./ha/reader.ts";
 import { HA_READ_ONLY, readOnlyHa, readOnlyRest } from "./ha/write-access.ts";
 import { isAllowedPeer, normalizePeer } from "./ingress.ts";
 import { jevLedger } from "./jev/ledger.ts";
+import { jevService } from "./jev/service.ts";
 import { secretRedactor } from "./redact.ts";
 import { aiPageRoutes } from "./routes/ai.ts";
 import { applyRoutes } from "./routes/apply.ts";
@@ -42,6 +43,7 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   const token = deps.target.ok ? deps.target.target.token : undefined;
   const redact = secretRedactor(token, deps.settings);
   const aiUsage = aiLedger(deps.db);
+  const jevUsage = jevLedger(deps.db);
   const homeAssistantWrites = deps.homeAssistantWrites !== false;
   const ha = !homeAssistantWrites && deps.ha ? readOnlyHa(deps.ha) : deps.ha;
   const rest = !homeAssistantWrites && deps.rest ? readOnlyRest(deps.rest) : deps.rest;
@@ -64,7 +66,8 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
     errorText: (e) => redact(e instanceof Error ? e.message : String(e)),
     ai: aiService({ settings: deps.settings, ledger: aiUsage }),
     aiLedger: aiUsage,
-    jevLedger: jevLedger(deps.db),
+    jevLedger: jevUsage,
+    jev: jevService({ settings, ledger: jevUsage, redact, fetch: deps.jevFetch }),
     notConfigured: deps.target.ok ? "Home Assistant is not configured." : deps.target.reason,
   };
 

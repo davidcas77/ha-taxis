@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { DEFAULT_HEALTH_OPTIONS, type HealthReport } from "../../shared/health.ts";
 import type {
   HomeInvestigationMode,
@@ -8,9 +9,11 @@ import type {
   HomeInvestigationStatus,
   InvestigationVerification,
 } from "../../shared/home-investigation.ts";
+import { jevRecord } from "../../shared/jev.ts";
 import { HOME_OBSERVER_INTERVAL_MS } from "../../shared/home-observer.ts";
 import type { AppContext } from "../context.ts";
 import type { Read } from "../ha/reader.ts";
+import { JevError } from "../jev/service.ts";
 import {
   investigationChoice,
   investigationPlan,
@@ -20,6 +23,7 @@ import {
   type InvestigationEvidence,
   type InvestigationTraceTarget,
 } from "./investigation-evidence.ts";
+import { jevInvestigation, JevInvestigationQuestion } from "./investigation-jev.ts";
 import { inspectInvestigationTrace, type ActiveTraceTarget } from "./investigation-trace.ts";
 import { reportFromRead } from "./read-report.ts";
 
@@ -35,7 +39,8 @@ const SYSTEM = [
   "Only choose supplied indexes. Reply with exactly one JSON object with integer fields case and path. Do not output text or suggest any other steps.",
 ].join(" ");
 
-type Preference = { mode: HomeInvestigationMode; consent: string | null; verifyRetainedTrace: boolean };
+type JevConsent = { revision: string; grant: string };
+type Preference = { mode: HomeInvestigationMode; consent: string | null; jevConsent: JevConsent | null; verifyRetainedTrace: boolean };
 type Attempt = { hash: string; at: number; choice: InvestigationChoice | null; aiAt: number | null };
 type Outcome = {
   fingerprint: string | null;
@@ -49,6 +54,7 @@ type Outcome = {
 };
 type Dependencies = Pick<AppContext, "db" | "clock" | "settings"> & {
   ai: Pick<AppContext["ai"], "completeBackground">;
+  jev?: Pick<AppContext["jev"], "check">;
   available: boolean;
   read: (source: Read, report: HealthReport) => Promise<InvestigationEvidence | null>;
   peek: () => InvestigationEvidence | null;
@@ -66,12 +72,18 @@ const empty = (status: HomeInvestigationStatus): Outcome => ({
   verification: null,
 });
 const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
-const modeOf = (value: unknown): HomeInvestigationMode | null => (value === "paused" || value === "local" || value === "ai" ? value : null);
+const modeOf = (value: unknown): HomeInvestigationMode | null => (value === "paused" || value === "local" || value === "ai" || value === "jev" ? value : null);
+function jevFailureStatus(error: unknown): HomeInvestigationStatus {
+  if (!(error instanceof JevError)) return "unavailable";
+  if (error.code === "setup" || error.code === "busy" || error.code === "stale") return error.code;
+  return error.status === 429 ? "budget" : "unavailable";
+}
+
 const traceKey = (target: InvestigationTraceTarget) =>
   target.kind === "active" ? JSON.stringify([target.kind, target.automation.id, target.itemId, target.input, target.role]) : JSON.stringify(target);
 
 export function homeInvestigation(deps: Dependencies) {
-  const { available, clock, db, settings, ai } = deps;
+  const { available, clock, db, settings, ai, jev } = deps;
   const get = db.prepare("SELECT value FROM settings WHERE key = ?");
   const put = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const getRevision = db.prepare("SELECT revision FROM setting_revisions WHERE path = '/api/settings/ai'");
@@ -86,6 +98,10 @@ export function homeInvestigation(deps: Dependencies) {
   let preference: Preference = {
     mode: modeOf(saved?.mode) ?? "paused",
     consent: typeof saved?.consent === "string" ? saved.consent : null,
+    jevConsent:
+      saved?.mode === "jev" && typeof saved.jevConsent?.revision === "string" && typeof saved.jevConsent?.grant === "string"
+        ? { revision: saved.jevConsent.revision, grant: saved.jevConsent.grant }
+        : null,
     verifyRetainedTrace: saved?.verifyRetainedTrace === true,
   };
   const last = decode(ATTEMPT_KEY);
@@ -125,7 +141,13 @@ export function homeInvestigation(deps: Dependencies) {
     const age = clock() - Date.parse(readAt);
     return age >= 0 && age <= limit;
   };
-  const aiStatus = () => {
+  const jevSetup = () => {
+    const config = settings.jev();
+    return jev && config.enabled && settings.jevKey() ? config : null;
+  };
+  const needsJevConsent = () => preference.jevConsent?.revision !== settings.jevRevision();
+  const paidStatus = () => {
+    if (preference.mode === "jev") return !jevSetup() ? "setup" : needsJevConsent() ? "consent" : null;
     if (preference.mode !== "ai") return "local";
     const consent = consentFor();
     if (!consent) return "setup";
@@ -156,8 +178,14 @@ export function homeInvestigation(deps: Dependencies) {
         const target = investigationTraceTarget(evidence, choice);
         const targetKey = traceKey(target);
         const consent = preference.consent;
+        const jevConsent = preference.jevConsent;
         const stillCurrent = () => {
-          if (!valid() || !fresh(evidence.readAt, FRESH_MS) || (result.choice && (aiStatus() || preference.consent !== consent))) return false;
+          if (
+            !valid() ||
+            !fresh(evidence.readAt, FRESH_MS) ||
+            (result.choice && (paidStatus() || preference.consent !== consent || preference.jevConsent !== jevConsent))
+          )
+            return false;
           try {
             const latest = deps.peek();
             return (
@@ -179,35 +207,68 @@ export function homeInvestigation(deps: Dependencies) {
         }
         if (stillCurrent()) outcome = { ...result, verification: { targetKey, result: verification } };
       };
-      const status = aiStatus();
+      const status = paidStatus();
       if (status) return await finish({ ...base, status });
       const consent = preference.consent;
+      const jevConsent = preference.jevConsent;
+      const jevMode = preference.mode === "jev";
+      const jevConfig = jevMode ? jevSetup() : null;
+      const comparison = jevConfig ? jevInvestigation(jevConfig.model, evidence) : null;
+      if (comparison && comparison.kind !== "compare") return await finish({ ...base, status: comparison.kind });
       const hash = createHash("sha256")
-        .update(JSON.stringify([SYSTEM, consent, evidence.fingerprint]))
+        .update(JSON.stringify([...(comparison ? [comparison.request, jevConsent] : [SYSTEM, consent]), evidence.fingerprint]))
         .digest("hex");
-      if (attempt?.hash === hash && attempt.choice && attempt.aiAt !== null && investigationPlan(evidence, attempt.choice)) {
+      if (
+        attempt?.hash === hash &&
+        attempt.choice &&
+        attempt.aiAt !== null &&
+        (!jevMode || (clock() >= attempt.aiAt && clock() - attempt.aiAt < COOLDOWN_MS)) &&
+        investigationPlan(evidence, attempt.choice)
+      ) {
         return await finish({ ...base, status: "prepared", aiAt: attempt.aiAt, choice: attempt.choice, cached: true });
       }
-      if (!evidence.candidates.some(({ paths }) => paths.length > 1) && evidence.candidates.length === 1) {
+      if (!jevMode && !evidence.candidates.some(({ paths }) => paths.length > 1) && evidence.candidates.length === 1) {
         return await finish({ ...base, status: "single-path" });
       }
       if (attempt && clock() - attempt.at < COOLDOWN_MS) {
         return await finish({ ...base, status: "cooldown" });
       }
-      const current = () => valid() && !aiStatus() && preference.consent === consent && fresh(evidence.readAt, FRESH_MS);
-      const sameEvidence = () => deps.peek()?.fingerprint === evidence.fingerprint;
+      const current = () =>
+        valid() && !paidStatus() && preference.consent === consent && preference.jevConsent === jevConsent && fresh(evidence.readAt, FRESH_MS);
+      const sameEvidence = () => {
+        const latest = deps.peek();
+        return latest?.fingerprint === evidence.fingerprint && (!jevMode || latest.readAt === evidence.readAt);
+      };
       if (!current() || !sameEvidence()) {
         outcome = { ...base, status: "stale" };
         return;
       }
       const next = { hash, at: clock(), choice: null, aiAt: null };
       outcome = { ...base, status: "checking" };
-      const result = await ai.completeBackground({ system: SYSTEM, messages: [{ role: "user", content: evidence.prompt }], maxOutputTokens: 512 }, () => {
-        saveAttempt(next);
-      });
+      let answer: { status: HomeInvestigationStatus; choice?: InvestigationChoice };
+      const start = () => saveAttempt(next);
+      if (comparison && jev) {
+        try {
+          const review = await jev.check(comparison.request, start);
+          const choice = comparison.pick(review.answers[JevInvestigationQuestion]);
+          answer = choice && investigationPlan(evidence, choice) ? { status: "prepared", choice } : { status: "ambiguous" };
+        } catch (error) {
+          answer = { status: jevFailureStatus(error) };
+        }
+      } else if (!jevMode) {
+        const result = await ai.completeBackground({ system: SYSTEM, messages: [{ role: "user", content: evidence.prompt }], maxOutputTokens: 512 }, start);
+        if (result.status !== "complete") answer = result;
+        else {
+          const { stop, toolCalls, costUsd, text } = result.answer;
+          const choice = stop === "end" && !toolCalls.length && costUsd !== null ? investigationChoice(text, evidence) : null;
+          answer = choice ? { status: "prepared", choice } : { status: "unavailable" };
+        }
+      } else {
+        return await finish({ ...base, status: "setup" });
+      }
       if (!valid()) return;
       if (!current()) {
-        const currentStatus = aiStatus();
+        const currentStatus = paidStatus();
         if (currentStatus) return await finish({ ...base, status: currentStatus });
         outcome = { ...base, status: "stale" };
         return;
@@ -216,10 +277,8 @@ export function homeInvestigation(deps: Dependencies) {
         outcome = { ...base, status: "stale" };
         return;
       }
-      if (result.status !== "complete") return await finish({ ...base, status: result.status });
-      const answer = result.answer;
-      const choice = answer.stop === "end" && !answer.toolCalls.length && answer.costUsd !== null ? investigationChoice(answer.text, evidence) : null;
-      if (!choice) return await finish({ ...base, status: "unavailable" });
+      const { choice } = answer;
+      if (!choice) return await finish({ ...base, status: answer.status });
       const aiAt = clock();
       saveAttempt({ ...next, aiAt, choice });
       await finish({ ...base, status: "prepared", aiAt, choice });
@@ -232,7 +291,7 @@ export function homeInvestigation(deps: Dependencies) {
   };
 
   const monitorPaused = () => {
-    if (preference.mode === "ai" && preference.consent !== null) savePreference({ ...preference, consent: null });
+    if (preference.consent || preference.jevConsent) savePreference({ ...preference, consent: null, jevConsent: null });
   };
   const readFailed = () => {
     version += 1;
@@ -246,31 +305,51 @@ export function homeInvestigation(deps: Dependencies) {
       available,
       monitorEnabled: monitorEnabled(),
       mode: preference.mode,
-      needsConsent: preference.mode === "ai" && (!preference.consent || preference.consent !== consentFor()),
+      needsConsent:
+        (preference.mode === "ai" && (!preference.consent || preference.consent !== consentFor())) || (preference.mode === "jev" && needsJevConsent()),
       verifyRetainedTrace: preference.verifyRetainedTrace,
+      jevReady: !!jevSetup(),
+      jevRevision: settings.jevRevision(),
     });
     app.get("/settings/home-investigation", (c) => {
       c.header("Cache-Control", "no-store");
       return c.json(view());
     });
-    app.put("/settings/home-investigation", async (c) => {
+    app.put("/settings/home-investigation", bodyLimit({ maxSize: 1024 }), async (c) => {
       const body: unknown = await c.req.json().catch(() => null);
-      const request = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+      const request = jevRecord(body) ? body : {};
       const changesMode = "mode" in request;
       const changesVerification = "verifyRetainedTrace" in request;
       const mode = changesMode ? modeOf(request.mode) : preference.mode;
       const traceOptIn = changesVerification ? request.verifyRetainedTrace : preference.verifyRetainedTrace;
-      if (!mode || typeof traceOptIn !== "boolean" || (!changesMode && !changesVerification)) {
+      const grantsJev = "allowUnattendedJev" in request || "jevRevision" in request;
+      if (
+        !mode ||
+        typeof traceOptIn !== "boolean" ||
+        (!changesMode && !changesVerification) ||
+        Object.keys(request).some((key) => !["mode", "verifyRetainedTrace", "allowUnattendedJev", "jevRevision"].includes(key)) ||
+        (grantsJev && (request.mode !== "jev" || request.allowUnattendedJev !== true || typeof request.jevRevision !== "string"))
+      ) {
         return c.json<HomeInvestigationSettings>({ ok: false, error: "Choose an investigation mode or retained trace preference." }, 400);
       }
       if (!available) return c.json<HomeInvestigationSettings>({ ok: false, error: "Home investigation requires the supervised Taxis app." }, 409);
       if (changesMode && mode === "ai" && !monitorEnabled()) {
         return c.json<HomeInvestigationSettings>({ ok: false, error: "Enable the local Home monitor before allowing AI investigation." }, 409);
       }
+      if (grantsJev && (!monitorEnabled() || !jevSetup())) {
+        return c.json<HomeInvestigationSettings>(
+          { ok: false, error: "Enable the local Home monitor and configure Jev before allowing unattended checks." },
+          409,
+        );
+      }
+      if (grantsJev && request.jevRevision !== settings.jevRevision()) {
+        return c.json<HomeInvestigationSettings>({ ok: false, error: "Jev settings changed. Review them before allowing unattended checks." }, 409);
+      }
       if (changesVerification && traceOptIn && (mode === "paused" || !monitorEnabled())) {
         return c.json<HomeInvestigationSettings>({ ok: false, error: "Enable Home monitoring and investigation before allowing retained trace checks." }, 409);
       }
-      savePreference({ mode, consent: mode === "ai" ? (changesMode ? consentFor() : preference.consent) : null, verifyRetainedTrace: traceOptIn });
+      const jevConsent = mode === "jev" ? (grantsJev ? { revision: settings.jevRevision(), grant: randomUUID() } : preference.jevConsent) : null;
+      savePreference({ mode, consent: mode === "ai" ? (changesMode ? consentFor() : preference.consent) : null, jevConsent, verifyRetainedTrace: traceOptIn });
       if (mode !== "paused") reschedule();
       return c.json(view());
     });
@@ -291,7 +370,7 @@ export function homeInvestigation(deps: Dependencies) {
         if (!evidence || evidence.fingerprint !== result.fingerprint || !fresh(evidence.readAt, MAX_AGE_MS)) {
           result = { ...empty("stale"), readAt: result.readAt };
         } else {
-          const currentAiStatus = aiStatus();
+          const currentAiStatus = paidStatus();
           if (currentAiStatus && result.status === "prepared") {
             result = { ...result, status: currentAiStatus, aiAt: null, choice: null, cached: false, verification: null };
           }
@@ -307,6 +386,7 @@ export function homeInvestigation(deps: Dependencies) {
         available,
         mode,
         status: result.status,
+        source: plan ? (result.choice ? (mode === "jev" ? "jev" : "strong") : "local") : null,
         attemptedAt: mode === "paused" || !monitorEnabled() ? null : iso(readAttemptAt),
         readAt: result.readAt,
         aiAt: iso(result.aiAt),

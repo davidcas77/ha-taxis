@@ -1806,7 +1806,8 @@ What each of the AI and Jev services receives, and when:
   - when you allow **AI-assisted planning** for Home investigation: anonymous
     case numbers, issue categories, counts and possible check sequences from the
     local monitor. Enabled Strong AI and known costs within the shared monthly cap
-    are required. Taxis allows at most one planning attempt per 24 hours;
+    are required. Home investigation allows at most one paid attempt per 24
+    hours across Strong and Jev;
   - when you press **Draft with AI** on the floor-plan night route: drawing
     source type, rule coverage category, and whether motion and illuminance are
     linked. Drawing geometry, room and entity names, readings, and the optional
@@ -1833,6 +1834,11 @@ What each of the AI and Jev services receives, and when:
     counts (capped at 24 per field), coverage and existing-rule categories, and
     the locally offered outcome codes. The drawing, geometry, names, IDs, readings
     and notes stay local. The decision has no authority to make changes;
+  - when you choose **Allow Jev background ranking** under Home investigation:
+    anonymous case and path numbers, issue and check categories, and capped counts
+    of inputs, groups, automations and rooms. The local monitor must be active.
+    This uses the shared monthly Jev request limit and needs no Strong model.
+    Names, IDs, states, timestamps, drawings, text and traces stay local;
   - when you press **Test connection** in Settings: one fixed sentence.
 
 Neither kind of service is called with a tool, and neither can change Home Assistant.
@@ -1845,7 +1851,11 @@ Locally:
 
 - Enable **Local Home monitor** to check sensor reporting and helper membership
   about hourly while supervised Taxis runs. **Home investigation** can prepare a
-  local plan without AI. A separate opt-in reads up to one related retained
+  local plan without AI. **Allow Jev background ranking** grants separate consent
+  for the current model, settings and key. Choosing another mode, pausing
+  monitoring or changing Jev configuration ends that consent. Home labels the
+  plan source and shows the original decision time when a result is reused.
+  A separate opt-in reads up to one related retained
   automation run per hour while both monitoring and investigation are active.
   Summaries stay in Taxis memory. A trace can show which step ran or stopped
   without establishing the physical result.

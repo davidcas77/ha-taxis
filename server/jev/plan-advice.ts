@@ -43,7 +43,7 @@ function choices(input: PlanAdviceRequest) {
 export function jevPlanAdvice(deps: {
   settings: ReturnType<typeof settingsStore>;
   check: ReturnType<typeof jevService>["check"];
-  authorizationGeneration: () => number;
+  authorizationGeneration: () => string;
   clock?: () => number;
 }) {
   const clock = deps.clock ?? Date.now;

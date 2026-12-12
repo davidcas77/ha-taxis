@@ -309,7 +309,7 @@ export function homeInvestigationEvidence(h: Hierarchy, report: HealthReport, sn
     plan.counts,
   ]);
   const capCount = (value: number) => Math.min(value, 99);
-  const prompt = JSON.stringify({
+  const projection = {
     casesOutsideBatch: capCount(cases.length - candidates.length),
     cases: candidates.map(({ cause, paths, plan }, index) => ({
       index,
@@ -320,11 +320,12 @@ export function homeInvestigationEvidence(h: Hierarchy, report: HealthReport, sn
       rooms: capCount(plan.counts.rooms),
       paths: paths.map((steps, path) => ({ path, steps: steps.map(({ action }) => action) })),
     })),
-  });
+  };
+  const prompt = JSON.stringify(projection);
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([signature, prompt]))
     .digest("hex");
-  return { cases: cases.length, candidates, fingerprint, prompt, traceIds, readAt: h.fetchedAt };
+  return { cases: cases.length, candidates, fingerprint, projection, prompt, traceIds, readAt: h.fetchedAt };
 }
 
 export type InvestigationEvidence = NonNullable<ReturnType<typeof homeInvestigationEvidence>>;
