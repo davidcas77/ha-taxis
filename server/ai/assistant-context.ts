@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AssistantPreview, AssistantScope } from "../../shared/assistant.ts";
+import { anonymousRoomReportContext } from "./assistant-room-report.ts";
 import { assessHouse } from "../../shared/guide.ts";
 import { helperExclusions, planHelpers } from "../../shared/helpers.ts";
 import { areaInventory, CAPABILITIES } from "../../shared/inventory.ts";
@@ -37,6 +38,7 @@ export function assistantContext(
   settings: ReturnType<typeof settingsStore>,
   redact: (s: string) => string,
 ): AssistantPreview {
+  if (scope.anonymousRoomReport) return anonymousRoomReportContext(h, settings, redact);
   const omissions = [
     "No live state values, attributes, automation YAML, credentials or saved room notes.",
     "No Home Assistant tools or write access. Installed recipes are not verified by this context.",

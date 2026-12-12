@@ -49,6 +49,10 @@ export function aiPageRoutes(ctx: AppContext): Hono {
       jevLedger: ctx.jevLedger,
       redact: ctx.redact,
       context: async (scope) => {
+        if (scope.anonymousRoomReport) {
+          const { read } = await reader.read(false);
+          return assistantContext(scope, read.live, [], settings, ctx.redact);
+        }
         const h = scope.includeData ? previewHierarchy((await reader.read(false)).read, changes.list()) : null;
         return assistantContext(scope, h, changes.list(), settings, ctx.redact);
       },

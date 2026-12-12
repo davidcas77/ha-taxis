@@ -11,6 +11,18 @@ room chooser. **Devices** and **Entities** open their inventory views. **Buttons
 Organize, Recipes, Parameters and Health. **Settings** contains editing
 preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxis).
 
+- Open **Rooms → Whole-home report** for a local list of registered areas,
+  including rooms with incomplete evidence. Open a room from its row to inspect
+  equipment or rules. The text download includes local labels, so review it before sharing.
+- Open **Floor plan** to compare the drawing with linked rooms and devices, inspect
+  existing lighting rules and run a night-route shadow test. Review notes are
+  available locally. A verified, explicitly reviewed draft can export disabled
+  Home Assistant YAML for the owner to check and install.
+- Open **Helpers** and select a group to review missing or unavailable inputs and
+  affected rules. A replacement preview requires a reporting, compatible source.
+  For a template helper, **Check template inputs** checks pasted literal references
+  locally without running the template. Dynamic references need manual review.
+
 **Tables.** Every table works the same way. It scrolls inside its own card, never
 the page, and its header stays in view. When the columns don't fit, the least
 important ones hide and a small arrow at the start of each row opens the hidden
@@ -1583,11 +1595,18 @@ model for the task's tier; the window says what is missing and links to Settings
   and to **Review exactly what will be sent**, which shows the exact text and what
   was left out. Room context has the area's entity names and ids (up to 60), their
   roles and availability flags, capability counts, helper plans and the guide's
-  equipment assessment. House context is counts only. State values, attributes,
+  equipment assessment. **House counts** contains just registry counts. State values, attributes,
   automation YAML, credentials and saved room notes are never included. On the
   Changes page, the queued changes in scope are described by their kind and the
   few fields that matter, marked as a preview and not live work. If the context
   changes before you send, you are asked to refresh and review it again.
+- **Anonymous whole-home report.** In Rooms, open the context chip and select
+  **Anonymous whole-home report**. Review the exact projection and approve it for
+  your next question. Use **Room key** to look up each number locally. The preview
+  shows coverage, limits and omitted detail. Up to 64 rooms are included, with no
+  room names, IDs, floors, pending Changes, raw states, traces or private notes.
+  This option sends your current question without chat history. Approval resets
+  after sending, changing context or refreshing the preview.
 - **Sending.** **Send** or Enter sends; Shift+Enter adds a new line. A question is
   up to 2,000 characters. Follow-ups include up to six earlier messages, each
   shortened to 2,000 characters. One question runs at a time. A reply cut off by the
@@ -1612,8 +1631,9 @@ settings and Jev. The overview only reads: nothing on it runs a model.
   model and this month's requests against the limit.
 - **Connected functions** lists, for every use of AI: the function, the model or
   status, what triggers it, what data it sends, and what authority it has. They
-  include the Ask Taxis tasks, Jev configuration checks, the Jev room-note review,
-  connection tests and the Medium button mapping review. They provide advice
+  include the Ask Taxis tasks, Home ranking, AI-assisted planning and the night-route
+  draft, Jev configuration checks and room-note review, connection tests and the
+  Medium button mapping review. They provide advice
   and suggestions.
 - **Access and limitations** says what the AI can and can't see.
 - **Recent assistant requests** are the latest 30 Ask Taxis requests (200 kept)
@@ -1674,9 +1694,9 @@ notes or the answers. What Jev receives is listed in [Data and privacy](#data-an
 ## Data and privacy
 
 Out of the box, Taxis talks only to your own Home Assistant. Every other address
-below is contacted only when you have turned that feature on and then done
-something that uses it. Nothing here runs in the background, and there is no
-analytics, update check or telemetry.
+below requires enabling the relevant feature. Ask Taxis and route drafts run when
+you send them. Home ranking, AI-assisted investigation and Jev checks have separate
+triggers described below. There is no analytics, update check or telemetry.
 
 Every address Taxis can contact:
 
@@ -1684,7 +1704,7 @@ Every address Taxis can contact:
   own connection (`ws://supervisor/core/websocket` and
   `http://supervisor/core/api`), which needs no token or account of yours. Taxis
   reads the registries, states, services and the configuration of automations,
-  scripts, scenes and dashboards. It writes only when you apply the change list.
+  scripts, scenes and dashboards. It writes for edits you confirm or apply.
   Outside Home Assistant (for development) it talks to the `HA_URL` you set.
 - **Anthropic** (`https://api.anthropic.com`), only when AI is on and the provider
   is Anthropic.
@@ -1702,6 +1722,20 @@ What each of the AI and Jev services receives, and when:
     you could review (page help, or house counts, or one area's names, ids, roles,
     availability flags, capability counts, helper plans and equipment assessment)
     and up to six earlier messages;
+  - when you approve and send an anonymous whole-home question: only that
+    question and the exact numbered report preview, without the local room key,
+    pending Changes or earlier messages;
+  - when **Automatic home analysis** is enabled and Home is open: up to eight
+    anonymous case numbers with issue types, severity, small counts and a coverage
+    flag. Changed evidence can cause at most one Strong request per 24 hours;
+  - when you allow **AI-assisted planning** for Home investigation: anonymous
+    case numbers, issue categories, counts and possible check sequences from the
+    local monitor. Enabled Strong AI and known costs within the shared monthly cap
+    are required. Taxis allows at most one planning attempt per 24 hours;
+  - when you press **Draft with AI** on the floor-plan night route: drawing
+    source type, rule coverage category, and whether motion and illuminance are
+    linked. Drawing geometry, room and entity names, readings, and the optional
+    exported review notes and disabled YAML stay local;
   - when you press **Send this review to Medium AI** on Buttons, the evidence shown
     in the preview for that control, including gestures, matching automation
     evidence, and coverage limits;
@@ -1730,6 +1764,12 @@ or Home Assistant's own editors, open in your browser. Taxis does not fetch them
 
 Locally:
 
+- Enable **Local Home monitor** to check sensor reporting and helper membership
+  about hourly while supervised Taxis runs. **Home investigation** can prepare a
+  local plan without AI. A separate opt-in reads up to one related retained
+  automation run per hour while both monitoring and investigation are active.
+  Summaries stay in Taxis memory. A trace can show which step ran or stopped
+  without establishing the physical result.
 - Only Home Assistant users can open Taxis, through Home Assistant's sidebar. It
   answers requests that arrive through Ingress and refuses everything else,
   including requests from inside the app's own container.

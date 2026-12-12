@@ -78,7 +78,7 @@ export function AiAdminPanel() {
             </>
           ),
           trigger: "You send a question in Ask Taxis",
-          data: "Reviewed page context, question, up to six recent messages",
+          data: "Reviewed page context and question with up to six recent messages. Anonymous whole-home reports require approval per question and omit chat history.",
           authority: "Text advice only",
         };
       }),
@@ -91,6 +91,29 @@ export function AiAdminPanel() {
         data: "Typed notes and public checklist criteria",
         authority: "Working / problem / not established; no saved observation or readiness change",
       },
+      ...[
+        {
+          key: "home-ranking",
+          name: "Home ranking",
+          trigger: "Home is open with automatic analysis enabled, at most once per 24 hours",
+          data: "Up to eight anonymous case numbers with issue types, severity, counts and coverage",
+          authority: "Priority advice only",
+        },
+        {
+          key: "home-investigation",
+          name: "AI-assisted Home investigation",
+          trigger: "Local Home monitoring is enabled and you allow AI planning, at most once per 24 hours",
+          data: "Case numbers, issue categories, counts and possible check sequences",
+          authority: "Selects read-only checks from local evidence",
+        },
+        {
+          key: "night-route-draft",
+          name: "Night-route draft",
+          trigger: "Floor plan → night route → Draft with AI",
+          data: "Plan source category, rule coverage category and whether motion and illuminance are linked",
+          authority: "Suggests a shadow test or thresholds for review",
+        },
+      ].map((row) => ({ ...row, engine: `Strong · ${missing(data.ai.models.strong)}`, engineText: `Strong · ${missing(data.ai.models.strong)}` })),
       ...jevChecks.map((check) => ({ ...check, engine: automaticJev, engineText: automaticJev, authority: "Advisory assessment of scoped evidence" })),
       {
         key: "tests",

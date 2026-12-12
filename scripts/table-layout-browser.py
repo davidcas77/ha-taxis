@@ -54,6 +54,12 @@ class TableLayoutRegression(unittest.TestCase):
         if route == "#unassigned" and entities:
             self.page.get_by_role("tab", name=re.compile(r"^Entities \(")).click()
             self.page.get_by_role("group", name="Unassigned view", exact=True).get_by_role("button", name="Table", exact=True).click()
+        if route.startswith("#automations/buttons/"):
+            layout = self.page.get_by_role("region", name="Button gestures", exact=True).get_by_role("group", name="Button layout", exact=True)
+            table = layout.get_by_role("button", name="Table", exact=True)
+            table.wait_for()
+            if table.get_attribute("aria-pressed") != "true":
+                table.click()
         self.page.locator("table").first.wait_for()
 
     def region(self, label):
@@ -75,6 +81,13 @@ class TableLayoutRegression(unittest.TestCase):
             # The recipe area navigation has a compact native table per floor.
             if not label and table.locator("xpath=ancestor::nav[@aria-label='Recipe areas' or @aria-label='Motion lights areas']/details").count():
                 self.assertEqual(table.locator("xpath=ancestor::*[@data-table-id][1]").count(), 0)
+                continue
+            if not label and table.locator("xpath=ancestor::div[@role='region' and @aria-label='Scrollable button table']").count():
+                self.assertEqual(table.locator("xpath=ancestor::*[@data-table-id][1]").count(), 0)
+                expect(table.get_by_role("columnheader", name="Press type", exact=True)).to_have_count(1)
+                for press in ["Short press", "Double press", "Long press"]:
+                    expect(table.get_by_role("rowheader", name=press, exact=True)).to_have_count(1)
+                self.assertGreaterEqual(table.get_by_role("columnheader").count(), 2)
                 continue
             self.assertTrue(label, context)
             native_labels = {"Area light sources", "Recipe helpers", "Area parameters", "House parameters",
@@ -332,6 +345,13 @@ class TableLayoutRegression(unittest.TestCase):
                 self.page.get_by_role("tab", name="Availability", exact=True).click()
                 self.page.get_by_role("table", name="Recipe helpers", exact=True).wait_for()
             self.assert_every_table_has_a_chooser_above_it(route)
+            if route.startswith("#automations/buttons/"):
+                region = self.region("Scrollable button table")
+                table = region.get_by_role("table", name=re.compile(r"^Buttons of "))
+                message = table.get_by_text("No readable handler matched", exact=True).first
+                expect(message).to_be_visible()
+                message.evaluate("(element, value) => { element.textContent = value; }", LONG_ID)
+                expect(table.get_by_text(LONG_ID, exact=True)).to_be_visible()
             tested_tables += self.page.locator("table").evaluate_all("""(tables, token) => {
                 let tested = 0;
                 for (const table of tables) {

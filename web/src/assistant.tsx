@@ -118,6 +118,7 @@ function AssistantSession({
   const [history, setHistory] = useState<AssistantMessage[]>([]);
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null);
   const [contextOpen, setContextOpen] = useState(false);
+  const [approvedReport, setApprovedReport] = useState<string | null>(null);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const contextButton = useRef<HTMLButtonElement>(null);
   const optionsButton = useRef<HTMLButtonElement>(null);
@@ -135,6 +136,7 @@ function AssistantSession({
   useEffect(() => {
     let stale = false;
     setLoading(true);
+    setApprovedReport(null);
     setPreview(null);
     setError(null);
     void Promise.all([api.assistantContext(scope), api.ai()]).then(([context, config]) => {
@@ -154,12 +156,26 @@ function AssistantSession({
   }, [history, busy]);
   const changeScope = (s: AssistantScope) => {
     setScope(s);
+    setApprovedReport(null);
     setPreview(null);
     setHistory([]);
     setAnswer(null);
   };
-  const canSend = !!preview && ai?.enabled && !!ai.models[ASSISTANT_ACTIONS[action].tier] && !busy && !loading && !!question.trim();
-  const contextLabel = scope.includeData ? (scope.areaId ? (h?.areas[scope.areaId]?.name ?? "Selected area") : "House counts") : "Page help only";
+  const reportSelected = scope.anonymousRoomReport === true;
+  const reportApproved = !!preview?.roomKey && preview.fingerprint === approvedReport;
+  const canSend =
+    !!preview && (!reportSelected || reportApproved) && ai?.enabled && !!ai.models[ASSISTANT_ACTIONS[action].tier] && !busy && !loading && !!question.trim();
+  const contextLabel = reportSelected
+    ? "Anonymous whole-home report"
+    : scope.includeData
+      ? scope.areaId
+        ? (h?.areas[scope.areaId]?.name ?? "Selected area")
+        : "House counts"
+      : "Page help only";
+  const toggleRoomReport = () => {
+    if (reportSelected) changeScope(initialScope);
+    else changeScope({ page: "guide", section: "", areaId: null, includeData: false, anonymousRoomReport: true });
+  };
   return (
     <div
       className="relative flex h-full min-h-0 flex-col text-[13px]"
@@ -231,8 +247,9 @@ function AssistantSession({
             </p>
           )}
           <p className="p-2 text-xs text-muted">
-            Advice only. Chat clears on close, page or context change. Follow-ups send up to six messages, shortened to 2,000 characters each. Request metadata
-            is retained; closing does not cancel a submitted request.
+            Advice only. Chat clears on close, page or context change.{" "}
+            {reportSelected ? "Only the current question is sent." : "Follow-ups send up to six messages, shortened to 2,000 characters each."} Request metadata
+            is retained. Closing does not cancel a submitted request.
           </p>
         </div>
       )}
@@ -277,30 +294,81 @@ function AssistantSession({
               {scope.section && ` / ${scope.section}`}
             </span>
           </div>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={scope.includeData} disabled={busy} onChange={(e) => changeScope({ ...scope, includeData: e.target.checked })} />
-            Include page data
-          </label>
-          <label className="mt-3 block">
-            Area for this question
-            <select
-              aria-label="Assistant area"
-              className={`${inputClass} mt-1`}
-              value={scope.areaId ?? ""}
-              disabled={busy}
-              onChange={(e) => changeScope({ ...scope, areaId: e.target.value || null })}
-            >
-              <option value="">House counts only</option>
-              {Object.values(h?.areas ?? {})
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <p className="mt-2 text-xs text-muted">Page data starts off. Enable it for room-specific help. Changing context clears the conversation.</p>
+          {initialScope.page === "guide" && (
+            <label className="mb-3 flex items-center gap-2">
+              <input type="checkbox" checked={reportSelected} disabled={busy} onChange={toggleRoomReport} />
+              Anonymous whole-home report
+            </label>
+          )}
+          {reportSelected ? (
+            <div className="grid gap-2 text-xs">
+              {preview?.roomKey && preview.roomReportCoverage && (
+                <p className="font-medium" aria-label="Room report coverage">
+                  {preview.roomKey.length} of {preview.roomReportCoverage.totalRooms} registered rooms included
+                  {preview.roomReportCoverage.summarized && " · goal and helper details omitted"}
+                </p>
+              )}
+              {!!preview?.roomReportCoverage?.gapFactsOmitted && (
+                <p className="text-muted">The request limit omits {preview.roomReportCoverage.gapFactsOmitted} specific prerequisite gaps.</p>
+              )}
+              <p className="text-muted">
+                Taxis sends the numbered room evidence and your current question. Use room numbers in place of names in your question.
+              </p>
+              <p className="text-muted">Room names, identifiers, notes, pending Changes and earlier messages stay in Taxis.</p>
+              {preview?.roomKey && (
+                <>
+                  <details>
+                    <summary className="cursor-pointer text-accent">Room key · stays in Taxis</summary>
+                    <dl className="mt-2 grid max-h-32 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 overflow-y-auto">
+                      {preview.roomKey.map(({ ref, name }) => (
+                        <div className="contents" key={ref}>
+                          <dt>Room {ref}</dt>
+                          <dd className="wrap-anywhere">{name}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
+                  <label className="flex items-start gap-2 text-[13px]">
+                    <input
+                      className="mt-0.5"
+                      type="checkbox"
+                      checked={reportApproved}
+                      disabled={busy}
+                      onChange={(event) => setApprovedReport(event.target.checked ? preview.fingerprint : null)}
+                    />
+                    Include this reviewed report with my next question
+                  </label>
+                </>
+              )}
+            </div>
+          ) : (
+            <>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={scope.includeData} disabled={busy} onChange={(e) => changeScope({ ...scope, includeData: e.target.checked })} />
+                Include page data
+              </label>
+              <label className="mt-3 block">
+                Area for this question
+                <select
+                  aria-label="Assistant area"
+                  className={`${inputClass} mt-1`}
+                  value={scope.areaId ?? ""}
+                  disabled={busy}
+                  onChange={(e) => changeScope({ ...scope, areaId: e.target.value || null })}
+                >
+                  <option value="">House counts only</option>
+                  {Object.values(h?.areas ?? {})
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <p className="mt-2 text-xs text-muted">Page data starts off. Enable it for room-specific help. Changing context clears the conversation.</p>
+            </>
+          )}
           {preview && (
             <details className="mt-3">
               <summary className="cursor-pointer text-accent">Review exactly what will be sent</summary>
@@ -368,6 +436,7 @@ function AssistantSession({
           const submitted = signature;
           const text = question.trim();
           setBusy(true);
+          setApprovedReport(null);
           setError(null);
           setContextOpen(false);
           setOptionsOpen(false);
@@ -377,7 +446,8 @@ function AssistantSession({
               action,
               question: text,
               fingerprint: preview.fingerprint,
-              history: history.slice(-6).map((m) => ({ ...m, content: m.content.slice(0, 2000) })),
+              history: reportSelected ? [] : history.slice(-6).map((m) => ({ ...m, content: m.content.slice(0, 2000) })),
+              ...(reportSelected && { confirmAnonymousRoomReport: true as const }),
             });
             if (!mounted.current || current.current !== submitted) return;
             if (r.ok) {
@@ -444,7 +514,20 @@ function AssistantSession({
             <ArrowUp className="size-4" aria-hidden />
           </Button>
         </div>
-        <p className="mt-1.5 text-[10px] text-muted">Send shares your message and selected context with your AI provider.</p>
+        {reportSelected && !reportApproved && !contextOpen ? (
+          <button
+            type="button"
+            className="mt-1.5 text-xs text-accent underline"
+            onClick={() => {
+              setOptionsOpen(false);
+              setContextOpen(true);
+            }}
+          >
+            Review and approve report for this question
+          </button>
+        ) : (
+          <p className="mt-1.5 text-[10px] text-muted">Send shares your message and selected context with your AI provider.</p>
+        )}
       </form>
     </div>
   );

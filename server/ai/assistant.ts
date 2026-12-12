@@ -25,6 +25,14 @@ Offer small practical steps using existing equipment first. For proposed edits, 
 Do not claim Jev, automatic Home ranking or local monitoring were consulted. They are separate from this conversation. Never request API keys or passwords in chat.
 Answer in the user's language, with concise paragraphs or short lists. Do not emit executable tool calls, HTML, or images.`;
 
+const ROOM_REPORT_POLICY = `
+The anonymous whole-home report uses anonymous Room numbers. Cite those exact numbers rather than inventing names, floor placement, or references.
+Equipment counts, availability and prerequisites describe current registry evidence and configured goals. They do not prove physical coverage or that equipment and automations work together.
+A prerequisite gap names an outcome, requirement and issue. No-evidence and unverified mean the report couldn't establish a usable source. Unavailable, restored, disabled and excluded describe different source states or choices. Selection needs the user's confirmation. Helper gaps call for verifying helper setup.
+Only cite specific prerequisites when their gap facts are included. A readiness count or generic issue alone cannot identify the missing requirement. Absence of a gap fact does not prove a requirement is met.
+Use the report's limitations when ranking practical next steps. Separate incomplete observations from demonstrated gaps. Explain what to verify before buying equipment, changing automations or assigning devices.
+Use only included rooms and avoid assuming the report represents every physical room.`;
+
 export function assistantRoutes(deps: {
   db: DatabaseSync;
   settings: ReturnType<typeof settingsStore>;
@@ -74,7 +82,7 @@ export function assistantRoutes(deps: {
         return c.json({ ok: false, error: "The page context changed. Refresh and review it before sending again." }, 409);
       attempted = true;
       const answer = await deps.service.complete(action.task, {
-        system: ASSISTANT_POLICY,
+        system: req.anonymousRoomReport ? ASSISTANT_POLICY + ROOM_REPORT_POLICY : ASSISTANT_POLICY,
         messages: [
           ...req.history.map((m) => ({ role: m.role, content: deps.redact(m.content) })),
           {
@@ -111,7 +119,7 @@ export function assistantRoutes(deps: {
           new Date().toISOString(),
           req.action,
           req.page,
-          req.includeData ? (req.areaId ? "selected area" : "house counts") : "page only",
+          req.anonymousRoomReport ? "anonymous room report" : req.includeData ? (req.areaId ? "selected area" : "house counts") : "page only",
           action.tier,
           deps.redact(model),
           status,
