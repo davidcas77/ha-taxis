@@ -67,7 +67,35 @@ class HomeRegression(unittest.TestCase):
         self.page.goto(BASE + "/")
         expect(self.page.get_by_role("heading", name="Home", exact=True)).to_be_visible()
 
+    def report_with_shared_cause(self):
+        body = copy.deepcopy(self.health)
+        body["report"]["findings"] = [
+            {
+                "id": f"references:automation:{item}",
+                "check": "references",
+                "severity": "error",
+                "item": {"kind": "automation", "id": item, "entityId": None, "name": label},
+                "entity": "binary_sensor.unmapped_contact",
+                "entities": ["binary_sensor.unmapped_contact"],
+                "title": f"{label} uses an entity that does not exist",
+                "detail": f"{label} refers to the same contact.",
+            }
+            for item, label in [("entry_alarm", "Entry alarm"), ("entry_reminder", "Entry reminder")]
+        ]
+        return body
+
     def test_home_shows_evidence_and_filters_health_without_writes(self):
+        self.stub_read("**/api/health/report*", lambda url: self.report_with_shared_cause())
+        self.stub_read(
+            "**/api/health/repairs",
+            lambda url: {
+                "ok": True,
+                "repairs": [
+                    {"domain": "automation", "title": "Check notification action", "severity": "warning", "createdAt": None, "fixable": True}
+                ],
+                "total": 1,
+            },
+        )
         self.open_home()
         organize = self.page.get_by_role("region", name="Organize a room")
         expect(organize.get_by_role("button", name="Choose a room")).to_be_visible()
@@ -75,8 +103,14 @@ class HomeRegression(unittest.TestCase):
         suggested = self.page.get_by_role("region", name="Suggested rooms")
         expect(suggested.get_by_text("Explore automatic lighting")).not_to_have_count(0)
         expect(suggested.get_by_text(re.compile(r"lights and a (motion|presence) sensor"))).not_to_have_count(0)
-        health = self.page.get_by_role("region", name="Health priorities")
-        references = health.get_by_role("button", name=re.compile("Missing references"))
+        health = self.page.get_by_role("region", name="What needs attention")
+        expect(health.get_by_role("heading", name="Entry alarm and 1 other use a missing sensor")).to_have_count(1)
+        expect(health.get_by_text("Home Assistant read", exact=False)).to_be_visible()
+        expect(health.get_by_text("Check notification action")).to_be_visible()
+        health.get_by_text("Show evidence", exact=True).click()
+        expect(health).to_contain_text("Entry alarm refers to the same contact.")
+        expect(health).to_contain_text("Entry reminder refers to the same contact.")
+        references = health.get_by_role("button", name="Review missing reference")
         expect(references).to_be_visible()
         expect(health.get_by_role("button", name=re.compile("Lights without an area"))).to_have_count(0)
         expect(self.page.get_by_role("heading", name="How Taxis builds your home")).to_have_count(0)
@@ -108,6 +142,9 @@ class HomeRegression(unittest.TestCase):
         self.page.get_by_role("button", name="Choose a room", exact=True).click()
         expect(self.page.get_by_role("heading", name="Rooms", exact=True)).to_be_visible()
         floor_list = self.page.get_by_role("region", name="Όροφος δοκιμής", exact=True)
+        expect(floor_list).not_to_be_visible()
+        self.page.get_by_text(re.compile(r"^Empty areas \(")).click()
+        expect(floor_list).to_be_visible()
         expect(floor_list.get_by_role("button")).to_have_count(29)
         search = self.page.get_by_role("textbox", name="Search rooms")
         search.fill("zzz")
@@ -116,6 +153,10 @@ class HomeRegression(unittest.TestCase):
         floor_list.get_by_role("button", name=re.compile(r"^Δωμάτιο 29")).click()
         expect(self.page).to_have_url(re.compile(r"#guide/guest_29$"))
         expect(self.page.get_by_role("heading", name="Δωμάτιο 29", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("region", name="Room overview")).to_contain_text("No devices or entities are assigned")
+        self.page.get_by_role("button", name="All rooms", exact=True).click()
+        expect(self.page.get_by_role("textbox", name="Search rooms")).to_have_value("οροφοσ δοκιμησ δωματιο 29")
+        self.page.get_by_role("button", name=re.compile(r"^Δωμάτιο 29")).click()
         self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Home", exact=True).click()
         resume = self.page.get_by_role("region", name="Resume work")
         expect(resume.get_by_role("button", name="Resume Δωμάτιο 29")).to_be_visible()
@@ -133,15 +174,15 @@ class HomeRegression(unittest.TestCase):
         )
 
         def report(url):
-            return self.health if "refresh=1" in url else {"ok": False, "error": "Mock Health read failed"}
+            return self.report_with_shared_cause() if "refresh=1" in url else {"ok": False, "error": "Mock Health read failed"}
 
         self.stub_read("**/api/health/report*", report)
         self.open_home()
         expect(self.page.get_by_role("button", name="Retry reading room decisions")).to_be_visible()
-        health = self.page.get_by_role("region", name="Health priorities")
+        health = self.page.get_by_role("region", name="What needs attention")
         expect(health.get_by_role("alert")).to_contain_text("Health checks could not be read.")
         health.get_by_role("button", name="Retry Health").click()
-        expect(health.get_by_role("button", name=re.compile("Missing references"))).to_be_visible()
+        expect(health.get_by_role("button", name="Review missing reference")).to_be_visible()
         search = self.page.get_by_role("textbox", name="Search rooms")
         search.fill("kitchen")
         self.page.get_by_role("region", name="Organize a room").get_by_role("button", name=re.compile("^Kitchen")).click()

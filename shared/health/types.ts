@@ -94,6 +94,8 @@ export type HealthTarget =
 
 export type HealthFix = { kind: "changes"; label: string; inputs: ChangeInput[] } | { kind: "link"; label: string; to: HealthTarget };
 
+export type HealthReferenceRole = "trigger" | "condition" | "target";
+
 export type HealthFinding = {
   // The same problem has the same id on the next run.
   id: string;
@@ -104,6 +106,7 @@ export type HealthFinding = {
   entity?: string;
   // Every entity it is about, when there are several (entity is the first).
   entities?: string[];
+  referenceRoles?: Record<string, HealthReferenceRole[]>;
   // The automation, script, scene or dashboard it is about.
   item?: { kind: RefKind; id: string; name: string; entityId: string | null };
   title: string;
@@ -123,3 +126,13 @@ export type HealthReport = {
 };
 
 export type HealthReportResponse = { ok: true; report: HealthReport; cached: boolean } | { ok: false; error: string };
+
+export type HaRepair = {
+  domain: string;
+  title: string;
+  severity: "critical" | "error" | "warning";
+  createdAt: string | null;
+  fixable: boolean;
+};
+
+export type HealthRepairsResponse = { ok: true; repairs: HaRepair[]; total: number } | { ok: false; error: string };

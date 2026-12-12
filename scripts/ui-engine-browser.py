@@ -19,7 +19,7 @@ from browser_common import BASE, launch
 VIEWPORTS = [(1280, 800), (375, 800)]
 
 # The pages of the navigation, in order, and what each tab strip offers.
-NAV = ["Home", "Rooms", "Devices", "Entities", "Buttons", "Changes", "Tools", "Settings"]
+NAV = ["Home", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers", "Tools", "Settings"]
 TOOLS = ["Areas", "Organize", "Recipes", "Parameters", "Health"]
 ORGANIZE_TYPES = ["spaces", "labels", "category-automation", "category-script", "category-scene", "category-helpers",
                   "zones", "automations", "blueprints", "devices", "entities", "helpers"]

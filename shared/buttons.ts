@@ -13,6 +13,11 @@ export type ButtonGesture = {
   eventEntity?: string;
   eventType?: string;
   enumSensor?: string;
+  // Registered source for a gesture displayed under its companion device.
+  sourceControlId?: string;
+  sourceIntegration?: string;
+  // Number exposed by a native HomeKit device trigger.
+  physicalButton?: number;
 };
 export type ButtonMapping = {
   key: string;
@@ -49,8 +54,39 @@ export type ButtonControl = {
   notes: string[];
   existing: Record<string, ButtonExisting[]>;
   related?: ButtonExisting[];
-  companionControl?: { id: string; name: string; integration: "aqara_lanlink" | "homekit_controller" };
+  companionControl?: { id: string; name: string; areaId: string | null; integration: "aqara_lanlink" };
+  maintenanceOnly?: boolean;
 };
+export function findButtonControl(controls: readonly ButtonControl[], id: string | null): ButtonControl | undefined {
+  return controls.find((c) => c.id === id || c.companionControl?.id === id);
+}
+
+export function buttonGestureControlId(control: ButtonControl, gesture: ButtonGesture): string {
+  return gesture.sourceControlId ?? control.id;
+}
+
+export function numberedHomeKitTrigger(gesture: ButtonGesture): boolean {
+  return gesture.sourceIntegration === "homekit_controller" && gesture.trigger.platform === "device" && gesture.physicalButton !== undefined;
+}
+
+export function homeKitEventSource(gesture: ButtonGesture): boolean {
+  return gesture.sourceIntegration === "homekit_controller" && gesture.eventEntity !== undefined;
+}
+
+// This protects planning and Apply. A cross-source handler is a reason to review
+// coexistence, while its source-specific match stays here in the inventory.
+export function existingForButtonCoexistence(control: ButtonControl, gesture: ButtonGesture): ButtonExisting[] {
+  const sourceId = buttonGestureControlId(control, gesture);
+  return control.gestures
+    .filter((g) => {
+      if (g.key === gesture.key) return true;
+      if (g.gesture !== gesture.gesture || buttonGestureControlId(control, g) !== sourceId) return false;
+      if (gesture.physicalButton !== undefined && g.physicalButton === gesture.physicalButton) return true;
+      return (numberedHomeKitTrigger(gesture) && homeKitEventSource(g)) || (homeKitEventSource(gesture) && numberedHomeKitTrigger(g));
+    })
+    .flatMap((g) => control.existing[g.key] ?? []);
+}
+
 // `blocked` lists the bindings of the map that Taxis's safety rules (see
 // button-actions.ts) refuse now. Such a map is still read and shown.
 export type ButtonManaged = {
@@ -113,6 +149,8 @@ export type ButtonGestureAnalysis = {
   button: string;
   gesture: string;
   source: string;
+  sourceEntity?: string;
+  physicalButton?: string;
   handlers: ButtonAnalysisHandler[];
   overlaps: ButtonAnalysisOverlap[];
 };

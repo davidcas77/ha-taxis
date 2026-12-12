@@ -3,6 +3,8 @@ import { Bot, SlidersHorizontal } from "lucide-react";
 import type { Hierarchy } from "../../shared/types.ts";
 import { AiAdminPanel } from "./ai-admin.tsx";
 import { AiSection } from "./ai.tsx";
+import { HomeAnalysisSettings } from "./home-analysis.tsx";
+import { HomeObserverSettings } from "./home-observer.tsx";
 import { JevSection } from "./jev.tsx";
 import { ChangeModeSettings, GeneralSettings } from "./naming.tsx";
 import { AI_SETTINGS, SETTINGS, type Route, type SettingsTab } from "./route.ts";
@@ -36,6 +38,8 @@ export function SettingsPage({ h, tab, focus, go }: { h: Hierarchy | null; tab: 
           <>
             <AiAdminPanel />
             <AiSection />
+            <HomeAnalysisSettings />
+            <HomeObserverSettings />
             <JevSection focus={focus === "jev"} />
           </>
         )}

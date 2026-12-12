@@ -6,6 +6,7 @@ import type { RecipeInstalled } from "../../shared/recipes.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import { HomeDashboard } from "./home-dashboard.tsx";
+import { RoomAudit } from "./room-audit.tsx";
 import { RoomGuide } from "./guide-room.tsx";
 import { GUIDE, ROOMS, useTaxis, type Route } from "./state.tsx";
 import { Button, EmptyState, Page, PageHeader } from "./ui.tsx";
@@ -56,6 +57,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
     [h, inventory, naming, parameters, guide, installed, changes, inventoryLoaded, namingLoaded, parametersLoaded],
   );
   const active = areaId ? areas.find((area) => area.areaId === areaId) : null;
+  const room = areaId && Object.hasOwn(h.areas, areaId) ? h.areas[areaId] : null;
   const notReady = !guide || !inventoryLoaded || !namingLoaded || !parametersLoaded;
   const loadingText = guideError ? "Saved room decisions could not be read." : "Reading rooms and their equipment…";
   const retryGuide = () => setRevision((value) => value + 1);
@@ -137,7 +139,6 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
   if (!areaId) {
     return (
       <Page>
-        {guideAlert}
         <HomeDashboard
           h={h}
           go={go}
@@ -147,6 +148,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
           notReady={notReady}
           loadingText={loadingText}
           retry={retryRecipes}
+          guideAlert={guideAlert}
         />
       </Page>
     );
@@ -162,7 +164,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
         </Button>
       </nav>
       {guideAlert}
-      {active ? (
+      {active && room ? (
         <RoomGuide
           key={active.areaId}
           h={h}
@@ -176,12 +178,16 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
           saveChoice={(choice) => saveChoice(active.areaId, choice)}
           saveTest={(record) => saveTest(active, record)}
           saveAutomationTest={(automation, record) => saveAutomationTest(active.areaId, automation, record)}
+          overview={(open) => <RoomAudit h={h} room={room} assessment={active} installed={installed} go={go} open={open} />}
         />
       ) : (
         <>
-          <PageHeader title={h.areas[areaId]?.name ?? "Room setup"} />
-          {notReady ? (
-            <p className="text-muted">{loadingText}</p>
+          <PageHeader title={room?.name ?? "Room setup"} />
+          {room ? (
+            <>
+              <RoomAudit h={h} room={room} assessment={null} installed={null} go={go} />
+              {notReady && <p className="text-sm text-muted">{loadingText}</p>}
+            </>
           ) : (
             <EmptyState title="This room is no longer in the house." action={<Button onClick={() => go(ROOMS)}>Choose a room</Button>} />
           )}

@@ -62,7 +62,14 @@ const payloadFor = (t: string) =>
 
 describe("read-only guard", () => {
   it("allows only registry and state reads", () => {
-    for (const t of READ_COMMANDS) expect(() => assertReadCommand(t, t === "blueprint/substitute" ? aqaraH2Probe() : {})).not.toThrow();
+    const automation = { domain: "automation", item_id: "fixture_automation" };
+    const restrictedReads = new Map<string, Record<string, unknown>>([
+      ["blueprint/substitute", aqaraH2Probe()],
+      ["trace/list", automation],
+      ["trace/get", { ...automation, run_id: "a".repeat(32) }],
+      ["neonplan3d/building/get", { plan: "main" }],
+    ]);
+    for (const t of READ_COMMANDS) expect(() => assertReadCommand(t, restrictedReads.get(t) ?? {}), t).not.toThrow();
     for (const t of ["call_service", "config/area_registry/create", "config/entity_registry/update", "config/device_registry/remove_config_entry"]) {
       expect(() => assertReadCommand(t)).toThrow(/isn.t a read/);
     }

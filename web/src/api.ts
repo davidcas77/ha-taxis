@@ -2,13 +2,19 @@ import type { AiTier, AiModelsRequest, AiModelsResponse, AiSaveRequest, AiSettin
 import type { ButtonInventoryResponse, ButtonAssignment, ButtonAiPreview, ButtonAiResponse } from "../../shared/buttons.ts";
 import type { ButtonReference, ButtonReferenceInput, ButtonReferencesResponse } from "../../shared/button-references.ts";
 import type { AssistantAdminResponse, AssistantPreviewResponse, AssistantResponse, AssistantRequest, AssistantScope } from "../../shared/assistant.ts";
+import type { AutomationExplanationResponse, AutomationRunResponse } from "../../shared/automation-explanation.ts";
+import type { NeonPlanChoicesResponse, NeonPlanReadResponse, NightRouteRulesResponse } from "../../shared/floor-plan.ts";
 import type { GroupSettings } from "../../shared/groups.ts";
 import type { GuideResponse, GuideSettings } from "../../shared/guide.ts";
 import type { JevReviewInput, JevReviewResponse, JevSave, JevSettingsResponse, JevTestResponse, JevUsageResponse } from "../../shared/jev.ts";
 import type { JevCheckAutoResponse, JevCheckSubject } from "../../shared/jev-checks.ts";
-import type { HealthOptions, HealthReportResponse } from "../../shared/health.ts";
+import type { HealthOptions, HealthRepairsResponse, HealthReportResponse } from "../../shared/health.ts";
+import type { HomeAnalysisResponse, HomeAnalysisSettingsResponse } from "../../shared/home-analysis.ts";
+import type { HelperConsumersResponse } from "../../shared/helper-consumers.ts";
+import type { HomeObserverResponse, HomeObserverSettingsResponse } from "../../shared/home-observer.ts";
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import type { InventorySettings } from "../../shared/inventory.ts";
+import type { NightRouteDraftInput, NightRouteDraftResponse } from "../../shared/night-route-draft.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
@@ -66,6 +72,7 @@ async function call<T extends { ok: boolean }>(path: string, init?: RequestInit)
 export type { ApplyRun };
 export type Repair = RepairItem;
 const buttonReferencesPath = (controlId: string) => `api/buttons/${encodeURIComponent(controlId)}/references`;
+const automationExplanationPath = (entityId: string) => `api/automation-explanation/${encodeURIComponent(entityId)}`;
 export type DirectPreviewResponse =
   | {
       ok: true;
@@ -77,6 +84,14 @@ export type DirectPreviewResponse =
   | { ok: false; error: string };
 
 export const api = {
+  nightRouteDraft: (input: NightRouteDraftInput) =>
+    call<NightRouteDraftResponse>("api/floor-plan/night-route-draft", { method: "POST", body: JSON.stringify(input) }),
+  neonPlanChoices: () => call<NeonPlanChoicesResponse>("api/floor-plan/plans"),
+  neonPlan: (id: string) => call<NeonPlanReadResponse>(`api/floor-plan/plans/${encodeURIComponent(id)}`),
+  nightRouteRules: (entities: { contact: string; motion?: string; illuminance?: string; strip: string }) =>
+    call<NightRouteRulesResponse>(`api/floor-plan/night-route-rules?${new URLSearchParams(entities)}`),
+  automationExplanation: (entityId: string) => call<AutomationExplanationResponse>(automationExplanationPath(entityId)),
+  automationRun: (entityId: string, runId: string) => call<AutomationRunResponse>(`${automationExplanationPath(entityId)}/runs/${encodeURIComponent(runId)}`),
   buttons: (refresh = false) => call<ButtonInventoryResponse>(`api/buttons${refresh ? "?refresh=1" : ""}`),
   assignButton: (value: ButtonAssignment) => call<ChangesResponse>("api/buttons/assign", { method: "POST", body: JSON.stringify(value) }),
   previewButtonDirect: (value: ButtonAssignment, settingsRevision: string) =>
@@ -159,13 +174,25 @@ export const api = {
   // learns only whether one is set and how it ends.
   ai: () => call<AiSettingsResponse>("api/settings/ai"),
   saveAi: (ai: AiSaveRequest) => call<AiSettingsResponse>("api/settings/ai", { method: "PUT", body: JSON.stringify(ai) }),
+  homeAnalysisSettings: () => call<HomeAnalysisSettingsResponse>("api/settings/home-analysis"),
+  saveHomeAnalysisSettings: (enabled: boolean) =>
+    call<HomeAnalysisSettingsResponse>("api/settings/home-analysis", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  homeAnalysis: (readAt: string, options: HealthOptions) =>
+    call<HomeAnalysisResponse>("api/ai/home-analysis", { method: "POST", body: JSON.stringify({ readAt, options }) }),
   aiModels: (typed: AiModelsRequest) => call<AiModelsResponse>("api/ai/models", { method: "POST", body: JSON.stringify(typed) }),
   aiTest: (tier: AiTier) => call<AiTestResponse>("api/ai/test", { method: "POST", body: JSON.stringify({ tier }) }),
   aiUsage: () => call<AiUsageResponse>("api/ai/usage"),
   // What Home Assistant holds that recipes need: blueprints, their automations, timers.
   recipesState: (refresh = false) => call<RecipesResponse>(`api/recipes/state${refresh ? "?refresh=1" : ""}`),
+  helperConsumers: (entityId: string, refresh = false) =>
+    call<HelperConsumersResponse>(`api/health/helper-consumers/${encodeURIComponent(entityId)}${refresh ? "?refresh=1" : ""}`),
   roomLightControllers: (areaId: string) => call<RoomLightControllersResponse>(`api/health/room-light-controllers?area=${encodeURIComponent(areaId)}`),
   // The health checks. Read-only; refresh reads Home Assistant again.
+  homeObserver: () => call<HomeObserverResponse>("api/health/home-observer"),
+  homeObserverSettings: () => call<HomeObserverSettingsResponse>("api/settings/home-observer"),
+  saveHomeObserverSettings: (enabled: boolean) =>
+    call<HomeObserverSettingsResponse>("api/settings/home-observer", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  healthRepairs: () => call<HealthRepairsResponse>("api/health/repairs"),
   healthReport: (refresh = false, options?: Partial<HealthOptions>) => {
     const q = new URLSearchParams();
     if (refresh) q.set("refresh", "1");

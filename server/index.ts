@@ -8,6 +8,7 @@ import { dataDir, resolveHaTarget, runMode } from "./config.ts";
 import { openStore } from "./db.ts";
 import { HaRest } from "./ha/rest.ts";
 import { HaSocket } from "./ha/socket.ts";
+import { homeAssistantWritesAllowed } from "./ha/write-access.ts";
 import { addLogSecret, log, setLogSecret } from "./log.ts";
 import { settingsStore } from "./settings.ts";
 
@@ -43,6 +44,7 @@ const app = createApp({
   target,
   ha,
   rest,
+  homeAssistantWrites: target.ok ? homeAssistantWritesAllowed(target, env.TAXIS_MOCK_WRITES) : mode === "app",
   db: store.db,
   settings,
   changes: changeStore(store.db),

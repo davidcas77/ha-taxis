@@ -35,6 +35,8 @@ export type AppDeps = {
   // Null when Home Assistant is not configured.
   ha: HaClient | null;
   rest: RestClient | null;
+  // Set explicitly by the production entry point. In-process fixtures may supply fake transports.
+  homeAssistantWrites?: boolean;
   // Optional legacy injection, never called during Apply.
   backup?: (name: string) => Promise<BackupResult>;
   // The local database, and the stores built on it.
@@ -55,6 +57,7 @@ export type AppDeps = {
 
 // What the route groups share, built once by createApp().
 export type AppContext = AppDeps & {
+  homeAssistantWrites: boolean;
   reader: HaReader;
   // Takes every secret out of a message (see redact.ts).
   redact: (text: string) => string;

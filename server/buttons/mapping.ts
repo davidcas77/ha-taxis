@@ -1,6 +1,9 @@
 import {
+  buttonGestureControlId,
   buttonInputLoop,
   buttonOutput,
+  existingForButtonCoexistence,
+  findButtonControl,
   validButtonMap,
   type ButtonAssignment,
   type ButtonInventory,
@@ -13,7 +16,7 @@ import { BUTTON_MARKER, buttonAutomationId, buttonHash } from "./identity.ts";
 
 export function buttonInventoryFingerprint(i: ButtonInventory): string {
   return buttonHash({
-    controls: i.controls.map((c) => [c.id, c.gestures, c.existing, c.related]),
+    controls: i.controls.map((c) => [c.id, c.companionControl?.id, c.gestures, c.existing, c.related]),
     managed: i.managed.map((m) => [m.id, m.fingerprint, m.enabled]),
     services: i.services,
     targetServices: i.targetServices,
@@ -73,8 +76,8 @@ export function planButtonAssignment(
 ): ChangeInput {
   if (assignment.fingerprint !== buttonInventoryFingerprint(inventory))
     throw new Error("The button inventory changed. Refresh and review it before adding it to changes.");
-  const control = inventory.controls.find((c) => c.id === assignment.controlId);
-  const gesture = control?.gestures.find((g) => g.key === assignment.gestureKey);
+  const control = findButtonControl(inventory.controls, assignment.controlId);
+  const gesture = control?.gestures.find((g) => g.key === assignment.gestureKey && buttonGestureControlId(control, g) === assignment.controlId);
   if (!control || !gesture) throw new Error("This gesture is no longer exposed by Home Assistant.");
   const verdict = checkButtonAction(assignment.action, entityIds);
   if (!verdict.ok) throw new Error(verdict.reason);
@@ -86,13 +89,13 @@ export function planButtonAssignment(
   const installed = inventory.managed.find((m) => m.id === id);
   const queued = pending.find((c) => c.kind === "automation" && c.targetId === id);
   const base = queued && validButtonMap(queued.after.button_map) ? queued.after.button_map : installed?.map;
-  const conflict = (control.existing[gesture.key] ?? []).some((a) => a.id !== id && !a.managed && a.enabled !== false);
+  const conflict = existingForButtonCoexistence(control, gesture).some((a) => a.id !== id && !a.managed && a.enabled !== false);
   if ((conflict || inventory.coverage.unreadable > 0) && !assignment.allowExisting)
     throw new Error("Existing or unreadable automations may handle this button. Review them and explicitly acknowledge coexistence before adding a handler.");
-  const key = buttonHash([control.id, gesture.key]).slice(0, 24);
+  const key = buttonHash([assignment.controlId, gesture.key]).slice(0, 24);
   const binding: ButtonMapping = {
     key,
-    controlId: control.id,
+    controlId: assignment.controlId,
     gestureKey: gesture.key,
     button: gesture.button,
     gesture: gesture.gesture,

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 
+import { homeAnalysisForContext } from "../ai/home-analysis.ts";
 import { aiRoutes } from "../ai/routes.ts";
 import { assistantRoutes } from "../ai/assistant.ts";
 import { assistantContext } from "../ai/assistant-context.ts";
@@ -54,5 +55,6 @@ export function aiPageRoutes(ctx: AppContext): Hono {
     }),
   );
 
+  app.route("/", homeAnalysisForContext(ctx));
   return app;
 }

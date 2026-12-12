@@ -6,6 +6,7 @@ import { pruneGroups, type GroupListKey } from "../../shared/groups.ts";
 import { CATEGORY_SCOPES } from "../../shared/types.ts";
 import type { GroupsResponse, InventoryResponse, NamingIgnoresResponse, NamingResponse, ParametersResponse } from "../../shared/types.ts";
 import type { AppContext } from "../context.ts";
+import { HA_READ_ONLY } from "../ha/write-access.ts";
 import { guideRoutes } from "../guide.ts";
 import { checkAreaCodes, validateGroups, validateInventory, validateNaming, validateNamingIgnores, validateParameters } from "../settings.ts";
 
@@ -17,17 +18,18 @@ export function settingsRoutes(ctx: AppContext): Hono {
   const { reader, settings, logger } = ctx;
   const app = new Hono();
 
-  app.get("/settings/general", (c) => c.json({ ok: true, general: settings.general() }));
+  app.get("/settings/general", (c) => c.json({ ok: true, general: settings.general(), directEditingAvailable: ctx.homeAssistantWrites }));
   app.put("/settings/general", bodyLimit({ maxSize: 1024, onError: (c) => c.json({ ok: false, error: "The settings are too large." }, 413) }), async (c) => {
     const checked = validateGeneral(await c.req.json().catch(() => null));
     if (!checked.ok) return c.json({ ok: false, error: checked.error }, 400);
+    if (!ctx.homeAssistantWrites && !checked.value.reviewChangesBeforeApplying) return c.json({ ok: false, error: HA_READ_ONLY }, 403);
     if (reader.isApplying()) return c.json({ ok: false, error: "Changes are being applied. Try again in a moment." }, 409);
     if (!checked.value.reviewChangesBeforeApplying && ctx.changes.list().length) {
       return c.json({ ok: false, error: "Review or discard the pending changes before turning off review." }, 409);
     }
     settings.saveGeneral(checked.value);
     logger.info("Saved general settings");
-    return c.json({ ok: true, general: checked.value });
+    return c.json({ ok: true, general: checked.value, directEditingAvailable: ctx.homeAssistantWrites });
   });
 
   // Naming settings: area codes, patterns, type words. Nothing in Home

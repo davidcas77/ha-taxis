@@ -39,36 +39,89 @@ type KeyEdit = "keep" | "replace" | "remove";
 
 const tokens = (n: number) => n.toLocaleString("en-US");
 
-function AvailableModels({ available, models, onChoose }: { available: ModelInfo[]; models: Record<AiTier, string>; onChoose: (job: AiTier, id: string) => void }) {
+function AvailableModels({
+  available,
+  models,
+  onChoose,
+}: {
+  available: ModelInfo[];
+  models: Record<AiTier, string>;
+  onChoose: (job: AiTier, id: string) => void;
+}) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(true);
   const search = query.trim().toLowerCase();
-  const matches = available.filter(model => `${model.id} ${model.name}`.toLowerCase().includes(search));
-  return <section aria-labelledby="available-models-heading" className="min-w-0 rounded-lg border border-line bg-surface">
-    <div className="flex flex-wrap items-center justify-between gap-2 p-3">
-      <h3 id="available-models-heading" className="text-[13px] font-semibold">Available models ({available.length})</h3>
-      <Button tone="ghost" aria-expanded={open} aria-controls="available-models-list" onClick={() => setOpen(!open)}>{open ? "Hide models" : "Show models"}</Button>
-    </div>
-    <div id="available-models-list" hidden={!open}>
-      <div className="flex flex-col gap-2 px-3 pb-3">
-        <label htmlFor="ai-model-search" className="text-xs font-medium text-muted">Search available models</label>
-        <input id="ai-model-search" type="search" className={inputClass} value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by model ID or name" />
-        <p role="status" className="text-xs text-muted">{matches.length} of {available.length} models. Choose a tier, then save AI settings.</p>
+  const matches = available.filter((model) => `${model.id} ${model.name}`.toLowerCase().includes(search));
+  return (
+    <section aria-labelledby="available-models-heading" className="min-w-0 rounded-lg border border-line bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+        <h3 id="available-models-heading" className="text-[13px] font-semibold">
+          Available models ({available.length})
+        </h3>
+        <Button tone="ghost" aria-expanded={open} aria-controls="available-models-list" onClick={() => setOpen(!open)}>
+          {open ? "Hide models" : "Show models"}
+        </Button>
       </div>
-      {matches.length ? <ul aria-label="Available AI models" className="max-h-80 overflow-y-auto border-t border-line">
-        {matches.map(model => <li key={model.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line p-3 last:border-b-0">
-          <div className="min-w-0 flex-1 basis-48">
-            <code className="block break-all text-[13px]">{model.id}</code>
-            {model.name !== model.id && <span className="block break-words text-xs text-muted">{model.name}</span>}
-          </div>
-          <div className="flex flex-wrap gap-2">{AI_TIERS.map(job => <Button key={job} tone={models[job] === model.id ? "primary" : "ghost"} aria-label={`Use ${model.id} for ${TIER_LABEL[job]}`} aria-pressed={models[job] === model.id} onClick={() => onChoose(job, model.id)}>{models[job] === model.id ? `${TIER_LABEL[job]} selected` : `Use for ${TIER_LABEL[job]}`}</Button>)}</div>
-        </li>)}
-      </ul> : <p className="border-t border-line p-3 text-[13px] text-muted">No models match this search.</p>}
-    </div>
-  </section>;
+      <div id="available-models-list" hidden={!open}>
+        <div className="flex flex-col gap-2 px-3 pb-3">
+          <label htmlFor="ai-model-search" className="text-xs font-medium text-muted">
+            Search available models
+          </label>
+          <input
+            id="ai-model-search"
+            type="search"
+            className={inputClass}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search by model ID or name"
+          />
+          <p role="status" className="text-xs text-muted">
+            {matches.length} of {available.length} models. Choose a tier, then save AI settings.
+          </p>
+        </div>
+        {matches.length ? (
+          <ul aria-label="Available AI models" className="max-h-80 overflow-y-auto border-t border-line">
+            {matches.map((model) => (
+              <li key={model.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line p-3 last:border-b-0">
+                <div className="min-w-0 flex-1 basis-48">
+                  <code className="block break-all text-[13px]">{model.id}</code>
+                  {model.name !== model.id && <span className="block break-words text-xs text-muted">{model.name}</span>}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {AI_TIERS.map((job) => (
+                    <Button
+                      key={job}
+                      tone={models[job] === model.id ? "primary" : "ghost"}
+                      aria-label={`Use ${model.id} for ${TIER_LABEL[job]}`}
+                      aria-pressed={models[job] === model.id}
+                      onClick={() => onChoose(job, model.id)}
+                    >
+                      {models[job] === model.id ? `${TIER_LABEL[job]} selected` : `Use for ${TIER_LABEL[job]}`}
+                    </Button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="border-t border-line p-3 text-[13px] text-muted">No models match this search.</p>
+        )}
+      </div>
+    </section>
+  );
 }
 
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-md border border-line">
       {options.map((o, i) => {
@@ -104,7 +157,8 @@ export function AiSection() {
           AI (optional)
         </h2>
         <p className="max-w-[68ch] text-[13px] text-muted">
-          Off unless you turn it on. Your API key stays in this add-on: it is stored here, never sent back to your browser and never written to the log. Nothing is written to Home Assistant by AI, and every change it proposes will go through the change list for you to review.
+          Off unless you turn it on. Your API key stays in this add-on: it is stored here, never sent back to your browser and never written to the log. AI
+          provides advice and previews. You review and confirm any Home Assistant changes through the available Taxis workflow.
         </p>
       </div>
       {loadError && (
@@ -137,7 +191,12 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
   const [loadingModels, setLoadingModels] = useState(false);
   const [modelsMsg, setModelsMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const modelsRequest = useRef(0);
-  useEffect(() => () => { modelsRequest.current += 1; }, []);
+  useEffect(
+    () => () => {
+      modelsRequest.current += 1;
+    },
+    [],
+  );
   const clearModels = () => {
     modelsRequest.current += 1;
     setAvailable([]);
@@ -164,14 +223,26 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
   const built = settingsOf(form);
   const dirty = edit !== "keep" || formDiffers(form, savedSettings(saved));
   const draftGuard = useDraftGuard(dirty);
-  const urlProblem = provider === "openai-compatible" ? (() => { const c = checkBaseUrl(baseUrl); return c.ok ? null : c.error; })() : null;
+  const urlProblem =
+    provider === "openai-compatible"
+      ? (() => {
+          const c = checkBaseUrl(baseUrl);
+          return c.ok ? null : c.error;
+        })()
+      : null;
 
   // The saved key was entered for the saved address. If the address changes,
   // the key isn't carried over: say so here, and the server refuses it too.
   const reentry = (() => {
     const address = checkBaseUrl(baseUrl);
     if (!address.ok) return null;
-    return keyReentryProblem({ provider, savedBaseUrl: saved.baseUrl, newBaseUrl: address.url, compatibleKeyStored: saved.keys["openai-compatible"].set, change: edit });
+    return keyReentryProblem({
+      provider,
+      savedBaseUrl: saved.baseUrl,
+      newBaseUrl: address.url,
+      compatibleKeyStored: saved.keys["openai-compatible"].set,
+      change: edit,
+    });
   })();
 
   const changeProvider = (p: AiProviderId) => {
@@ -198,8 +269,13 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
     setLoadingModels(false);
     if (!r.ok) return setModelsMsg({ ok: false, text: r.error });
     setAvailable(r.models);
-    setModelsMsg({ ok: true, text: r.models.length === 0 ? "The service lists no models." : `${r.models.length} model${r.models.length === 1 ? "" : "s"} available. Browse the list below or type a model ID.` });
-
+    setModelsMsg({
+      ok: true,
+      text:
+        r.models.length === 0
+          ? "The service lists no models."
+          : `${r.models.length} model${r.models.length === 1 ? "" : "s"} available. Browse the list below or type a model ID.`,
+    });
   };
 
   const save = async () => {
@@ -261,7 +337,15 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <Segmented label="AI" value={enabled ? "on" : "off"} options={[{ value: "off", label: "Off" }, { value: "on", label: "On" }]} onChange={(v) => setEnabled(v === "on")} />
+        <Segmented
+          label="AI"
+          value={enabled ? "on" : "off"}
+          options={[
+            { value: "off", label: "Off" },
+            { value: "on", label: "On" },
+          ]}
+          onChange={(v) => setEnabled(v === "on")}
+        />
         <span className="text-xs text-muted">{enabled ? "Used only for the things you ask it to do." : "No request is ever sent to an AI service."}</span>
       </div>
 
@@ -304,10 +388,22 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
           </div>
 
           <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-muted">API key{provider === "openai-compatible" ? " (leave empty for a service that needs none)" : ""}</span>
+            <span className="text-xs font-medium text-muted">
+              API key{provider === "openai-compatible" ? " (leave empty for a service that needs none)" : ""}
+            </span>
             {keyOf.set && keyEdit === "keep" ? (
               <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                <span>Key set{keyOf.end ? <>, ends with …<code className="font-mono">{keyOf.end}</code></> : ""}.</span>
+                <span>
+                  Key set
+                  {keyOf.end ? (
+                    <>
+                      , ends with …<code className="font-mono">{keyOf.end}</code>
+                    </>
+                  ) : (
+                    ""
+                  )}
+                  .
+                </span>
                 <Button onClick={() => setKeyEdit("replace")}>Replace</Button>
                 <Button tone="danger" onClick={() => setKeyEdit("remove")}>
                   Remove
@@ -354,7 +450,9 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
                 {reentry}
               </p>
             )}
-            <p className="text-[11px] text-muted">Write-only: once saved, the key can't be read back here. It is kept in this add-on's data, which Home Assistant backups of the add-on include.</p>
+            <p className="text-[11px] text-muted">
+              Write-only: once saved, the key can't be read back here. It is kept in this add-on's data, which Home Assistant backups of the add-on include.
+            </p>
           </div>
 
           <div className="flex flex-col gap-2">
@@ -363,7 +461,10 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
                 {loadingModels ? "Loading…" : "Load models"}
               </Button>
               {modelsMsg && (
-                <span role={modelsMsg.ok ? "status" : "alert"} className={`min-w-0 max-w-full text-xs [overflow-wrap:anywhere] ${modelsMsg.ok ? "text-muted" : "text-danger"}`}>
+                <span
+                  role={modelsMsg.ok ? "status" : "alert"}
+                  className={`min-w-0 max-w-full text-xs [overflow-wrap:anywhere] ${modelsMsg.ok ? "text-muted" : "text-danger"}`}
+                >
                   {modelsMsg.text}
                 </span>
               )}
@@ -375,8 +476,13 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
                 </option>
               ))}
             </datalist>
-            <p className="text-xs text-muted">Task routing: Low for naming/classification, Medium for explanations/analysis, Strong for planning/review. You can also enter a model ID directly.</p>
-            <p className="text-xs text-muted">Ask Taxis uses Low for naming help, Medium for explanations and Strong for next-step advice. Open the floating sparkle button on any page. Jev room-note reviews have their own settings below.</p>
+            <p className="text-xs text-muted">
+              Task routing: Low for naming/classification, Medium for explanations/analysis, Strong for planning/review. You can also enter a model ID directly.
+            </p>
+            <p className="text-xs text-muted">
+              Ask Taxis uses Low for naming help, Medium for explanations and Strong for next-step advice. Open the floating sparkle button on any page. Jev
+              room-note reviews have their own settings below.
+            </p>
             <div className="grid gap-3 lg:grid-cols-3">
               {AI_TIERS.map((job) => (
                 <Field
@@ -403,7 +509,9 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
                 </Field>
               ))}
             </div>
-            {available.length > 0 && <AvailableModels available={available} models={models} onChoose={(job, id) => setModels(current => ({ ...current, [job]: id }))} />}
+            {available.length > 0 && (
+              <AvailableModels available={available} models={models} onChoose={(job, id) => setModels((current) => ({ ...current, [job]: id }))} />
+            )}
           </div>
 
           <div className="flex flex-col gap-1">
@@ -422,15 +530,28 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
             >
               <input id="ai-cap" inputMode="decimal" className={`${inputClass} max-w-40`} value={cap} onChange={(e) => setCap(e.target.value)} />
             </Field>
-            <Field label="Most output tokens per request" htmlFor="ai-max-tokens" hint={`Between ${tokens(TOKENS_MIN)} and ${tokens(TOKENS_MAX)}. Includes the model's thinking.`}>
-              <input id="ai-max-tokens" inputMode="numeric" className={`${inputClass} max-w-40`} value={maxTokens} onChange={(e) => setMaxTokens(e.target.value)} />
+            <Field
+              label="Most output tokens per request"
+              htmlFor="ai-max-tokens"
+              hint={`Between ${tokens(TOKENS_MIN)} and ${tokens(TOKENS_MAX)}. Includes the model's thinking.`}
+            >
+              <input
+                id="ai-max-tokens"
+                inputMode="numeric"
+                className={`${inputClass} max-w-40`}
+                value={maxTokens}
+                onChange={(e) => setMaxTokens(e.target.value)}
+              />
             </Field>
           </div>
 
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline gap-2">
               <h3 className="text-xs font-medium text-muted">Prices (optional)</h3>
-              <p className="text-[11px] text-muted">US dollars per million tokens. Anthropic's are built in. Enter your own for any other model to count its cost; use 0 for a model that runs on your own machine.</p>
+              <p className="text-[11px] text-muted">
+                US dollars per million tokens. Anthropic's are built in. Enter your own for any other model to count its cost; use 0 for a model that runs on
+                your own machine.
+              </p>
             </div>
             {prices.length > 0 && (
               <div className="flex flex-col gap-1.5">
@@ -461,7 +582,11 @@ function AiForm({ saved, onSaved }: { saved: AiSettingsView; onSaved: (v: AiSett
                       value={r.output}
                       onChange={(e) => setPrices(prices.map((x, j) => (j === i ? { ...x, output: e.target.value } : x)))}
                     />
-                    <Button tone="ghost" aria-label={`Remove the price for ${r.model || "this model"}`} onClick={() => setPrices(prices.filter((_, j) => j !== i))}>
+                    <Button
+                      tone="ghost"
+                      aria-label={`Remove the price for ${r.model || "this model"}`}
+                      onClick={() => setPrices(prices.filter((_, j) => j !== i))}
+                    >
                       Remove
                     </Button>
                   </div>
@@ -525,7 +650,13 @@ function TestResult({ r }: { r: AiTestResult }) {
     <div className="flex flex-col gap-1 text-[13px]">
       <p>
         <span className="text-muted">Answer: </span>
-        {r.reply ? <q className="text-fg">{r.reply}</q> : <span className="text-warn">{r.stop === "max_tokens" ? "No text: the model used its whole budget before answering." : "The model sent no text."}</span>}
+        {r.reply ? (
+          <q className="text-fg">{r.reply}</q>
+        ) : (
+          <span className="text-warn">
+            {r.stop === "max_tokens" ? "No text: the model used its whole budget before answering." : "The model sent no text."}
+          </span>
+        )}
       </p>
       <p className="text-xs text-muted">
         {TIER_LABEL[r.tier]} tier · <code className="font-mono">{r.model}</code> · {tokens(r.inputTokens)} in, {tokens(r.outputTokens)} out tokens ·{" "}
@@ -557,18 +688,21 @@ function UsagePanel({ usage }: { usage: AiUsage | null }) {
       </div>
       <p className="text-[13px]">
         <span className={over ? "font-medium text-danger" : ""}>{formatUsd(usage.spentUsd)}</span> of {formatUsd(usage.capUsd)}
-        {over ? ": the cap is reached, so AI is paused until next month or until you raise it" : ""}. {tokens(usage.calls)} call{usage.calls === 1 ? "" : "s"}, {tokens(usage.inputTokens)} tokens in, {tokens(usage.outputTokens)} out.
+        {over ? ": the cap is reached, so AI is paused until next month or until you raise it" : ""}. {tokens(usage.calls)} call{usage.calls === 1 ? "" : "s"},{" "}
+        {tokens(usage.inputTokens)} tokens in, {tokens(usage.outputTokens)} out.
       </p>
       {usage.unpricedCalls > 0 && (
         <p className="text-xs text-warn">
-          {tokens(usage.unpricedCalls)} call{usage.unpricedCalls === 1 ? " has" : "s have"} no known price. Their tokens are counted but not their cost, so the cap can't see them. Add a price for the model above.
+          {tokens(usage.unpricedCalls)} call{usage.unpricedCalls === 1 ? " has" : "s have"} no known price. Their tokens are counted but not their cost, so the
+          cap can't see them. Add a price for the model above.
         </p>
       )}
       {usage.byModel.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-xs text-muted">
           {usage.byModel.map((m) => (
             <li key={`${m.provider}:${m.model}`}>
-              <code className="font-mono text-fg">{m.model}</code>: {tokens(m.calls)} call{m.calls === 1 ? "" : "s"}, {tokens(m.inputTokens)} in, {tokens(m.outputTokens)} out
+              <code className="font-mono text-fg">{m.model}</code>: {tokens(m.calls)} call{m.calls === 1 ? "" : "s"}, {tokens(m.inputTokens)} in,{" "}
+              {tokens(m.outputTokens)} out
               {m.unpricedCalls === m.calls ? ", cost unknown" : `, ${formatUsd(m.costUsd)}`}
             </li>
           ))}

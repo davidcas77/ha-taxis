@@ -89,6 +89,20 @@ describe("closed button press descriptions", () => {
     expect(summarize([source("first")], [evidence("first", [possible, handler({ id: "other", match: "possible" })])])).toBe("2 possible matches");
   });
 
+  it("shows a verified press's enabled action ahead of inactive and possible handlers", () => {
+    const physical = (key: string) => {
+      const row = source(key);
+      row.gesture.physicalButton = 1;
+      return row;
+    };
+    expect(
+      summarize(
+        [physical("native"), physical("event")],
+        [evidence("native", [handler({ id: "inactive", enabled: false }), handler({ id: "unclear", match: "possible" })]), evidence("event", [handler()])],
+      ),
+    ).toBe("Configured action · Toggle · Desk light · 1 other trigger match · 1 possible match");
+  });
+
   it("does not promote one source's action when a shared handler resolves differently across sources", () => {
     const alternate = handler({ actions: [{ ...handler().actions[0], service: "light.turn_off", targets: [{ id: "light.hall", name: "Hall light" }] }] });
     expect(summarize([source("first"), source("second")], [evidence("first", [handler()]), evidence("second", [alternate])])).toBe(

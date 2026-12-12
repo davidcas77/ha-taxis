@@ -22,8 +22,10 @@ import { listKeyFor } from "../../shared/groups.ts";
 import { entityMatchesSection, isOrganizeEntityType, organizeEntityType } from "../../shared/organize.ts";
 import { sortRows, type SortValue } from "../../shared/sort.ts";
 import type { CategoryScope, EntityItem, FloorNode, Hierarchy } from "../../shared/types.ts";
+import { AutomationExplanation, automationState } from "./automation-explanation.tsx";
 import { AreaEditor, DeviceEditor, EntityEditor, FloorEditor, NewItemForm } from "./editors.tsx";
 import { GroupedList } from "./groups.tsx";
+import { HelperEvidence } from "./helper-evidence.tsx";
 import { CategoryDetail, LabelDetail, NewForm, categoryUsage, labelUsage } from "./labels.tsx";
 import { OrganizeTable } from "./lists.tsx";
 import { BlueprintRecords } from "./blueprints.tsx";
@@ -244,7 +246,25 @@ export function OrganizePage({ h, type, id, go }: { h: Hierarchy; type: Organize
                   <ViewSwitch view={view} onChange={choose} />
                 </div>
               )}
-              <ItemsPane key={type} h={h} type={type} id={id} select={select} headerActions={resetControl} />
+              <ItemsPane
+                key={type}
+                h={h}
+                type={type}
+                id={id}
+                select={select}
+                headerActions={
+                  type === "helpers" ? (
+                    <>
+                      <Button tone="ghost" onClick={() => go({ page: "parameters", tab: "helpers" })}>
+                        Open helper planner
+                      </Button>
+                      {resetControl}
+                    </>
+                  ) : (
+                    resetControl
+                  )
+                }
+              />
             </>
           )}
           details={
@@ -349,18 +369,34 @@ function rowsFor(h: Hierarchy, type: OrganizeType): { cols: Col[]; rows: Row[] }
           { key: "name", label: "Name" },
           { key: "id", label: "Entity id" },
           { key: "area", label: "Area" },
-          { key: "kind", label: "Kind" },
+          ...(type === "automations" ? [] : [{ key: "kind", label: "Kind" }]),
         ],
         rows: Object.values(h.entities)
           .filter((e) => entityMatchesSection(e, type))
-          .map((e: EntityItem) => ({
-            areaId: e.areaId,
-            id: e.entityId,
-            edited: `entity:${e.entityId}`,
-            search: `${e.name} ${e.entityId}`,
-            v: { name: e.name, id: e.entityId, area: areaName(e.areaId), kind: ROLE_LABEL[e.role] },
-            cells: { name: e.name, id: <code className="font-mono text-[11px]">{e.entityId}</code>, area: dash(areaName(e.areaId)), kind: ROLE_LABEL[e.role] },
-          })),
+          .map((e: EntityItem) => {
+            const kind = type === "automations" ? automationState(e) : ROLE_LABEL[e.role];
+            return {
+              areaId: e.areaId,
+              id: e.entityId,
+              edited: `entity:${e.entityId}`,
+              search: `${e.name} ${e.entityId} ${kind}`,
+              v: { name: e.name, id: e.entityId, area: areaName(e.areaId), kind },
+              cells: {
+                name:
+                  type === "automations" ? (
+                    <span className="min-w-0">
+                      <span className="block wrap-anywhere">{e.name}</span>
+                      <small className="block text-xs font-normal text-muted">{kind}</small>
+                    </span>
+                  ) : (
+                    e.name
+                  ),
+                id: <code className="font-mono text-[11px]">{e.entityId}</code>,
+                area: dash(areaName(e.areaId)),
+                kind,
+              },
+            };
+          }),
       };
     case "blueprints":
       return { cols: [], rows: [] };
@@ -795,8 +831,28 @@ function Properties({ h, type, id, go, clear }: { h: Hierarchy; type: OrganizeTy
       const d = h.devices[id];
       return d ? <DeviceEditor key={d.id} h={h} device={d} onClose={clear} /> : missing;
     }
-    case "automations":
-    case "helpers":
+    case "helpers": {
+      const e = h.entities[id];
+      return e && entityMatchesSection(e, type) ? (
+        <div className="flex min-w-0 flex-col gap-3">
+          <HelperEvidence h={h} entity={e} go={go} registry />
+          <RegistryDetails key={e.entityId} h={h} entity={e} close={clear} />
+        </div>
+      ) : (
+        missing
+      );
+    }
+    case "automations": {
+      const e = h.entities[id];
+      return e && entityMatchesSection(e, type) ? (
+        <div className="flex min-w-0 flex-col gap-3">
+          <AutomationExplanation key={`explanation:${e.entityId}`} h={h} entity={e} go={go} />
+          <RegistryDetails key={e.entityId} h={h} entity={e} close={clear} />
+        </div>
+      ) : (
+        missing
+      );
+    }
     case "entities": {
       const e = h.entities[id];
       return e && entityMatchesSection(e, type) ? <EntityEditor key={e.entityId} h={h} entity={e} onClose={clear} /> : missing;
@@ -813,6 +869,25 @@ function Properties({ h, type, id, go, clear }: { h: Hierarchy; type: OrganizeTy
       return c ? <CategoryDetail key={c.id} h={h} category={c} members={categoryUsage(h).get(`${scope}:${c.id}`) ?? []} onDeleted={clear} /> : missing;
     }
   }
+}
+
+function RegistryDetails({ h, entity, close }: { h: Hierarchy; entity: EntityItem; close: () => void }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details
+      className="min-w-0 rounded-lg border border-line bg-surface p-3"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
+    >
+      <summary className="cursor-pointer text-sm font-medium">{entity.inRegistry ? "Edit registry details" : "Registry details"}</summary>
+      {opened && (
+        <div className="mt-2">
+          <EntityEditor h={h} entity={entity} onClose={close} />
+        </div>
+      )}
+    </details>
+  );
 }
 
 // Taxis can't change zones yet, so this only shows them.

@@ -109,6 +109,29 @@ describe("button discovery across integrations", () => {
     expect(after.inventory.managed.some((map) => map.id === change.targetId)).toBe(true);
     expect(after.inventory.controls.find((control) => control.id === "device:strip")?.notes.join()).toContain("By output");
   });
+  it("leaves backup events and maintenance-only controls for the unsupported-device view", async () => {
+    const f = buttonFixture();
+    const backup = "event.backup_automatic_backup";
+    const maintenance = "button.integration_restart";
+    f.raw.devices.push({ id: "maintenance", name: "Button hub service tools" });
+    f.raw.entities.push(
+      { entity_id: backup, platform: "backup" },
+      { entity_id: maintenance, platform: "fixture", device_id: "maintenance", entity_category: "config" },
+      { entity_id: "sensor.integration_status", platform: "fixture", device_id: "maintenance" },
+      { entity_id: "event.backup_named_button", platform: "fixture" },
+    );
+    f.raw.states.push(
+      { entity_id: backup, state: "unknown", attributes: { friendly_name: "Automatic backup", event_types: ["completed", "failed"] } },
+      { entity_id: maintenance, state: "unknown" },
+      { entity_id: "event.backup_named_button", state: "unknown", attributes: { device_class: "button", event_types: ["single_press"] } },
+    );
+    const r = await f.read();
+    expect(r.inventory.controls.find(({ id }) => id === `entity:${backup}`)).toMatchObject({ gestures: [], maintenanceOnly: true });
+    expect(r.inventory.controls.find(({ id }) => id === "device:maintenance")).toMatchObject({ gestures: [], maintenanceOnly: true });
+    expect(r.inventory.controls.find(({ id }) => id === "entity:event.backup_named_button")?.gestures).toHaveLength(1);
+    const scoped = await discoverButtons(f.ha, f.rest, f.raw, f.hierarchy(), { only: new Set([`entity:${backup}`]) });
+    expect(scoped.inventory.controls[0].gestures.map(({ eventType }) => eventType)).toEqual(["completed", "failed"]);
+  });
   it("excludes Identify even when an integration leaves its category unset", async () => {
     const f = buttonFixture();
     const renamedIdentify = { entity_id: "button.renamed", id: "2".repeat(32), original_device_class: "identify", device_class: null };

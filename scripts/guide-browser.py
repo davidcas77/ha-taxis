@@ -387,7 +387,9 @@ class GuideRegression(unittest.TestCase):
         self.assertEqual(self.parameters["areas"]["kitchen"], {"hold_timeout": 3})
         self.assertEqual(self.parameters["house"], {"night_brightness": 11})
         self.assertEqual(self.posts, [])
-        self.page.locator("main").evaluate("(main) => { main.scrollTop = 0; }")
+        main = self.page.get_by_role("main")
+        expect(main).to_have_count(1)
+        main.evaluate("(main) => { main.scrollTop = 0; }")
         self.page.screenshot(path=str(screenshot_dir() / "room-automation-review.png"))
 
         light_helper = review.get_by_role("button", name=re.compile(r"^Add .*light.* to changes$", re.I))

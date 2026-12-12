@@ -8,13 +8,14 @@ import type { settingsStore } from "../settings.ts";
 
 const PAGE_HELP: Record<AssistantScope["page"], string> = {
   buttons:
-    "Buttons inventories physical remotes and HA button inputs across integrations. Supported gestures come from HA metadata. Existing automation matches distinguish exact from possible references. One managed automation per output combines different remotes, with per-trigger actions. Changes wait for Apply. The button AI review receives only selected control/mapping summaries and never modifies assignments.",
+    "Buttons inventories physical remotes and HA button inputs across integrations. Supported gestures come from HA metadata. Existing automation matches distinguish exact from possible references. One managed automation per output combines different remotes, with per-trigger actions. Taxis can show a direct edit preview for eligible changes or queue them for review in Changes, depending on settings and connection mode. Both paths require the user to confirm the change. The button AI review receives only selected control/mapping summaries and never modifies assignments.",
   areas: "Floors and areas show devices, entities, capability counts, naming and health. Counts and helper status are computed by rules.",
   guide:
-    "House guide uses room type and selected automation goals to assess equipment, helpers and setup. The user records room tests; Jev reviews typed notes only on request.",
+    "Home shows priority issues from Health and links to the affected records. Rooms opens the overview and automation records for each area. The House guide assesses equipment and helper requirements for the selected goals. The user records room tests and can ask Jev to review typed notes.",
   parameters:
     "Capabilities chooses counted sources per area. Helpers Overview shows canonical IDs/status; Details can add selected helper proposals to Changes. Create is a status, not an Apply button. Other tabs configure recipe parameters.",
-  organize: "Organize files spaces, devices, entities, labels and categories. Edits become proposed Changes; they are not live until Apply.",
+  organize:
+    "Organize manages spaces, devices, entities, labels and categories. The Helpers registry lists existing helpers and shows membership evidence when available. Depending on settings and connection mode, eligible edits can open a direct confirmation or be queued for review in Changes.",
   recipes:
     "Recipes prepare supported automations, blueprints and helpers. Pending proposals are not installed automations. This context does not read their YAML or installation status.",
   health:
@@ -22,7 +23,7 @@ const PAGE_HELP: Record<AssistantScope["page"], string> = {
   changes:
     "Changes contains pending edits. Review before/after and references in the Changes page; Apply is a separate explicit workflow with preflight checks. No assistant action queues or applies anything.",
   settings:
-    "Settings defines naming patterns, shared type words, aggregation markers, AI providers/models/keys and Jev settings. Never ask the user to paste a key into chat.",
+    "Settings defines naming patterns, shared type words, aggregation markers, AI providers, models, keys and Jev settings. Automatic Home ranking and local monitoring each have an opt-in switch. Never ask the user to paste a key into chat.",
   "ai-admin":
     "AI administration lists connected functions, model routing, triggers, shared data, limits and recent request metadata. Connections must be tested in Settings; configured does not mean verified.",
 };

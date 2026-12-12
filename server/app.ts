@@ -7,16 +7,20 @@ import { buttonReferenceStore } from "./buttons/reference-store.ts";
 import type { AppContext, AppDeps } from "./context.ts";
 import { requireTaxisHeader } from "./guard.ts";
 import { HaReader } from "./ha/reader.ts";
+import { HA_READ_ONLY, readOnlyHa, readOnlyRest } from "./ha/write-access.ts";
 import { isAllowedPeer, normalizePeer } from "./ingress.ts";
 import { jevLedger } from "./jev/ledger.ts";
 import { secretRedactor } from "./redact.ts";
 import { aiPageRoutes } from "./routes/ai.ts";
 import { applyRoutes } from "./routes/apply.ts";
+import { automationExplanationRoutes } from "./routes/automation-explanation.ts";
 import { changeRoutes } from "./routes/changes.ts";
 import { directSettingsRoutes } from "./routes/direct-settings.ts";
+import { floorPlanRoutes } from "./routes/floor-plan.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { hierarchyRoutes } from "./routes/hierarchy.ts";
 import { jevPageRoutes } from "./routes/jev.ts";
+import { nightRouteDraftRoutes } from "./routes/night-route-draft.ts";
 import { referenceRoutes } from "./routes/references.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { uiRoutes } from "./routes/ui.ts";
@@ -33,11 +37,19 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   const token = deps.target.ok ? deps.target.target.token : undefined;
   const redact = secretRedactor(token, deps.settings);
   const aiUsage = aiLedger(deps.db);
+  const homeAssistantWrites = deps.homeAssistantWrites !== false;
+  const ha = !homeAssistantWrites && deps.ha ? readOnlyHa(deps.ha) : deps.ha;
+  const rest = !homeAssistantWrites && deps.rest ? readOnlyRest(deps.rest) : deps.rest;
+  const settings = homeAssistantWrites ? deps.settings : { ...deps.settings, general: () => ({ reviewChangesBeforeApplying: true }) };
   const ctx: AppContext = {
     ...deps,
+    ha,
+    rest,
+    settings,
+    homeAssistantWrites,
     reader: new HaReader({
-      ha: deps.ha,
-      rest: deps.rest,
+      ha,
+      rest,
       notConfigured: deps.target.ok ? "Home Assistant is not configured." : deps.target.reason,
       clock: deps.clock,
       logger: deps.logger,
@@ -69,6 +81,9 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   // website can't add: a simple guard against cross-site requests.
   app.use("/api/*", requireTaxisHeader);
   app.use("/api/settings/*", settingsConcurrency(deps.db));
+  if (!homeAssistantWrites) {
+    app.on("POST", ["/api/apply", "/api/direct-changes", "/api/direct-settings"], (c) => c.json({ ok: false, error: HA_READ_ONLY }, 403));
+  }
 
   app.onError((e, c) => {
     deps.logger.error(`Request ${c.req.method} ${c.req.path} failed`, e);
@@ -76,6 +91,9 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   });
 
   app.route("/api", healthRoutes(ctx));
+  app.route("/api", floorPlanRoutes(ctx));
+  app.route("/api", nightRouteDraftRoutes(ctx));
+  app.route("/api", automationExplanationRoutes(ctx));
   app.route("/api", hierarchyRoutes(ctx));
   app.route("/api", changeRoutes(ctx));
   app.route("/api", directSettingsRoutes(ctx));

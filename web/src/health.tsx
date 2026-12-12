@@ -20,6 +20,8 @@ import { organizeEntityType } from "../../shared/organize.ts";
 import { api } from "./api.ts";
 import { RECIPES, SETTINGS, useTaxis, type Route } from "./state.tsx";
 import { DataTable, type Column } from "./data-table.tsx";
+import { groupMissingReferences, HEALTH_SEVERITY_RANK, homeAssistantFindingPath, type FindingRow } from "./health-findings.ts";
+import { HealthRepairsPanel, HealthRepairsProvider, useHealthRepairs } from "./health-repairs.tsx";
 import { timeAgo } from "./time.ts";
 import { Badge, Button, EmptyState, Page, PageHeader, TONE_TEXT, Toolbar, inputClass, toneOfSeverity } from "./ui.tsx";
 
@@ -74,7 +76,11 @@ export function HealthProvider({ children }: { children: ReactNode }) {
   const want = useCallback(() => setWanted(true), []);
   const refresh = useCallback(() => load(true), [load]);
   const value = useMemo(() => ({ report, loading, error, options, setOptions, refresh, want }), [report, loading, error, options, refresh, want]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <HealthRepairsProvider>{children}</HealthRepairsProvider>
+    </Ctx.Provider>
+  );
 }
 
 export function useHealth(): HealthContext {
@@ -116,7 +122,6 @@ function entityRoute(h: Hierarchy, id: string): Route | null {
   return e.areaId ? { page: "areas", sel: { kind: "area", id: e.areaId }, tab: "devices-entities" } : { page: "organize", type: organizeEntityType(e), id };
 }
 
-const RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
 const ICON = { error: OctagonAlert, warning: AlertTriangle, info: Info } as const;
 
 export function SeverityBadge({ severity }: { severity: Severity }) {
@@ -132,7 +137,8 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 // The table of findings, used by the page and by an area's Health tab.
 // ---------------------------------------------------------------------------
 
-function subjectOf(f: HealthFinding): string {
+function subjectOf(f: FindingRow): string {
+  if (f.related) return `${f.related.length} items`;
   if (f.item) return f.item.name;
   return f.entity ?? "";
 }
@@ -151,20 +157,26 @@ export function FindingsTable({
   search?: { value: string; onChange: (value: string) => void; placeholder?: string; label?: string };
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const rows = useMemo(() => groupMissingReferences(findings), [findings]);
   const flip = (id: string) =>
     setOpen((o) => {
       const n = new Set(o);
       if (!n.delete(id)) n.add(id);
       return n;
     });
-  const columns: Column<HealthFinding>[] = [
+  const areasOf = (f: FindingRow) => [...new Set((f.related ?? [f]).flatMap((finding) => (finding.area ? [finding.area] : [])))];
+  const areaNames = (f: FindingRow) =>
+    areasOf(f)
+      .map((id) => h.areas[id]?.name ?? id)
+      .join(", ");
+  const columns: Column<FindingRow>[] = [
     {
       id: "severity",
       header: "Severity",
       priority: 1,
       nowrap: true,
       minWidth: 96,
-      sort: (f) => RANK[f.severity],
+      sort: (f) => HEALTH_SEVERITY_RANK[f.severity],
       cell: (f) => <SeverityBadge severity={f.severity} />,
     },
     {
@@ -184,23 +196,32 @@ export function FindingsTable({
             header: "Area",
             priority: 2,
             minWidth: 110,
-            sort: (f: HealthFinding) => (f.area ? (h.areas[f.area]?.name ?? f.area) : null),
-            text: (f: HealthFinding) => (f.area ? (h.areas[f.area]?.name ?? f.area) : ""),
-            cell: (f: HealthFinding) => {
-              const area = f.area ? h.areas[f.area] : undefined;
-              return area ? (
-                <button
-                  type="button"
-                  className="text-left text-accent hover:underline"
-                  onClick={() => go({ page: "areas", sel: { kind: "area", id: area.id }, tab: "overview" })}
-                >
-                  {area.name}
-                </button>
+            sort: (f: FindingRow) => areaNames(f) || null,
+            text: areaNames,
+            cell: (f: FindingRow) => {
+              const ids = areasOf(f);
+              return ids.length > 0 ? (
+                <div className="flex flex-col items-start gap-0.5">
+                  {ids.map((id) =>
+                    h.areas[id] ? (
+                      <button
+                        key={id}
+                        type="button"
+                        className="text-left text-accent hover:underline"
+                        onClick={() => go({ page: "areas", sel: { kind: "area", id }, tab: "overview" })}
+                      >
+                        {h.areas[id].name}
+                      </button>
+                    ) : (
+                      <span key={id}>{id}</span>
+                    ),
+                  )}
+                </div>
               ) : (
                 <span className="text-muted">–</span>
               );
             },
-          } satisfies Column<HealthFinding>,
+          } satisfies Column<FindingRow>,
         ]
       : []),
     {
@@ -216,7 +237,7 @@ export function FindingsTable({
         return (
           <button type="button" aria-expanded={expanded} onClick={() => flip(f.id)} className="flex items-start gap-1 text-left hover:text-accent">
             <Chevron className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            <span>{f.title}</span>
+            <span className={f.related ? "break-all" : undefined}>{f.title}</span>
           </button>
         );
       },
@@ -230,7 +251,9 @@ export function FindingsTable({
       truncate: true,
       sort: (f) => subjectOf(f),
       text: (f) => subjectOf(f),
-      cell: (f) => <span className="text-xs text-muted">{f.item ? f.item.name : f.entity ? <code className="font-mono">{f.entity}</code> : null}</span>,
+      cell: (f) => (
+        <span className="text-xs text-muted">{f.related || f.item ? subjectOf(f) : f.entity ? <code className="font-mono">{f.entity}</code> : null}</span>
+      ),
     },
   ];
   return (
@@ -238,7 +261,7 @@ export function FindingsTable({
       id={showArea ? "health-findings" : "health-findings-area"}
       label="Findings"
       search={search}
-      rows={findings}
+      rows={rows}
       rowKey={(f) => f.id}
       columns={columns}
       defaultSort={{ key: "severity", dir: "asc" }}
@@ -246,7 +269,25 @@ export function FindingsTable({
       rowDetail={(f) =>
         open.has(f.id) ? (
           <div className="bg-sunken/50 px-3 pb-3 pt-1">
-            <FindingDetail h={h} f={f} go={go} />
+            {f.related ? (
+              <div className="flex max-w-[80ch] flex-col gap-2">
+                <p>{f.detail}</p>
+                <ul aria-label="Affected items" className="divide-y divide-line">
+                  {f.related.map((finding) => (
+                    <li key={finding.id} className="flex flex-col gap-2 py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SeverityBadge severity={finding.severity} />
+                        <span className="font-medium">{finding.item?.name}</span>
+                        {finding.area && h.areas[finding.area] && <span className="text-xs text-muted">{h.areas[finding.area].name}</span>}
+                      </div>
+                      <FindingDetail h={h} f={finding} go={go} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <FindingDetail h={h} f={f} go={go} />
+            )}
           </div>
         ) : null
       }
@@ -258,14 +299,35 @@ function FindingDetail({ h, f, go }: { h: Hierarchy; f: HealthFinding; go: (r: R
   const { propose, busy } = useTaxis();
   const entities = f.entities ?? (f.entity ? [f.entity] : []);
   const fix = f.fix;
+  const itemEntity = f.item?.entityId ? h.entities[f.item.entityId] : undefined;
+  const haPath =
+    f.item && typeof window !== "undefined" && window.location.pathname.startsWith("/api/hassio_ingress/") ? homeAssistantFindingPath(f.item) : null;
   return (
     <div className="flex max-w-[80ch] flex-col gap-2">
       <p>{f.detail}</p>
       {f.item && (
-        <p className="text-xs text-muted">
-          {f.item.kind[0].toUpperCase() + f.item.kind.slice(1)} “{f.item.name}”{f.item.entityId && <code className="ml-1 font-mono">{f.item.entityId}</code>}.
-          Edit it in Home Assistant.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+          <span>
+            {f.item.kind[0].toUpperCase() + f.item.kind.slice(1)} “{f.item.name}”{f.item.entityId && <code className="ml-1 font-mono">{f.item.entityId}</code>}.
+            {!haPath && " Edit it in Home Assistant."}
+          </span>
+          {haPath ? (
+            <a className="text-accent hover:underline" href={haPath} target="_blank" rel="noreferrer" aria-label={`Open ${f.item.name} in Home Assistant`}>
+              Open in Home Assistant
+            </a>
+          ) : (
+            itemEntity && (
+              <button
+                type="button"
+                className="text-accent hover:underline"
+                onClick={() => go({ page: "organize", type: organizeEntityType(itemEntity), id: itemEntity.entityId })}
+                aria-label={`Find ${f.item.name} in Taxis`}
+              >
+                Find in Taxis
+              </button>
+            )
+          )}
+        </div>
       )}
       {entities.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-xs">
@@ -313,6 +375,7 @@ const NOTE =
 
 export function HealthPage({ h, go, initialCheck = "all" }: { h: Hierarchy; go: (r: Route) => void; initialCheck?: HealthCheck | "all" }) {
   const { report, loading, error, options, setOptions, refresh } = useHealth();
+  const { result: repairs, loading: repairsLoading, refresh: refreshRepairs } = useHealthRepairs();
   const [severity, setSeverity] = useState<Severity | "all">("all");
   const [check, setCheck] = useState(initialCheck);
   const [area, setArea] = useState<string>("all");
@@ -346,13 +409,21 @@ export function HealthPage({ h, go, initialCheck = "all" }: { h: Hierarchy; go: 
         actions={
           <>
             {report && <span className="text-xs text-muted">Checked {timeAgo(report.generatedAt)}</span>}
-            <Button onClick={() => void refresh()} disabled={loading}>
+            <Button
+              onClick={() => {
+                void refresh();
+                void refreshRepairs();
+              }}
+              disabled={loading}
+            >
               {loading ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
               Check again
             </Button>
           </>
         }
       />
+
+      <HealthRepairsPanel result={repairs} loading={repairsLoading} />
 
       {error && (
         <p role="alert" className="text-[13px] text-danger">

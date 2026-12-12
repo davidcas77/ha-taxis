@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AskTaxis } from "./assistant.tsx";
 import { AutomationsPage } from "./automations.tsx";
 import { ChangesPage } from "./changes.tsx";
+import { FloorPlanPanel } from "./floor-plan.tsx";
 import { GuidePage } from "./guide.tsx";
 import { HealthPage, HealthProvider, useHealthCounts } from "./health.tsx";
 import { rememberHomeRoom } from "./home-room-memory.ts";
@@ -36,7 +37,7 @@ import { SettingsPage } from "./settings-page.tsx";
 import { SearchResults, SpaceTree, SpaceView, type Filters } from "./spaces.tsx";
 import { useStoredFlag } from "./storage.ts";
 import { TaxisProvider, useNotices, useRoute, useTaxis, type Route, type Selection } from "./state.tsx";
-import { Page, PageHeader, pageMainClass } from "./ui.tsx";
+import { Button, Page, PageHeader, pageMainClass } from "./ui.tsx";
 
 export function App() {
   return (
@@ -64,6 +65,30 @@ function Shell() {
   const buttonsOpen = page === "automations" && route.tab === "buttons";
   const roomId = page === "guide" ? route.areaId : null;
   const [roomContext, setRoomContext] = useState(roomId);
+  const [floorPlanRoom, setFloorPlanRoom] = useState<string | null>(null);
+  const [jumpToPlan, setJumpToPlan] = useState(false);
+  const selectedArea = page === "guide" ? roomId : page === "areas" && route.sel.kind === "area" ? route.sel.id : null;
+  const returnToPlan = Boolean(floorPlanRoom && selectedArea === floorPlanRoom);
+  const showFloorPlan = () => {
+    if (page !== "rooms") go(ROOMS);
+    setJumpToPlan(true);
+  };
+  const openFromFloorPlan = (destination: Route) => {
+    setFloorPlanRoom(
+      destination.page === "guide" ? destination.areaId : destination.page === "areas" && destination.sel.kind === "area" ? destination.sel.id : null,
+    );
+    go(destination);
+  };
+  useEffect(() => {
+    if (page !== "rooms" && !returnToPlan) setFloorPlanRoom(null);
+  }, [page, returnToPlan]);
+  useEffect(() => {
+    if (page !== "rooms" || !jumpToPlan) return;
+    const floorPlan = document.getElementById("room-floor-plan");
+    floorPlan?.focus({ preventScroll: true });
+    floorPlan?.scrollIntoView({ block: "start" });
+    setJumpToPlan(false);
+  }, [page, jumpToPlan]);
   const roomExists = roomId !== null && Boolean(hierarchy?.areas[roomId]);
   useEffect(() => {
     if (page === "guide" || page === "rooms") setRoomContext(roomId);
@@ -85,41 +110,48 @@ function Shell() {
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className="shrink-0 border-b border-line bg-surface">
-        <div className="grid min-w-0 grid-cols-[1fr_auto] items-center gap-x-3 px-3 pt-1.5 md:grid-cols-[auto_minmax(0,1fr)_auto] md:px-4 md:py-1.5">
+        <div className="grid min-w-0 grid-cols-[1fr_auto_auto] items-center gap-x-2 px-3 pt-1.5 md:grid-cols-[auto_minmax(0,1fr)_auto_auto] md:px-4 md:py-1.5">
           <div className="flex items-center gap-1.5">
             <Layers className="size-5 text-accent" aria-hidden />
             <span className="text-base font-semibold tracking-tight">Taxis</span>
           </div>
-          <nav
-            aria-label="Pages"
-            className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-0.5 md:col-span-1 md:col-start-2 md:row-start-1 md:gap-x-1"
-          >
-            <NavButton active={page === "guide" && !roomId} onClick={() => go(GUIDE)}>
-              <House className={`${iconClass} hidden sm:block`} aria-hidden />
-              Home
-            </NavButton>
-            <NavButton active={page === "rooms" || Boolean(roomId)} onClick={() => go(ROOMS)}>
-              <MapPin className={`${iconClass} hidden sm:block`} aria-hidden />
-              Rooms
-            </NavButton>
-            <NavButton active={page === "organize" && route.type === "devices"} onClick={() => go({ page: "organize", type: "devices", id: null })}>
-              <Cpu className={`${iconClass} hidden sm:block`} aria-hidden />
-              Devices
-            </NavButton>
-            <NavButton active={page === "organize" && route.type === "entities"} onClick={() => go({ page: "organize", type: "entities", id: null })}>
-              <List className={`${iconClass} hidden sm:block`} aria-hidden />
-              Entities
-            </NavButton>
-            <NavButton active={buttonsOpen} onClick={() => go(buttonsOpen ? route : BUTTONS)}>
-              <MousePointerClick className={`${iconClass} hidden sm:block`} aria-hidden />
-              Buttons
-            </NavButton>
-            <NavButton active={page === "changes"} onClick={() => go({ page: "changes" })}>
-              <GitPullRequestArrow className={`${iconClass} hidden sm:block`} aria-hidden />
-              Changes
-              {changes.length > 0 && <Count tone="warn">{changes.length}</Count>}
-            </NavButton>
-            <div className="ml-auto flex shrink-0 items-center gap-x-0.5 md:gap-x-1">
+          <nav aria-label="Pages" className="contents">
+            <div className="col-span-3 col-start-1 row-start-2 grid min-w-0 grid-cols-[repeat(4,auto)] items-center justify-start gap-x-0.5 md:col-span-1 md:col-start-2 md:row-start-1 md:gap-x-1 lg:flex">
+              <NavButton active={page === "guide" && !roomId} onClick={() => go(GUIDE)}>
+                <House className={`${iconClass} hidden sm:block`} aria-hidden />
+                Home
+              </NavButton>
+              <NavButton active={page === "rooms" || Boolean(roomId)} onClick={() => go(ROOMS)}>
+                <MapPin className={`${iconClass} hidden sm:block`} aria-hidden />
+                Rooms
+              </NavButton>
+              <NavButton active={page === "organize" && route.type === "automations"} onClick={() => go({ page: "organize", type: "automations", id: null })}>
+                <Workflow className={`${iconClass} hidden sm:block`} aria-hidden />
+                Automations
+              </NavButton>
+              <NavButton active={page === "changes"} onClick={() => go({ page: "changes" })}>
+                <GitPullRequestArrow className={`${iconClass} hidden sm:block`} aria-hidden />
+                Changes
+                {changes.length > 0 && <Count tone="warn">{changes.length}</Count>}
+              </NavButton>
+              <NavButton compact active={page === "organize" && route.type === "devices"} onClick={() => go({ page: "organize", type: "devices", id: null })}>
+                <Cpu className={`${iconClass} hidden sm:block`} aria-hidden />
+                Devices
+              </NavButton>
+              <NavButton compact active={page === "organize" && route.type === "entities"} onClick={() => go({ page: "organize", type: "entities", id: null })}>
+                <List className={`${iconClass} hidden sm:block`} aria-hidden />
+                Entities
+              </NavButton>
+              <NavButton compact active={buttonsOpen} onClick={() => go(buttonsOpen ? route : BUTTONS)}>
+                <MousePointerClick className={`${iconClass} hidden sm:block`} aria-hidden />
+                Buttons
+              </NavButton>
+              <NavButton compact active={page === "organize" && route.type === "helpers"} onClick={() => go({ page: "organize", type: "helpers", id: null })}>
+                <SlidersHorizontal className={`${iconClass} hidden sm:block`} aria-hidden />
+                Helpers
+              </NavButton>
+            </div>
+            <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-x-0.5 md:col-start-3 md:gap-x-1">
               <ToolsNavigation route={route} go={go} />
               <NavButton active={page === "settings"} onClick={() => go(page === "settings" ? route : SETTINGS)} label="Settings">
                 <Settings className={iconClass} aria-hidden />
@@ -132,7 +164,7 @@ function Shell() {
             disabled={loading}
             aria-label="Refresh"
             title="Read Home Assistant again"
-            className="col-start-2 row-start-1 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2 py-1 text-[13px] hover:bg-sunken disabled:opacity-60 md:col-start-3"
+            className="col-start-3 row-start-1 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2 py-1 text-[13px] hover:bg-sunken disabled:opacity-60 md:col-start-4"
           >
             {loading ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
             <span className="hidden sm:inline">Refresh</span>
@@ -140,16 +172,28 @@ function Shell() {
         </div>
       </header>
 
-      {returnRoom && (
-        <div className="shrink-0 border-b border-line bg-surface px-3 md:px-4">
-          <button
-            type="button"
-            className="inline-flex max-w-full items-center gap-1.5 rounded-md py-2 text-[13px] font-medium text-accent hover:underline"
-            onClick={() => go({ page: "guide", areaId: returnRoom.id })}
-          >
-            <ArrowLeft className={iconClass} aria-hidden />
-            <span className="truncate">Back to {returnRoom.name}</span>
-          </button>
+      {(returnRoom || returnToPlan) && (
+        <div className="flex shrink-0 flex-wrap gap-x-4 border-b border-line bg-surface px-3 md:px-4">
+          {returnRoom && (
+            <button
+              type="button"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-md py-2 text-[13px] font-medium text-accent hover:underline"
+              onClick={() => go({ page: "guide", areaId: returnRoom.id })}
+            >
+              <ArrowLeft className={iconClass} aria-hidden />
+              <span className="truncate">Back to {returnRoom.name}</span>
+            </button>
+          )}
+          {returnToPlan && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-md py-2 text-[13px] font-medium text-accent hover:underline"
+              onClick={showFloorPlan}
+            >
+              <ArrowLeft className={iconClass} aria-hidden />
+              Back to floor plan
+            </button>
+          )}
         </div>
       )}
 
@@ -188,12 +232,7 @@ function Shell() {
         </div>
       ) : route.page === "guide" ? (
         <GuidePage h={hierarchy} areaId={route.areaId} go={go} />
-      ) : route.page === "rooms" ? (
-        <Page width="4xl">
-          <PageHeader title="Rooms" icon={<MapPin className="size-5 text-accent" aria-hidden />} />
-          <RoomChooser h={hierarchy} go={go} />
-        </Page>
-      ) : route.page === "organize" ? (
+      ) : route.page === "rooms" ? null : route.page === "organize" ? (
         <OrganizePage h={hierarchy} type={route.type} id={route.id} go={go} />
       ) : route.page === "automations" ? (
         <AutomationsPage h={hierarchy} tab={route.tab} controlId={route.controlId} go={go} />
@@ -241,6 +280,19 @@ function Shell() {
           </main>
         </div>
       )}
+      {hierarchy && (
+        <div className={page === "rooms" ? "contents" : "hidden"}>
+          <Page width="4xl">
+            <PageHeader
+              title="Rooms"
+              icon={<MapPin className="size-5 text-accent" aria-hidden />}
+              actions={<Button onClick={showFloorPlan}>Floor plan</Button>}
+            />
+            {page === "rooms" && <RoomChooser h={hierarchy} go={go} />}
+            <FloorPlanPanel h={hierarchy} go={openFromFloorPlan} />
+          </Page>
+        </div>
+      )}
       <AskTaxis route={route} h={hierarchy} open={assistantOpen} setOpen={setAssistantOpen} go={go} />
     </div>
   );
@@ -278,7 +330,7 @@ const TOOLS = [
   { label: "Health", icon: HeartPulse, route: { page: "health" } },
 ] satisfies { label: string; icon: typeof MapPin; route: Route }[];
 
-const navButtonClass = "inline-flex min-h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[13px] sm:min-h-8 sm:gap-1.5 sm:px-2.5";
+const navButtonClass = "shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[13px] sm:gap-1.5 sm:px-2.5";
 
 function navButtonTone(active: boolean) {
   return active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-sunken hover:text-fg";
@@ -307,7 +359,10 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
   const isActive = (target: Route) => {
     if (route.page !== target.page) return false;
     if (route.page === "automations") return target.page === "automations" && route.tab === target.tab;
-    return route.page !== "organize" || (route.type !== "devices" && route.type !== "entities");
+    if (route.page === "organize" && target.page === "organize") {
+      return target.type === "labels" ? !["devices", "entities", "automations", "helpers"].includes(route.type) : route.type === target.type;
+    }
+    return true;
   };
   const closeAndFocus = () => {
     setOpen(false);
@@ -331,7 +386,7 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
         aria-expanded={open}
         aria-controls="tools-navigation"
         onClick={() => setOpen(!open)}
-        className={`${navButtonClass} ${navButtonTone(open || TOOLS.some((tool) => isActive(tool.route)))}`}
+        className={`inline-flex min-h-10 sm:min-h-8 ${navButtonClass} ${navButtonTone(open || TOOLS.some((tool) => isActive(tool.route)))}`}
       >
         <Wrench className={`${iconClass} hidden sm:block`} aria-hidden />
         Tools
@@ -343,7 +398,7 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
         role="group"
         aria-label="Tools pages"
         hidden={!open}
-        className="absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-line bg-surface p-1 shadow-lg"
+        className="absolute right-0 top-full z-30 mt-1 max-h-[75dvh] w-48 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg"
       >
         {TOOLS.map(({ label, icon: Icon, route: target }) => {
           const active = isActive(target);
@@ -369,7 +424,19 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
   );
 }
 
-function NavButton({ active, onClick, label, children }: { active: boolean; onClick: () => void; label?: string; children: ReactNode }) {
+function NavButton({
+  active,
+  onClick,
+  label,
+  children,
+  compact = false,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label?: string;
+  children: ReactNode;
+  compact?: boolean;
+}) {
   return (
     <button
       type="button"
@@ -377,7 +444,7 @@ function NavButton({ active, onClick, label, children }: { active: boolean; onCl
       aria-current={active ? "page" : undefined}
       aria-label={label}
       title={label}
-      className={`${navButtonClass} ${navButtonTone(active)}`}
+      className={`inline-flex ${compact ? "min-h-8" : "min-h-10 sm:min-h-8"} ${navButtonClass} ${navButtonTone(active)}`}
     >
       {children}
     </button>

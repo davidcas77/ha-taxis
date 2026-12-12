@@ -1,6 +1,8 @@
 import { BLUEPRINT_PATH_RE, SCRIPT_PATHS } from "../../shared/blueprints.ts";
+import { NEON_PLAN_ID } from "../../shared/floor-plan.ts";
 import { DAY_KEYS, MAX_RANGES_PER_DAY } from "../../shared/periods.ts";
 import { isAqaraH2Probe } from "./aqara-h2-probe.ts";
+import { assertAutomationTracePayload } from "./trace-commands.ts";
 
 // Minimal Home Assistant WebSocket client.
 // https://developers.home-assistant.io/docs/api/websocket
@@ -62,6 +64,11 @@ export const READ_COMMANDS = new Set([
   // (domain, title, state, reason, disabled_by); only those fields are kept
   // (server/model/hierarchy.ts). Never an entry's settings: the list has none.
   "config_entries/get",
+  "repairs/list_issues",
+  "trace/list",
+  "trace/get",
+  "neonplan3d/plans/list",
+  "neonplan3d/building/get",
 ]);
 
 export function assertReadCommand(type: string, payload: Record<string, unknown> = {}): void {
@@ -70,6 +77,14 @@ export function assertReadCommand(type: string, payload: Record<string, unknown>
   }
   if (type === "blueprint/substitute" && !isAqaraH2Probe(payload))
     throw new Error("Refusing to substitute a blueprint outside the fixed Aqara H2 router check.");
+  if (type === "repairs/list_issues" && Object.keys(payload).length > 0) throw new Error("Refusing to send extra fields with the Home Assistant Repairs list.");
+  if (type === "trace/list" || type === "trace/get") assertAutomationTracePayload(type, payload);
+  if (type === "neonplan3d/plans/list" && Reflect.ownKeys(payload).length) throw new Error("Refusing to send extra fields with the NeonPlan plans list.");
+  if (
+    type === "neonplan3d/building/get" &&
+    (Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "plan") || typeof payload.plan !== "string" || !NEON_PLAN_ID.test(payload.plan))
+  )
+    throw new Error("Refusing to read a NeonPlan building without a valid explicit plan ID.");
 }
 
 // Edits Apply can make: registry edits from the change list, and dashboard

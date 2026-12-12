@@ -148,6 +148,7 @@ export class HaReader {
   // interleave their writes, and an edit folded into a change being applied would
   // be lost when that change is marked done.
   private applying = false;
+  private applyVersion = 0;
 
   /** The stored configs every page shares. */
   readonly configs: ConfigCache;
@@ -162,10 +163,18 @@ export class HaReader {
     return this.applying;
   }
 
+  /** A background read can be discarded if Apply starts while it is in flight. */
+  backgroundReadGuard(): (() => boolean) | null {
+    if (this.applying) return null;
+    const version = this.applyVersion;
+    return () => !this.applying && version === this.applyVersion;
+  }
+
   /** True when this caller now holds the lock; false when an Apply is running. */
   tryBeginApply(): boolean {
     if (this.applying) return false;
     this.applying = true;
+    this.applyVersion += 1;
     return true;
   }
 

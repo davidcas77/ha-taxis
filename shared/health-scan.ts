@@ -17,6 +17,8 @@
 //   - the value of `action`, `service` and `perform_action` names a service
 //     (`light.turn_on`), not an entity, and is never read as one; nor are
 //     `alias`, `description` and `id`.
+//   - known trigger and condition names are skipped in their selector fields.
+//     The same strings can still name entities in targets, keys or templates.
 //
 // A reference can still be missed (an id built by a template) or, rarely,
 // invented (a template that prints text shaped like an id). The checks that use
@@ -128,6 +130,7 @@ export function entityIdsIn(config: unknown, domains: ReadonlySet<string>): Set<
     } else if (isObject(v)) {
       for (const [k, x] of Object.entries(v)) {
         add(k);
+        if (((k === "trigger" || k === "platform") && x === "event.received") || (k === "condition" && x === "switch.is_on")) continue;
         walk(x, k);
       }
     }

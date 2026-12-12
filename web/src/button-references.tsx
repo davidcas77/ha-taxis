@@ -9,6 +9,8 @@ import { confirmDraftNavigation, useDraftGuard } from "./draft-guard.ts";
 import { useNotify } from "./state.tsx";
 import { Button, ConfirmAction, inputClass } from "./ui.tsx";
 
+type SourcedNote = ButtonReference & { controlId: string };
+
 type ServiceLabel = (service: string, hasTarget: boolean) => string;
 
 export function ButtonReferences({
@@ -23,8 +25,8 @@ export function ButtonReferences({
   serviceLabel: ServiceLabel;
 }) {
   const notify = useNotify();
-  const [notes, setNotes] = useState<ButtonReference[] | null>(null);
-  const [editor, setEditor] = useState<ButtonReference | "new" | null>(null);
+  const [notes, setNotes] = useState<SourcedNote[] | null>(null);
+  const [editor, setEditor] = useState<SourcedNote | "new" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -35,44 +37,52 @@ export function ButtonReferences({
       mounted.current = false;
     };
   }, []);
+  const companionId = control.companionControl?.id;
   useEffect(() => {
     let current = true;
-    void api.buttonReferences(control.id).then((response) => {
+    const ids = companionId ? [control.id, companionId] : [control.id];
+    void Promise.all(ids.map(async (controlId) => ({ controlId, response: await api.buttonReferences(controlId) }))).then((results) => {
       if (!current) return;
-      if (response.ok) setNotes(response.references);
-      setProblem(response.ok ? null : response.error);
+      const successful = results.flatMap(({ controlId, response }) => (response.ok ? response.references.map((note) => ({ ...note, controlId })) : []));
+      const errors = results.flatMap(({ response }) => (response.ok ? [] : [response.error]));
+      setNotes(results.every(({ response }) => !response.ok) ? null : successful);
+      setProblem(errors.join(" ") || null);
     });
     return () => {
       current = false;
     };
-  }, [control.id, refresh]);
+  }, [control.id, companionId, refresh]);
 
-  const applyResponse = (response: Awaited<ReturnType<typeof api.buttonReferences>>, message: string) => {
+  const applyResponse = (controlId: string, response: Awaited<ReturnType<typeof api.buttonReferences>>, message: string) => {
     if (!mounted.current) return false;
     if (!response.ok) {
       setProblem(response.error);
       return false;
     }
-    setNotes(response.references);
+    setNotes((previous) => [
+      ...(previous ?? []).filter((note) => note.controlId !== controlId),
+      ...response.references.map((note) => ({ ...note, controlId })),
+    ]);
     notify({ tone: "ok", text: message });
     return true;
   };
 
-  const save = async (value: ButtonReferenceInput, current: ButtonReference | null) => {
+  const save = async (value: ButtonReferenceInput, current: SourcedNote | null) => {
     setBusy(true);
     setProblem(null);
     try {
-      return applyResponse(await api.saveButtonReference(control.id, value, current), "Button note saved in Taxis.");
+      const controlId = current?.controlId ?? control.id;
+      return applyResponse(controlId, await api.saveButtonReference(controlId, value, current), "Button note saved in Taxis.");
     } finally {
       if (mounted.current) setBusy(false);
     }
   };
 
-  const remove = async (record: ButtonReference) => {
+  const remove = async (record: SourcedNote) => {
     setBusy(true);
     setProblem(null);
     try {
-      applyResponse(await api.deleteButtonReference(control.id, record), "Button note removed.");
+      applyResponse(record.controlId, await api.deleteButtonReference(record.controlId, record), "Button note removed.");
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -97,10 +107,11 @@ export function ButtonReferences({
       {notes && notes.length > 0 && (
         <ul aria-label="Saved button notes" className="divide-y divide-line">
           {notes.map((note) => (
-            <li key={note.id} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
+            <li key={`${note.controlId}:${note.id}`} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
               <div className="min-w-0 flex-1">
                 <p className="wrap-anywhere font-medium">
                   {note.button} · {note.press}
+                  {note.controlId === companionId && <span className="font-normal text-muted"> · Aqara Lanlink</span>}
                 </p>
                 {note.action.kind === "custom" ? (
                   <p className="wrap-anywhere whitespace-pre-wrap text-xs text-muted">{note.action.description}</p>
@@ -138,7 +149,7 @@ export function ButtonReferences({
           current={editor === "new" ? null : editor}
           busy={busy}
           serviceLabel={serviceLabel}
-          onSave={save}
+          onSave={(value) => save(value, editor === "new" ? null : editor)}
           onClose={() => {
             setEditor(null);
             setProblem(null);
@@ -183,7 +194,7 @@ function ReferenceEditor({
   inventory: ButtonInventory;
   current: ButtonReference | null;
   busy: boolean;
-  onSave: (value: ButtonReferenceInput, current: ButtonReference | null) => Promise<boolean>;
+  onSave: (value: ButtonReferenceInput) => Promise<boolean>;
   onClose: () => void;
   serviceLabel: ServiceLabel;
 }) {
@@ -235,7 +246,7 @@ function ReferenceEditor({
       onSubmit={async (event) => {
         event.preventDefault();
         if (!valid || busy || (current && !dirty)) return;
-        if (await onSave(value, current)) {
+        if (await onSave(value)) {
           guard.release();
           onClose();
         }

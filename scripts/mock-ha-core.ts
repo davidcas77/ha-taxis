@@ -9,10 +9,22 @@ import { ENTITY_ID_RE } from "../shared/changes.ts";
 
 type Config = Record<string, unknown>;
 type MockDashboard = { url_path: string | null; title: string; mode: "storage" | "yaml"; config: Config | null };
+type MockTrace = {
+  summary: {
+    domain: "automation";
+    item_id: string;
+    run_id: string;
+    timestamp: { start: string; finish: string };
+    state: "stopped";
+    script_execution: "finished" | "failed_conditions";
+  };
+  detail: Config;
+};
 
 // The registry plus the configs behind automations, scripts, scenes and
 // dashboards: what Taxis 0.4 reads (and rewrites) when it renames an entity.
 export type MockHome = RawRegistry & {
+  diagnostics?: { traces: MockTrace[]; repairs: Config[] };
   // UI automations as in automations.yaml, by their id.
   automations: Record<string, Config>;
   // Automations from YAML packages, by attributes.id. They have states but the
@@ -577,6 +589,58 @@ export function buildMockRegistry(): MockHome {
 
 export type MockReply = { success: true; result: unknown } | { success: false; message: string };
 
+export function withDiagnosticsDemo(reg: MockHome, now = Date.now()): MockHome {
+  const itemId = "1700000000002";
+  const target = { entity_id: "light.kitchen_main" };
+  const condition = { condition: "numeric_state", entity_id: "sensor.kitchen_illuminance", below: 65 };
+  const config = { ...reg.automations[itemId], conditions: [condition] };
+  reg.automations[itemId] = config;
+  const runs: MockTrace[] = [true, false].map((passed) => {
+    const begun = now - (passed ? 42 : 16) * 60_000;
+    const at = (offset: number) => new Date(begun + offset).toISOString();
+    const record = (path: string, offset: number, result?: Config) => [{ path, timestamp: at(offset), ...(result ? { result } : {}) }];
+    const trace: Config = {
+      "trigger/0": record("trigger/0", 0),
+      "condition/0": record("condition/0", 20, { result: passed }),
+      "condition/0/entity_id/0": record("condition/0/entity_id/0", 21, {
+        result: passed,
+        state: passed ? 34 : 122,
+        ...(passed ? {} : { wanted_state_below: 65 }),
+      }),
+    };
+    if (passed) {
+      trace["action/0"] = record("action/0", 60, { params: { domain: "light", service: "turn_on", target, service_data: {} } });
+    }
+    return {
+      summary: {
+        domain: "automation",
+        item_id: itemId,
+        run_id: (passed ? "3" : "4").repeat(32),
+        timestamp: { start: at(0), finish: at(passed ? 85 : 25) },
+        state: "stopped",
+        script_execution: passed ? "finished" : "failed_conditions",
+      },
+      detail: { config: structuredClone(config), trace },
+    };
+  });
+  const automation = reg.states.find((state) => state.entity_id === "automation.kitchen_motion_light");
+  if (automation?.attributes) automation.attributes.last_triggered = runs[0].summary.timestamp.start;
+  reg.diagnostics = {
+    traces: runs,
+    repairs: [
+      {
+        domain: "zha",
+        issue_id: "demo_sensor_attention",
+        translation_key: "device_needs_attention",
+        severity: "warning",
+        is_fixable: false,
+        created: new Date(now - 4 * 3_600_000).toISOString(),
+      },
+    ],
+  };
+  return reg;
+}
+
 // True when `entityId` appears as a whole entity id anywhere in `value`: in a
 // string (templates too), an object key, or nested. "light.a" is not in
 // "light.a_2" or "xlight.a", but is in "states.light.a.state".
@@ -640,6 +704,16 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
       return ok(reg.config);
     case "get_states":
       return ok(reg.states);
+    case "repairs/list_issues":
+      return ok({ issues: home.diagnostics?.repairs ?? [] });
+    case "trace/list":
+      return p.domain === "automation" && typeof p.item_id === "string"
+        ? ok(home.diagnostics?.traces.filter((run) => run.summary.item_id === p.item_id).map((run) => run.summary) ?? [])
+        : fail("A specific automation is required.");
+    case "trace/get": {
+      const run = p.domain === "automation" && home.diagnostics?.traces.find((row) => row.summary.item_id === p.item_id && row.summary.run_id === p.run_id);
+      return run ? ok({ ...run.summary, ...run.detail }) : fail("Trace could not be found.");
+    }
     case "device_automation/trigger/list":
       return ok((reg as MockHome).buttonTriggers?.[String(p.device_id)] ?? []);
     case "get_services":
