@@ -47,10 +47,22 @@ export type AutomationExplanationResponse =
 
 export type AutomationRunResponse = { ok: true; run: AutomationRun } | { ok: false; error: string };
 
-export type LuxHistoryComparison =
+export type LuxNearStartUpdate =
+  | {
+      kind: "observed";
+      observedAt: string;
+      elapsedMicros: number;
+      value: number;
+      valueChanged: boolean;
+      thresholdChanged: boolean | null;
+    }
+  | { kind: "ambiguous" | "reading-unavailable" | "unit-unverified" };
+
+export type LuxHistoryComparison = (
   | { kind: "compared"; observedAt: string; value: number; passed: boolean; changed: boolean }
   | { kind: "stale" | "reading-unavailable" | "unit-unverified"; observedAt: string }
-  | { kind: "no-history" | "ambiguous" | "history-limited" | "history-unavailable" };
+  | { kind: "no-history" | "ambiguous" | "history-limited" | "history-unavailable" }
+) & { nearStart?: LuxNearStartUpdate };
 
 export type LuxComparisonResponse = { ok: true; comparison: LuxHistoryComparison } | { ok: false; error: string };
 

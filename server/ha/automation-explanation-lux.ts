@@ -1,9 +1,10 @@
-import { luxConditionMatches, type LuxHistoryComparison } from "../../shared/automation-explanation.ts";
+import { luxConditionMatches, type LuxHistoryComparison, type LuxNearStartUpdate } from "../../shared/automation-explanation.ts";
 import { isObj } from "../../shared/health/automation-scan.ts";
 
 const HISTORY_PATH = "/history/period/";
 const LOOKBACK_MS = 30 * 60_000;
 const MAX_READING_AGE_MS = 5 * 60_000;
+const NEAR_START_MICROS = 1_000_000;
 const MAX_ROWS = 2048;
 const RECORDER_TIME = /^(\d{4}-\d{2}-\d{2})T((?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/;
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
@@ -45,6 +46,12 @@ export function luxHistoryPath(id: string, until: string): string {
   return historyPath(id, isoWithMicros(recorderMicros(until) - LOOKBACK_MS * 1000), until);
 }
 
+export function luxHistoryEnd(startedAt: string, now = Infinity): string | null {
+  const start = recorderMicros(startedAt);
+  const end = Math.min(start + NEAR_START_MICROS, now * 1000);
+  return Number.isSafeInteger(end) && end >= start ? isoWithMicros(end) : null;
+}
+
 export function isLuxHistoryPath(path: string): boolean {
   if (!path.startsWith(HISTORY_PATH) || path.length > 512) return false;
   const query = new URLSearchParams(path.slice(path.indexOf("?") + 1));
@@ -53,53 +60,88 @@ export function isLuxHistoryPath(path: string): boolean {
   return validLuxSensorId(id) && exactLuxHistoryTime(until) === until && path === luxHistoryPath(id, until);
 }
 
+type Sample = { at: number; state: unknown; unit: unknown; classMismatch: boolean; changedAt: number };
+type LuxLimits = { above: number | null; below: number | null };
+
+function readSample(sample: Sample): { kind: "reading"; value: number } | { kind: "reading-unavailable" | "unit-unverified" } {
+  const { state, unit, classMismatch } = sample;
+  const value = typeof state === "string" && state.length <= 64 && DECIMAL.test(state) ? Number(state) : NaN;
+  if (!Number.isFinite(value) || value < 0) return { kind: "reading-unavailable" };
+  if (unit !== "lx" || classMismatch) return { kind: "unit-unverified" };
+  return { kind: "reading", value };
+}
+
+function baselineReading(sample: Sample | null, ambiguous: boolean, start: number, limits: LuxLimits, originalPassed: boolean): LuxHistoryComparison {
+  if (!sample) return { kind: "no-history" };
+  if (ambiguous) return { kind: "ambiguous" };
+  const observedAt = isoWithMicros(sample.at);
+  if (start - sample.at > MAX_READING_AGE_MS * 1000) return { kind: "stale", observedAt };
+  const reading = readSample(sample);
+  if (reading.kind !== "reading") return { kind: reading.kind, observedAt };
+  const passed = luxConditionMatches(reading.value, limits);
+  return { kind: "compared", value: reading.value, observedAt, passed, changed: passed !== originalPassed };
+}
+
+function followingUpdate(sample: Sample, baseline: LuxHistoryComparison, start: number, limits: LuxLimits): LuxNearStartUpdate {
+  const reading = readSample(sample);
+  if (reading.kind !== "reading") return { kind: reading.kind };
+  const matchesBaseline = baseline.kind === "compared" && reading.value === baseline.value;
+  if (sample.changedAt > sample.at || (baseline.kind === "compared" && !matchesBaseline && sample.changedAt <= recorderMicros(baseline.observedAt)))
+    return { kind: "ambiguous" };
+  return {
+    kind: "observed",
+    observedAt: isoWithMicros(sample.at),
+    elapsedMicros: sample.at - start,
+    value: reading.value,
+    valueChanged: sample.changedAt === sample.at && !matchesBaseline,
+    thresholdChanged: baseline.kind === "compared" ? luxConditionMatches(reading.value, limits) !== baseline.passed : null,
+  };
+}
+
 export function compareLuxHistory(
   body: unknown,
   sensorId: string,
   startedAt: string,
-  limits: { above: number | null; below: number | null },
+  limits: LuxLimits,
   originalPassed: boolean,
+  until = luxHistoryEnd(startedAt),
 ): LuxHistoryComparison {
   if (!Array.isArray(body) || body.length > 1 || (body.length === 1 && !Array.isArray(body[0]))) return { kind: "history-unavailable" };
   const rows: unknown[] = body[0] ?? [];
   if (rows.length > MAX_ROWS) return { kind: "history-limited" };
 
   const start = recorderMicros(startedAt);
-  if (!Number.isFinite(start)) return { kind: "history-unavailable" };
-  let latest: { at: number; state: unknown; unit: unknown; classMismatch: boolean } = {
-    at: -Infinity,
-    state: null,
-    unit: null,
-    classMismatch: false,
-  };
-  let ambiguous = false;
+  const end = recorderMicros(until);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > NEAR_START_MICROS) return { kind: "history-unavailable" };
+  const from = end - LOOKBACK_MS * 1000;
+  let latest: Sample | null = null;
+  let next: Sample | null = null;
+  let baselineAmbiguous = false;
+  let nearStartAmbiguous = false;
   for (const row of rows) {
     if (!isObj(row) || row.entity_id !== sensorId) return { kind: "history-unavailable" };
     // last_updated is the recorder's observation time. An unchanged sensor
     // value can have an older last_changed or a later last_reported.
     const at = recorderMicros(row.last_updated);
     if (!Number.isFinite(at)) return { kind: "history-unavailable" };
-    if (at === start) return { kind: "ambiguous" };
-    if (at > start || at < start - LOOKBACK_MS * 1000 || at < latest.at) continue;
+    if (at > end || at < from || (latest && at < latest.at)) continue;
     const attributes = isObj(row.attributes) ? row.attributes : {};
     const unit = attributes.unit_of_measurement;
     const classMismatch = attributes.device_class !== undefined && attributes.device_class !== "illuminance";
-    if (latest.at === at) {
-      ambiguous ||= latest.state !== row.state || latest.unit !== unit || latest.classMismatch !== classMismatch;
+    const sample = { at, state: row.state, unit, classMismatch, changedAt: recorderMicros(row.last_changed) };
+    if (at >= start) {
+      if (at === start || next) nearStartAmbiguous = true;
+      else next = sample;
+    } else if (latest?.at === at) {
+      baselineAmbiguous ||= latest.state !== row.state || latest.unit !== unit || latest.classMismatch !== classMismatch;
     } else {
-      latest = { at, state: row.state, unit, classMismatch };
-      ambiguous = false;
+      latest = sample;
+      baselineAmbiguous = false;
     }
   }
 
-  if (!Number.isFinite(latest.at)) return { kind: "no-history" };
-  if (ambiguous) return { kind: "ambiguous" };
-  const observedAt = isoWithMicros(latest.at);
-  if (start - latest.at > MAX_READING_AGE_MS * 1000) return { kind: "stale", observedAt };
-  const raw = latest.state;
-  const value = typeof raw === "string" && raw.length <= 64 && DECIMAL.test(raw) ? Number(raw) : NaN;
-  if (!Number.isFinite(value)) return { kind: "reading-unavailable", observedAt };
-  if (latest.unit !== "lx" || latest.classMismatch) return { kind: "unit-unverified", observedAt };
-  const passed = luxConditionMatches(value, limits);
-  return { kind: "compared", value, observedAt, passed, changed: passed !== originalPassed };
+  const baseline = baselineReading(latest, baselineAmbiguous, start, limits, originalPassed);
+  if (nearStartAmbiguous) return { ...baseline, nearStart: { kind: "ambiguous" } };
+  if (next) return { ...baseline, nearStart: followingUpdate(next, baseline, start, limits) };
+  return baseline;
 }

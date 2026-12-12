@@ -15,6 +15,8 @@ import { floorViewBox, inspectFloor, roomLabelPoint, type LocatedObject, type Lo
 import { NightRoutePanel } from "./floor-plan-night-route.tsx";
 import { inspectPlan, roomOpportunities, type RoomOpportunity } from "./floor-plan-opportunities.ts";
 import { RoomOpportunities, SelectedRoomOpportunities } from "./floor-plan-room-opportunities.tsx";
+import { PlanRoomAutomation } from "./floor-plan-room-planner.tsx";
+import { useRoomLightControllers } from "./room-reads.ts";
 import type { Route } from "./route.ts";
 import { useTaxisData } from "./state.tsx";
 import { Button, inputClass } from "./ui.tsx";
@@ -40,7 +42,7 @@ const entityStatus = (item: EntityItem | undefined): string => {
 };
 
 export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => void }) {
-  const { changes, version } = useTaxisData();
+  const { changes, version, loading, error } = useTaxisData();
   const inventoryPending = changes.some(
     ({ kind, op, after }) =>
       ["area", "device", "entity", "floor", "helper"].includes(kind) &&
@@ -98,6 +100,18 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
   const counts = useMemo(() => (plan ? floorPlanCounts(plan) : null), [plan]);
   const inventoryStale = !Number.isFinite(readExpiry) || Date.now() >= readExpiry || expiredRead === h.fetchedAt;
   const current = Boolean(drawing && (drawing.source === "file" || drawing.status === "current") && !inventoryPending && !inventoryStale && !busy);
+  const controllerArea = current && roomEvidence?.mappedLights.size ? (roomEvidence.area?.id ?? null) : null;
+  const lightControllers = useRoomLightControllers(controllerArea, h.fetchedAt);
+  const planningBlocked =
+    busy || loading
+      ? "Wait for the current plan and Home Assistant reads to finish."
+      : error || inventoryStale
+        ? "Refresh Home Assistant before preparing a room automation."
+        : inventoryPending || changes.some(({ kind }) => kind === "automation" || kind === "script" || kind === "blueprint")
+          ? "Review pending changes before preparing a room automation."
+          : !current
+            ? "Check the revision or reload the plan before preparing a room automation."
+            : null;
 
   const chooseFloor = (floor?: PlanFloor) => {
     setFloorId(floor?.id ?? "");
@@ -382,7 +396,17 @@ export function FloorPlanPanel({ h, go }: { h: Hierarchy; go: (route: Route) => 
             {room && roomEvidence && (
               <div ref={evidenceRef} tabIndex={-1} className="min-w-0 scroll-mt-3">
                 <RoomCoverage h={h} floor={floor} room={room} geometry={geometry} channels={reading.channels} visible={visible} go={go}>
-                  <SelectedRoomOpportunities h={h} item={roomEvidence} readRules={current} go={go} />
+                  <PlanRoomAutomation
+                    key={JSON.stringify([drawing.loadId, floor.id, roomId])}
+                    h={h}
+                    item={roomEvidence}
+                    reading={reading}
+                    lightControllers={lightControllers}
+                    blocked={planningBlocked}
+                    changesVersion={version}
+                    go={go}
+                  />
+                  <SelectedRoomOpportunities h={h} item={roomEvidence} readRules={controllerArea !== null} result={lightControllers} go={go} />
                 </RoomCoverage>
               </div>
             )}

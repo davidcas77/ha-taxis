@@ -91,6 +91,15 @@ export function AiAdminPanel() {
         data: "Typed notes and public checklist criteria",
         authority: "Working / problem / not established; no saved observation or readiness change",
       },
+      {
+        key: "jev-floor-plan",
+        name: "Floor-plan room planning review",
+        engine: jevEngine,
+        engineText: jevEngine,
+        trigger: "Floor plan → room planning → Ask Jev to compare",
+        data: "Anonymous equipment counts, evidence categories and locally offered outcomes. Each new request counts toward Jev usage.",
+        authority: "Suggests where to start and one check. Changes nothing in Home Assistant.",
+      },
       ...[
         {
           key: "home-ranking",
@@ -211,8 +220,8 @@ export function AiAdminPanel() {
                 </Badge>
               </h3>
               <p className="mt-2 text-[13px] text-muted">
-                Standard checks work without an API key. When enabled, Jev ({data.jev.model}) checks supported items you open or refresh. Room-note review is
-                manual.
+                Standard checks work without an API key. When enabled, Jev ({data.jev.model}) checks supported items you open or refresh. Floor-plan planning
+                and room-note reviews run on request.
               </p>
               <p className="mt-2 text-[13px]">
                 {data.jevUsage.attempts} / {data.jevUsage.limit} monthly requests · {data.jevUsage.completed} completed · estimated $

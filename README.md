@@ -41,10 +41,10 @@ Requires Home Assistant OS or a Supervised installation (the ones with
   corresponding inventory screens from the main menu.
 - **Whole-home review.** Open **Rooms → Whole-home report** to compare readiness,
   equipment and next checks across registered rooms. The local report can be
-  downloaded as text. Use **Floor plan** to compare the drawing with Home
-  Assistant room links and review a night route. Open **Helpers** to inspect group
-  inputs and dependent rules, or use **Check template inputs** to check pasted
-  template references locally.
+  downloaded as text. Use **Floor plan** to compare drawing links with Home
+  Assistant, plan a selected room's automation or review a night route. Open
+  **Helpers** to inspect group inputs and dependent rules, or use **Check template
+  inputs** to check pasted template references locally.
 - **Spaces:** organize floors → spaces → areas, plus areas on no floor and
   entities in no area. Spaces use Home Assistant area labels; an empty space's
   floor placement is stored in a Taxis-owned marker in its label description.
@@ -135,11 +135,11 @@ The commands Taxis may send are fixed in `server/ha/socket.ts` and
 
 Every outside address Taxis can contact, and when:
 
-| Address                                                                                                | When                                                                                                                           | What it receives                                                                                                  |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| Home Assistant through the Supervisor (`ws://supervisor/core/websocket`, `http://supervisor/core/api`) | Taxis connects to HA for local work, including opt-in monitoring                                                               | Reads of registered data, states and configuration, and writes for edits you confirm or apply                     |
-| Anthropic (`https://api.anthropic.com`) or your configured OpenAI-compatible service                   | AI is on and you send a reviewed request, load models, test the connection, or opt in to Home ranking or AI investigation      | Provider key and the evidence listed below                                                                        |
-| TypeSafe (`https://api.typesafe.ai/v1/systemone`)                                                      | Jev is on with a key and you view a supported check with new evidence, press **Review notes with Jev**, or test the connection | Jev key and model, bounded check evidence, typed notes with selected checklist criteria, or a fixed test sentence |
+| Address                                                                                                | When                                                                                                                                                     | What it receives                                                                                                  |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Home Assistant through the Supervisor (`ws://supervisor/core/websocket`, `http://supervisor/core/api`) | Taxis connects to HA for local work, including opt-in monitoring                                                                                         | Reads of registered data, states and configuration, and writes for edits you confirm or apply                     |
+| Anthropic (`https://api.anthropic.com`) or your configured OpenAI-compatible service                   | AI is on and you send a reviewed request, load models, test the connection, or opt in to Home ranking or AI investigation                                | Provider key and the evidence listed below                                                                        |
+| TypeSafe (`https://api.typesafe.ai/v1/systemone`)                                                      | Jev is on with a key and you view a supported check with new evidence, press **Review notes with Jev** or **Ask Jev to compare**, or test the connection | Jev key and model, bounded check evidence, typed notes with selected checklist criteria, or a fixed test sentence |
 
 - **Ask Taxis** sends your question and reviewed context. Ordinary chat can send
   up to six earlier messages. The anonymous whole-home report sends only your
@@ -214,8 +214,9 @@ check whether proposed group members belong together. With Jev enabled and a
 TypeSafe API key saved, opening a supported view or selecting a record checks
 that subject automatically. Taxis shows when it checked the evidence and whether
 the answer came from the cache. Without a key, standard checks work as usual.
-You can inspect the evidence for a decision in its details. Jev decisions cannot
-change Home Assistant.
+You can inspect the evidence for a decision in its details. The floor plan uses
+**Ask Jev to compare** on demand to compare locally supported room outcomes using
+bounded evidence counts and categories. Jev decisions cannot change Home Assistant.
 
 ## Development
 

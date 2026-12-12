@@ -9,7 +9,7 @@ import {
 } from "../../shared/automation-explanation.ts";
 import { isObj } from "../../shared/health/automation-scan.ts";
 import type { AppContext } from "../context.ts";
-import { compareLuxHistory, exactLuxHistoryTime, luxHistoryPath, validLuxSensorId } from "../ha/automation-explanation-lux.ts";
+import { compareLuxHistory, exactLuxHistoryTime, luxHistoryEnd, luxHistoryPath, validLuxSensorId } from "../ha/automation-explanation-lux.ts";
 import { automationItemId, explainRetainedRun, summarizeAutomationConfig, summarizeRetainedRuns } from "../ha/automation-trace.ts";
 import { canonicalUtc } from "../ha/motion-history.ts";
 import { isTraceRunId } from "../ha/trace-commands.ts";
@@ -132,6 +132,7 @@ export function automationExplanationRoutes(ctx: AppContext): Hono {
       if (!stillCurrent()) return c.json<LuxComparisonResponse>(applyError, 409);
       if (!result.run) return c.json<LuxComparisonResponse>({ ok: false, error: result.error }, result.status);
       const { run, h, cutoff } = result;
+      const historyEnd = cutoff && luxHistoryEnd(cutoff, clock());
       const evaluated = run.steps.filter((item) => item.path === step && item.at === at);
       const condition = evaluated[0];
       if (
@@ -140,11 +141,11 @@ export function automationExplanationRoutes(ctx: AppContext): Hono {
         !condition.canCompareLux ||
         !condition.reading ||
         !cutoff ||
+        !historyEnd ||
         condition.passed === null ||
         run.outcome === "not_triggered" ||
         condition.at < run.startedAt ||
-        (run.finishedAt && condition.at > run.finishedAt) ||
-        canonicalUtc(run.startedAt) > clock()
+        (run.finishedAt && condition.at > run.finishedAt)
       )
         return c.json<LuxComparisonResponse>({ ok: false, error: CONDITION_UNAVAILABLE }, 404);
 
@@ -152,12 +153,14 @@ export function automationExplanationRoutes(ctx: AppContext): Hono {
       if (sensor === condition.entityId || !isLuxSensor(alternative))
         return c.json<LuxComparisonResponse>({ ok: false, error: "Choose a different available lux sensor." }, 404);
 
-      const history = await rest.request("GET", luxHistoryPath(sensor, cutoff)).catch(() => null);
+      // Move the existing half-hour window forward by at most one second.
+      // Keep later updates separate from the strict pre-run baseline.
+      const history = await rest.request("GET", luxHistoryPath(sensor, historyEnd)).catch(() => null);
       if (!stillCurrent()) return c.json<LuxComparisonResponse>(applyError, 409);
       let comparison: LuxHistoryComparison;
       if (history?.status === 413 || history?.status === 206) comparison = { kind: "history-limited" };
       else if (history?.status !== 200) comparison = { kind: "history-unavailable" };
-      else comparison = compareLuxHistory(history.body, sensor, cutoff, condition.reading, condition.passed);
+      else comparison = compareLuxHistory(history.body, sensor, cutoff, condition.reading, condition.passed, historyEnd);
       return c.json<LuxComparisonResponse>({ ok: true, comparison });
     } catch (error) {
       return c.json<LuxComparisonResponse>({ ok: false, error: traceError(error) }, (error as { code?: unknown } | null)?.code === "not_found" ? 404 : 502);

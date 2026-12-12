@@ -14,6 +14,14 @@ Select a polygon with a pointer, Enter or Space, or use the **Plan room** list. 
 
 For example, a plan called _Sample floor_ might link _Guest room_ to its Home Assistant area and place two fixtures on `light.guest_strip`. The two positions share one controllable channel. A shared wall does not establish a route. An open span, a modeled door, and a door with a linked contact provide different evidence. Check missing or duplicate area links and ambiguous geometry before using them to plan behavior.
 
+## Plan a room automation
+
+Select a room and open **Plan room automation**. Choose room occupancy, automatic lighting, or door and window reminders where relevant. The planner gives a reason and a first check from the drawing and current Home Assistant evidence. **Plan and equipment evidence** shows drawn and unlinked fixtures, unique channels, and sensors with a known placement or only an area assignment. Compare named controllers under the mapped-light rules when a rule already exists.
+
+Select **Open Equipment** to review that outcome in the linked room. The room's existing setup takes you through equipment, parameters and a separate review before you can queue an installation. If the area link is unverified, the drawing needs a revision check, or the inventory is stale, resolve that step first. An imported drawing uses its saved geometry and the current Home Assistant read. Its live revision remains unverified.
+
+**Optional Jev review** is available for outcomes the local planner can support. **Ask Jev to compare** sends the eligible outcome choices and bounded counts and categories about equipment, openings and rule coverage. Room names, entity IDs and geometry stay in Taxis. Jev suggests an eligible outcome or a check to run first. Taxis shows when it was checked and whether the result was cached, and discards results when the room or evidence changes. The local plan is available without a key.
+
 ## Try a night route
 
 Open **Prepare a night route** in the destination room. Choose a linked door contact, an individual strip, motion, illuminance, a main light or its switch, and an existing pause helper. Sensors may be assigned to the Home Assistant area without a verified position on the drawing.

@@ -380,10 +380,10 @@ describe("retained brightness condition comparison", () => {
     expect(fetchHistory).toHaveBeenCalledTimes(1);
     const [url, init] = fetchHistory.mock.calls[0];
     const requested = new URL(String(url));
-    expect(decodeURIComponent(requested.pathname)).toBe("/api/history/period/2026-03-05T12:34:05.123456Z");
+    expect(decodeURIComponent(requested.pathname)).toBe("/api/history/period/2026-03-05T12:34:06.123456Z");
     expect([...requested.searchParams]).toEqual([
       ["filter_entity_id", KITCHEN_LUX],
-      ["end_time", "2026-03-05T13:04:05.123456Z"],
+      ["end_time", "2026-03-05T13:04:06.123456Z"],
       ["skip_initial_state", "1"],
       ["significant_changes_only", "0"],
     ]);
@@ -415,10 +415,31 @@ describe("retained brightness condition comparison", () => {
   it("uses the pre-run reading even when the traced condition ran later", async () => {
     const laterStep = step(leaf, { result: false, state: 89 }, { timestamp: LATER });
     const { app, fetchHistory } = setup({ list: [run()], get: detail({}, laterStep) });
-    fetchHistory.mockResolvedValueOnce(Response.json([[recorded("21"), { ...recorded("101"), last_updated: "2026-03-05T13:04:05.500Z" }]]));
+    const later = "2026-03-05T13:04:05.143456Z";
+    fetchHistory.mockResolvedValueOnce(Response.json([[recorded("21"), { ...recorded("101"), last_updated: later, last_changed: later }]]));
     const response = await get(app, COMPARE, new URLSearchParams({ sensor: KITCHEN_LUX, step: leaf, at: "2026-03-05T13:04:06.123Z" }));
-    expect(await response.json()).toMatchObject({ comparison: { kind: "compared", value: 21, changed: true } });
-    expect(new URL(String(fetchHistory.mock.calls[0][0])).searchParams.get("end_time")).toBe("2026-03-05T13:04:05.123456Z");
+    const payload = await response.json();
+    expect(payload).toEqual({
+      ok: true,
+      comparison: {
+        kind: "compared",
+        value: 21,
+        observedAt: "2026-03-05T13:04:00.000Z",
+        passed: true,
+        changed: true,
+        nearStart: {
+          kind: "observed",
+          observedAt: later,
+          elapsedMicros: 20_000,
+          value: 101,
+          valueChanged: true,
+          thresholdChanged: true,
+        },
+      },
+    });
+    expectSafe(payload);
+    expect(fetchHistory).toHaveBeenCalledTimes(1);
+    expect(new URL(String(fetchHistory.mock.calls[0][0])).searchParams.get("end_time")).toBe("2026-03-05T13:04:06.123456Z");
   });
 
   it("rejects trace readings with templates, attributes, multiple sensors, inconsistent results, or a duplicate step", async () => {

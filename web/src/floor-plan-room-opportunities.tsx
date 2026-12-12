@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import type { AreaNode, Hierarchy } from "../../shared/types.ts";
-import { api } from "./api.ts";
 import { lightingOverlapByChannel, type RoomOpportunity } from "./floor-plan-opportunities.ts";
 import { useHealth } from "./health.tsx";
 import { RoomLightBehavior } from "./room-light-behavior.tsx";
@@ -44,7 +43,7 @@ export function RoomOpportunities({
           ? "Shows light conflicts found in the matching Health read. Check existing rules for each proposed route."
           : current && loading
             ? "Reading Home Assistant light conflicts…"
-            : "Light conflicts could not be matched to this inventory. Check existing rules before drafting."}
+            : "Whole-home light conflict findings aren’t available for this inventory. Review the room’s mapped lighting rules before drafting."}
       </p>
       {(unlocatedOpenings > 0 || unlocatedBindings > 0) && (
         <p className="mt-1 text-xs text-warn">
@@ -103,22 +102,19 @@ export function RoomOpportunities({
   );
 }
 
-export function SelectedRoomOpportunities({ h, item, readRules, go }: { h: Hierarchy; item: RoomOpportunity; readRules: boolean; go: (route: Route) => void }) {
-  const [coverage, setCoverage] = useState<{ key: string; result: RoomLightControllersResponse } | null>(null);
-  const areaId = item.area?.id;
-  const key = readRules && areaId && item.mappedLights.size ? JSON.stringify([areaId, h.fetchedAt]) : null;
-  useEffect(() => {
-    if (!key || !areaId) return;
-    let active = true;
-    void api.roomLightControllers(areaId).then((result) => {
-      if (active) setCoverage({ key, result });
-    });
-    return () => {
-      active = false;
-    };
-  }, [key, areaId]);
-  const result = coverage?.key === key ? coverage.result : null;
-
+export function SelectedRoomOpportunities({
+  h,
+  item,
+  readRules,
+  result,
+  go,
+}: {
+  h: Hierarchy;
+  item: RoomOpportunity;
+  readRules: boolean;
+  result: RoomLightControllersResponse | null;
+  go: (route: Route) => void;
+}) {
   return (
     <div className="grid gap-1.5 border-t border-line pt-2 text-xs" aria-label="Room automation evidence">
       <p className="font-medium">{item.next}</p>
@@ -129,7 +125,7 @@ export function SelectedRoomOpportunities({ h, item, readRules, go }: { h: Hiera
           ))}
         </ul>
       )}
-      {key && (
+      {readRules && (
         <div className="grid gap-1" aria-label="Lighting rules for mapped lights">
           <RoomLightBehavior h={h} result={result} go={go} mappedLights={item.mappedLights} />
           {result && <p className="text-muted">Check the exact route for other rules, buttons and external controls.</p>}

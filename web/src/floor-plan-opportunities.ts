@@ -52,13 +52,23 @@ export function inspectPlan(plan: FloorPlan) {
 
 export type PlanReading = ReturnType<typeof inspectPlan>;
 
-function roomArea(h: Hierarchy, floor: PlanFloor, room: PlanRoom, reading: PlanReading): { area: AreaNode | undefined; issue: string | null } {
+export type PlanAreaStatus = "linked" | "unlinked" | "missing" | "ambiguous" | "floor-mismatch";
+
+function roomArea(
+  h: Hierarchy,
+  floor: PlanFloor,
+  room: PlanRoom,
+  reading: PlanReading,
+): { area: AreaNode | undefined; status: PlanAreaStatus; issue: string | null } {
   const area = planArea(h, room.areaId);
-  if (!area) return { area, issue: room.areaId ? "The linked Home Assistant area is missing." : "Link this drawing room to a Home Assistant area." };
-  if (reading.areas.get(area.id) !== 1) return { area: undefined, issue: "More than one plan room uses this Home Assistant area." };
+  if (!area)
+    return room.areaId
+      ? { area, status: "missing", issue: "The linked Home Assistant area is missing." }
+      : { area, status: "unlinked", issue: "Link this drawing room to a Home Assistant area." };
+  if (reading.areas.get(area.id) !== 1) return { area: undefined, status: "ambiguous", issue: "More than one plan room uses this Home Assistant area." };
   if (floor.haFloorId && (area.floorId !== floor.haFloorId || !h.floors.some(({ id }) => id === floor.haFloorId)))
-    return { area: undefined, issue: "The drawing’s floor and the Home Assistant area’s floor disagree." };
-  return { area, issue: null };
+    return { area: undefined, status: "floor-mismatch", issue: "The drawing’s floor and the Home Assistant area’s floor disagree." };
+  return { area, status: "linked", issue: null };
 }
 
 function sensorsInRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, area: AreaNode | undefined, reading: PlanReading, field: "motion" | "illuminance") {
@@ -95,7 +105,7 @@ function sensorFinding(sensors: Sensor[], label: string) {
 }
 
 function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: Geometry, reading: PlanReading) {
-  const { area, issue: areaIssue } = roomArea(h, floor, room, reading);
+  const { area, issue: areaIssue, status: areaStatus } = roomArea(h, floor, room, reading);
   const objects = geometry.objects.filter(({ roomIds }) => roomIds.includes(room.id));
   const openings = geometry.openings.filter(({ roomIds }) => roomIds.includes(room.id));
   const doors = openings.filter(({ opening }) => entryDoor(opening.kind));
@@ -227,7 +237,7 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
     : routes.length && strips.length
       ? "Review night route inputs"
       : motionOptions.length && mappedLights.size
-        ? "Review existing motion lighting"
+        ? "Review motion lighting options"
         : windowsWithRead
           ? "Check the window readings"
           : "Check the missing lighting and sensor links";
@@ -235,6 +245,8 @@ function inspectRoom(h: Hierarchy, floor: PlanFloor, room: PlanRoom, geometry: G
     floor,
     room,
     area,
+    areaStatus,
+    areaIssue,
     mappedLights,
     doors: doors.length,
     windows: windows.length,

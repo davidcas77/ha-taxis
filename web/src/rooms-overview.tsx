@@ -4,8 +4,8 @@ import { assessHouse, type RoomAutomationKey } from "../../shared/guide.ts";
 import { ROOM_AUTOMATIONS } from "../../shared/guide-automations.ts";
 import { buildHomeRoomReport } from "../../shared/home-room-report.ts";
 import type { Hierarchy } from "../../shared/types.ts";
-import { api } from "./api.ts";
 import { HomeRoomReportView } from "./home-room-report.tsx";
+import { useRoomReads } from "./room-reads.ts";
 import { filterRoomGroups, ROOM_VIEWS, roomsOverview, type RoomOverview, type RoomView } from "./rooms-overview-data.ts";
 import { useSettings, useTaxisData, type Route } from "./state.tsx";
 import { Button, EmptyState, Field, inputClass, SearchField } from "./ui.tsx";
@@ -38,43 +38,6 @@ function rememberedView() {
   } catch {
     return fallback;
   }
-}
-
-function useRoomRead<T>(key: string | null, load: () => Promise<T>) {
-  const pending = useRef<{ key: string; request: Promise<T> } | null>(null);
-  const [response, setResponse] = useState<{ key: string; value: T } | null>(null);
-  useEffect(() => {
-    if (key === null) return;
-    if (pending.current?.key !== key) pending.current = { key, request: load() };
-    let active = true;
-    void pending.current.request.then((value) => {
-      if (active) setResponse({ key, value });
-    });
-    return () => {
-      active = false;
-    };
-  }, [key, load]);
-  return response?.key === key ? response.value : null;
-}
-
-function useRoomReads(h: Hierarchy, read: boolean) {
-  const [guideAttempt, setGuideAttempt] = useState(0);
-  const [recipeAttempt, setRecipeAttempt] = useState(0);
-  const decisions = useRoomRead(read ? String(guideAttempt) : null, api.guide);
-  const result = useRoomRead(read ? `${recipeAttempt}:${h.fetchedAt}` : null, api.recipesState);
-  const installed = result?.ok && result.fetchedAt === h.fetchedAt ? result.installed : null;
-
-  return {
-    guide: decisions?.ok ? decisions.guide : null,
-    guideFailed: decisions?.ok === false,
-    readingGuide: !decisions,
-    installed,
-    readingRecipes: !result,
-    recipesFailed: result?.ok === false,
-    recipesUnverified: result?.ok === true && !installed,
-    retryGuide: () => setGuideAttempt((value) => value + 1),
-    retryRecipes: () => setRecipeAttempt((value) => value + 1),
-  };
 }
 
 export function RoomsOverview({ h, go }: { h: Hierarchy; go: (route: Route) => void }) {

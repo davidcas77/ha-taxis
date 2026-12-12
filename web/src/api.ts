@@ -8,6 +8,7 @@ import type { GroupSettings } from "../../shared/groups.ts";
 import type { GuideResponse, GuideSettings } from "../../shared/guide.ts";
 import type { JevReviewInput, JevReviewResponse, JevSave, JevSettingsResponse, JevTestResponse, JevUsageResponse } from "../../shared/jev.ts";
 import type { JevCheckAutoResponse, JevCheckSubject } from "../../shared/jev-checks.ts";
+import type { PlanAdviceRequest, PlanAdviceResult } from "../../shared/plan-advice.ts";
 import type { HealthOptions, HealthRepairsResponse, HealthReportResponse } from "../../shared/health.ts";
 import type { HomeAnalysisResponse, HomeAnalysisSettingsResponse } from "../../shared/home-analysis.ts";
 import type { HomeInvestigationMode, HomeInvestigationResponse, HomeInvestigationSettings } from "../../shared/home-investigation.ts";
@@ -127,6 +128,7 @@ export const api = {
   jevUsage: () => call<JevUsageResponse>("api/jev/usage"),
   jevRoomNotes: (value: JevReviewInput) => call<JevReviewResponse>("api/jev/room-notes", { method: "POST", body: JSON.stringify(value) }),
   jevCheckAuto: (subject: JevCheckSubject) => call<JevCheckAutoResponse>("api/jev/checks/auto", { method: "POST", body: JSON.stringify(subject) }),
+  planAdvice: (input: PlanAdviceRequest) => call<PlanAdviceResult>("api/jev/plan-advice", { method: "POST", body: JSON.stringify(input) }),
   guide: () => call<GuideResponse>("api/settings/guide"),
   saveGuide: (guide: GuideSettings) => call<GuideResponse>("api/settings/guide", { method: "PUT", body: JSON.stringify(guide) }),
   blueprints: () => call<BlueprintsResponse>("api/blueprints"),

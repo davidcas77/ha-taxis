@@ -40,6 +40,21 @@ originally answered. The details show the evidence and possible decisions the
 check uses. Assignments and group changes still use the existing review and apply
 flows. Provider responses supply advice only.
 
+## Floor-plan room planning
+
+The room plan works locally. **Optional Jev review** lets you explicitly ask
+Jev to compare the starting points Taxis found. One Choice returns a locally
+offered outcome or a suggestion to defer, plus a fixed check you can perform.
+The result cannot mark a plan ready, select a device or change Home Assistant.
+
+The request contains anonymous equipment counts capped at 24 per field, fixed
+coverage and existing-rule categories, and allowed outcome codes. The drawing,
+geometry, names, IDs, readings and notes stay local. Each new attempt uses the
+shared monthly request limit and single-flight guard. A matching answer can be
+reused in memory for five minutes under the same Jev settings, with the original
+check time and a cached indicator. The usage ledger keeps request metadata and
+cost estimates without plan evidence or decisions.
+
 ## Credentials and requests
 
 - A dedicated `jev_key` SQLite settings row holds the key server-side. GET/PUT
@@ -86,6 +101,7 @@ a dollar spending cap. The existing generative AI spending cap remains separate.
 - `POST /api/jev/checks/auto`: automatically assess a supported subject using saved settings, with check and answer timestamps.
 - `POST /api/jev/checks/preview`: prepare a read-only configuration check without a provider call.
 - `POST /api/jev/checks/run`: validate the reviewed fingerprint and return an advisory decision.
+- `POST /api/jev/plan-advice` compares locally offered outcomes using anonymous room planning evidence.
 
 All writes and paid endpoints use the existing Taxis request-header guard. The
 settings endpoint also uses the shared If-Match revision middleware. Tests use

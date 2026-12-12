@@ -1,21 +1,27 @@
 import { useState } from "react";
 
-import { isLuxSensor, type AutomationRunStep, type LuxComparisonResponse, type LuxHistoryComparison } from "../../shared/automation-explanation.ts";
+import {
+  isLuxSensor,
+  type AutomationRunStep,
+  type LuxComparisonResponse,
+  type LuxHistoryComparison,
+  type LuxNearStartUpdate,
+} from "../../shared/automation-explanation.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { call } from "./api.ts";
 import { Button } from "./ui.tsx";
 
 const UNAVAILABLE: Record<Exclude<LuxHistoryComparison["kind"], "compared">, string> = {
-  "no-history": "The recorder returned no updates for this sensor in the 30 minutes before the run.",
+  "no-history": "This half-hour history window did not contain a recorded reading before the run.",
   stale: "The last recorded update was over 5 minutes before the run. There is too little evidence for a comparison.",
-  "reading-unavailable": "The last recorded state was unavailable, unknown or nonnumeric.",
+  "reading-unavailable": "The last recorded state did not provide a valid nonnegative lux reading.",
   "unit-unverified": "The last recorded state did not have a verified lux unit.",
   ambiguous: "The recorder timestamps do not establish which reading was available before the run.",
   "history-limited": "Home Assistant returned more history than this check can use.",
   "history-unavailable": "Home Assistant did not provide usable recorder history for this sensor.",
 };
 
-function ComparisonResult({ comparison, startedAt }: { comparison: LuxHistoryComparison; startedAt: string }) {
+function PreRunReading({ comparison, startedAt }: { comparison: LuxHistoryComparison; startedAt: string }) {
   const age = "observedAt" in comparison ? Math.floor((Date.parse(startedAt) - Date.parse(comparison.observedAt)) / 1000) : null;
   const elapsed = age === null ? "" : age < 1 ? "less than 1 second" : age < 60 ? age + " sec" : Math.floor(age / 60) + " min";
   const timestamp = "observedAt" in comparison && <time dateTime={comparison.observedAt}>{new Date(comparison.observedAt).toLocaleString()}</time>;
@@ -39,6 +45,38 @@ function ComparisonResult({ comparison, startedAt }: { comparison: LuxHistoryCom
         The pre-run reading {comparison.passed ? "passes" : "fails"} the brightness threshold.{" "}
         {comparison.changed ? `The trace recorded a ${comparison.passed ? "failure" : "pass"}.` : "That matches the trace."}
       </p>
+    </div>
+  );
+}
+
+const LATER_UPDATE_UNAVAILABLE = {
+  ambiguous:
+    "The recorder does not establish one clear update just after start. An update may be tied with the start, or the first second may contain multiple or conflicting updates.",
+  "reading-unavailable": "An update followed shortly after the start, but the recorded lux reading was unavailable or invalid.",
+  "unit-unverified": "An update followed shortly after the start without a verified lux unit.",
+};
+
+function NearStartReading({ update }: { update: LuxNearStartUpdate }) {
+  return (
+    <div className="mt-2 border-t border-line pt-2">
+      {update.kind === "observed" ? (
+        <>
+          <p>
+            {update.valueChanged ? "Recorded lux changed" : "Home Assistant recorded an update"} {update.elapsedMicros / 1000} ms after the run started (
+            <time dateTime={update.observedAt}>{update.value} lx</time>).
+          </p>
+          <p>
+            {update.thresholdChanged === null
+              ? "A recent pre-run reading is needed to compare threshold outcomes."
+              : update.thresholdChanged
+                ? "The later reading would give a different result at the brightness threshold."
+                : "Both readings give the same result at the brightness threshold."}
+          </p>
+        </>
+      ) : (
+        <p>{LATER_UPDATE_UNAVAILABLE[update.kind]}</p>
+      )}
+      <p className="mt-1">Compare both sensors’ update times across several traces before changing the condition.</p>
     </div>
   );
 }
@@ -89,7 +127,7 @@ export function LuxComparison({
         <p className="mt-2 text-sm text-muted">No other lux sensors are listed.</p>
       ) : (
         <div className="mt-2 grid gap-2 text-sm text-muted">
-          <p>Compare the brightness condition using the latest recorder update before this run, up to 5 minutes old.</p>
+          <p>Compare the latest recorder update before this run, up to 5 minutes old. The first second after start is checked separately.</p>
           <label className="grid min-w-0 gap-1 text-xs">
             Alternative lux sensor
             <select
@@ -109,8 +147,16 @@ export function LuxComparison({
           <Button type="button" className="justify-self-start" onClick={() => void read()} disabled={reading || !sensor}>
             {reading ? "Checking history…" : "Check recorded reading"}
           </Button>
-          <div aria-live="polite">
-            {result && (result.ok ? <ComparisonResult comparison={result.comparison} startedAt={startedAt} /> : <p>{result.error}</p>)}
+          <div aria-live="polite" aria-label="Recorded lux comparison">
+            {result &&
+              (result.ok ? (
+                <>
+                  <PreRunReading comparison={result.comparison} startedAt={startedAt} />
+                  {result.comparison.nearStart && <NearStartReading update={result.comparison.nearStart} />}
+                </>
+              ) : (
+                <p>{result.error}</p>
+              ))}
           </div>
         </div>
       )}

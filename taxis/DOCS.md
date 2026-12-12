@@ -213,6 +213,16 @@ Entities contains the remaining entities, so automations and helpers are not
 listed twice. Links to an entity open its matching section in Records; existing
 entity links continue to work.
 
+In an automation record, **Explain automation** shows the saved rule and retained
+Home Assistant runs separately. **Compare another lux sensor** checks a recorded
+brightness condition against the alternative sensor's latest recorder update before
+run start if the reading is valid and up to five minutes old. The single half-hour history window shifts
+forward by up to one second to check for a later update. A clear first-second
+update is shown separately with its elapsed time and whether it would cross the
+same threshold. Tied or multiple updates leave the timing uncertain. Recorder
+history cannot establish what the condition would have seen or how the lights
+responded.
+
 On desktop, drag the vertical divider between the records list and the selected
 item's properties to give either side more room. The divider position and each
 table's column choices are remembered in this browser; they do not change Home
@@ -1632,7 +1642,7 @@ settings and Jev. The overview only reads: nothing on it runs a model.
 - **Connected functions** lists, for every use of AI: the function, the model or
   status, what triggers it, what data it sends, and what authority it has. They
   include the Ask Taxis tasks, Home ranking, AI-assisted planning and the night-route
-  draft, Jev configuration checks and room-note review, connection tests and the
+  draft, Jev configuration checks, floor-plan planning and room-note reviews, connection tests and the
   Medium button mapping review. They provide advice
   and suggestions.
 - **Access and limitations** says what the AI can and can't see.
@@ -1657,6 +1667,9 @@ and Strong models. You can use it in these parts of Taxis:
   requirement. Check their physical location and behavior before assigning one.
 - **Room automation groups.** Review whether the members in a proposed group fit
   one purpose or might serve separate zones.
+- **Floor-plan room planning.** Open **Optional Jev review** and choose
+  **Ask Jev to compare**. Jev suggests one locally available starting point or
+  defers, with a check to do next. Local planning remains available without Jev.
 - **Room test.** Review whether the notes you typed report a check working, a
   problem, or insufficient observation. Editing the notes clears the review.
 
@@ -1686,8 +1699,9 @@ Set it up in **Settings → Jev decisions**:
 - **Test connection** sends one fixed sentence and shows the model, the tokens and
   the estimated cost.
 
-Configuration checks run in the relevant view. The room-note review and connection
-test still run on request. Requests taking longer than 25 seconds are dropped,
+Configuration checks run in the relevant view. Floor-plan and room-note reviews
+and the connection test run on request. Floor-plan replies can reuse a matching
+decision for five minutes with the original check time. Requests taking longer than 25 seconds are dropped,
 and redirects are not followed. Usage keeps counts and estimated cost, never the
 notes or the answers. What Jev receives is listed in [Data and privacy](#data-and-privacy).
 
@@ -1754,6 +1768,10 @@ What each of the AI and Jev services receives, and when:
     to 2,000 characters, with the Home Assistant token and saved keys removed) and the descriptions of the
     checklist items you selected. Not the area, entities, states or saved test
     records. Whatever you write in the notes is part of the request;
+  - when you press **Ask Jev to compare** in the floor-plan room planner: anonymous
+    counts (capped at 24 per field), coverage and existing-rule categories, and
+    the locally offered outcome codes. The drawing, geometry, names, IDs, readings
+    and notes stay local. The decision has no authority to make changes;
   - when you press **Test connection** in Settings: one fixed sentence.
 
 Neither kind of service is called with a tool, and neither can change Home Assistant.

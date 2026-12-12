@@ -1,4 +1,4 @@
-"""Verify the read-only diagnostics in the Demo House at a narrow viewport."""
+"""Verify the read-only diagnostics in the Demo House on desktop and phone."""
 from datetime import datetime, timedelta
 import re
 import unittest
@@ -26,9 +26,15 @@ WITHIN_SCREEN = """element => {
 
 class AutomationExplanationBrowser(unittest.TestCase):
     def test_compare_a_same_room_lux_sensor_from_retained_evidence(self):
+        self._compare_lux_at_width(320, "phone")
+
+    def test_compare_lux_near_run_start_on_desktop(self):
+        self._compare_lux_at_width(1280, "desktop")
+
+    def _compare_lux_at_width(self, width, device):
         with sync_playwright() as playwright:
             browser = launch(playwright)
-            page = browser.new_page(viewport={"width": 320, "height": 780})
+            page = browser.new_page(viewport={"width": width, "height": 780})
             page.set_default_timeout(10000)
             self.assertEqual(page.request.get(BASE + "/api/hierarchy").json()["hierarchy"]["home"]["name"], "Demo House")
             reads, writes = [], []
@@ -55,7 +61,15 @@ class AutomationExplanationBrowser(unittest.TestCase):
                 started = datetime.fromisoformat(trace["run"]["startedAt"])
                 observed = started - timedelta(seconds=42 if len(reads) == 1 else 301)
                 reading = {"kind": "compared", "value": 21, "passed": True, "changed": True} if len(reads) == 1 else {"kind": "stale"}
-                route.fulfill(json={"ok": True, "comparison": {**reading, "observedAt": observed.isoformat()}})
+                later = {
+                    "kind": "observed",
+                    "observedAt": (started + timedelta(milliseconds=20)).isoformat(),
+                    "elapsedMicros": 20000,
+                    "value": 101 if len(reads) == 1 else 21,
+                    "valueChanged": len(reads) == 1,
+                    "thresholdChanged": True if len(reads) == 1 else None,
+                }
+                route.fulfill(json={"ok": True, "comparison": {**reading, "observedAt": observed.isoformat(), "nearStart": later}})
 
             page.on("request", track)
             page.route(re.compile(r"/api/automation-explanation/[^/]+/runs/[a-f0-9]{32}$"), sample_trace)
@@ -81,17 +95,33 @@ class AutomationExplanationBrowser(unittest.TestCase):
             expect(changed).to_be_visible()
             self.assertTrue(changed.evaluate(WITHIN_SCREEN))
             expect(panel.get_by_text("42 sec before the run", exact=False)).to_be_visible()
+            timing = panel.get_by_text("Recorded lux changed 20 ms after the run started (101 lx).", exact=True)
+            for evidence in (
+                timing,
+                panel.get_by_text("The later reading would give a different result at the brightness threshold.", exact=True),
+                panel.get_by_text("Compare both sensors’ update times across several traces before changing the condition.", exact=True),
+            ):
+                expect(evidence).to_be_visible()
+                self.assertTrue(evidence.evaluate(WITHIN_SCREEN))
+            expect(timing.locator("time")).to_have_attribute(
+                "datetime", (datetime.fromisoformat(trace["run"]["startedAt"]) + timedelta(milliseconds=20)).isoformat()
+            )
             self.assertEqual(reads, [
                 ("GET", f"/api/automation-explanation/automation.kitchen_motion_light/runs/{trace['run']['id']}/compare-lux",
                  {"sensor": ["sensor.kitchen_illuminance"], "step": [trace["step"]["path"]], "at": [trace["step"]["at"]]}),
             ])
-            page.screenshot(path=str(screenshot_dir() / "automation-lux-comparison-phone.png"), full_page=True)
+            comparison = panel.locator('[aria-label="Recorded lux comparison"]')
+            comparison.evaluate("element => element.scrollIntoView({ block: 'center', inline: 'nearest' })")
+            comparison.screenshot(path=str(screenshot_dir() / f"automation-lux-comparison-{device}.png"))
             panel.get_by_label("Run time").select_option(index=1)
             expect(changed).to_have_count(0)
             panel.get_by_text("Compare another lux sensor", exact=True).click()
             selector.select_option("sensor.kitchen_illuminance")
             button.click()
             expect(panel.get_by_text("The last recorded update was over 5 minutes before the run.", exact=False)).to_be_visible()
+            expect(panel.get_by_text("Home Assistant recorded an update 20 ms after the run started (21 lx).", exact=True)).to_be_visible()
+            expect(panel.get_by_text("A recent pre-run reading is needed to compare threshold outcomes.", exact=True)).to_be_visible()
+            expect(timing).to_have_count(0)
             self.assertEqual(len(reads), 2)
             self.assertEqual(writes, [])
             browser.close()
