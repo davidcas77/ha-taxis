@@ -2,14 +2,17 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_AI } from "../../shared/ai.ts";
 import { DEFAULT_HEALTH_OPTIONS } from "../../shared/health.ts";
+import type { InvestigationVerification } from "../../shared/home-investigation.ts";
 import { HOME_OBSERVER_INTERVAL_MS } from "../../shared/home-observer.ts";
 import type { AiAnswer, AiCall, BackgroundAiResult } from "../ai/service.ts";
+import type { Read } from "../ha/reader.ts";
 import { buildHierarchy, type RawRegistry } from "../model/hierarchy.ts";
 import type { Snapshot } from "../references/snapshot.ts";
 import { settingsStore } from "../settings.ts";
 import { homeInvestigation } from "./home-investigation.ts";
 import { homeObserverRoutes } from "./home-observer.ts";
 import { homeInvestigationEvidence, investigationChoice, investigationPlan, type InvestigationEvidence } from "./investigation-evidence.ts";
+import type { ActiveTraceTarget } from "./investigation-trace.ts";
 import { reportFromRead } from "./read-report.ts";
 
 const stores: DatabaseSync[] = [];
@@ -130,6 +133,12 @@ function fixture(available = true) {
     return answer('{"case":0,"path":1}');
   });
   const peek = vi.fn(evidence);
+  const verify = vi.fn(async (_input: Read, target: ActiveTraceTarget, _valid: () => boolean): Promise<InvestigationVerification> => ({
+    kind: "retained",
+    automation: target.automation,
+    startedAt: "2026-12-11T09:00:00.000Z",
+    observation: "condition-blocked",
+  }));
   const job = homeInvestigation({
     db,
     available,
@@ -138,6 +147,7 @@ function fixture(available = true) {
     ai: { completeBackground },
     read: async (source, report) => homeInvestigationEvidence(source.live, report, snapshot, raw.integrations !== undefined),
     peek,
+    verify,
   });
   let version = 0;
   const app = homeObserverRoutes({
@@ -159,6 +169,7 @@ function fixture(available = true) {
     snapshot,
     evidence,
     peek,
+    verify,
     completeBackground,
     answer,
     invalidated: () => {
@@ -166,6 +177,7 @@ function fixture(available = true) {
     },
     monitor: (enabled = true) => save("/settings/home-observer", { enabled }),
     mode: (mode: string) => save("/settings/home-investigation", { mode }),
+    trace: (verifyRetainedTrace: unknown) => save("/settings/home-investigation", { verifyRetainedTrace }),
     settingsResponse: async () => (await app.request("/settings/home-investigation")).json(),
     status: async () => (await app.request("/health/home-investigation")).json(),
     tick: (ms = HOME_OBSERVER_INTERVAL_MS) => vi.advanceTimersByTimeAsync(ms),
@@ -173,6 +185,104 @@ function fixture(available = true) {
 }
 
 describe("hourly Home investigation", () => {
+  it("opts into local trace checks separately, reads only the selected automation and keeps a single hourly slot", async () => {
+    const t = fixture();
+    expect(await t.settingsResponse()).toMatchObject({ verifyRetainedTrace: false });
+    expect((await t.trace(true)).status).toBe(409);
+    expect((await t.trace("yes")).status).toBe(400);
+    await t.mode("local");
+    expect((await t.trace(true)).status).toBe(409);
+    await t.monitor();
+    await t.tick(1000);
+    expect(await t.status()).toMatchObject({ verification: null });
+    expect(t.verify).not.toHaveBeenCalled();
+    await t.trace(true);
+    await t.tick(1000);
+    expect(t.verify.mock.calls[0][1]).toMatchObject({ automation: { id: id.alarm }, itemId: "local-1", input: id.upperGroup, role: "trigger" });
+    expect(await t.status()).toMatchObject({ status: "local", verification: { kind: "retained", startedAt: "2026-12-11T09:00:00.000Z" } });
+    await t.mode("local");
+    await t.tick(1000);
+    expect(t.verify).toHaveBeenCalledTimes(1);
+    await t.tick();
+    expect(t.verify).toHaveBeenCalledTimes(2);
+    expect(t.completeBackground).not.toHaveBeenCalled();
+    const stored = JSON.stringify(t.db.prepare("SELECT value FROM settings WHERE key LIKE 'home-investigation%'").all());
+    expect(stored).not.toMatch(/2026-12-11|condition-blocked|local-1|private_alarm/);
+    await t.trace(false);
+    expect(await t.status()).toMatchObject({ verification: null });
+  });
+
+  it("checks the validated AI plan and its cached path without new AI calls or trace data going to AI", async () => {
+    const t = fixture();
+    await t.monitor();
+    await t.mode("ai");
+    await t.trace(true);
+    await t.tick(1000);
+    expect(await t.status()).toMatchObject({ status: "prepared", verification: { automation: { id: id.direct } } });
+    expect(t.verify.mock.calls[0][1]).toMatchObject({ automation: { id: id.direct }, input: id.east, role: "condition" });
+    await t.tick();
+    expect(await t.status()).toMatchObject({ status: "prepared", cached: true, verification: { automation: { id: id.direct } } });
+    expect(t.verify).toHaveBeenCalledTimes(2);
+    expect(t.completeBackground).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(t.completeBackground.mock.calls)).not.toMatch(/local-2|2026-12-11|condition-blocked|private_direct/);
+    t.db.prepare("INSERT INTO setting_revisions VALUES (?, ?)").run("/api/settings/ai", 1);
+    expect(await t.status()).toMatchObject({ status: "consent", verification: null });
+    await t.trace(false);
+    await t.trace(true);
+    expect(await t.settingsResponse()).toMatchObject({ needsConsent: true });
+  });
+
+  it.each(["monitor pause", "investigation pause", "Apply", "changed selected rule identity", "expired read"])(
+    "discards work in flight after %s",
+    async (change) => {
+      const t = fixture();
+      let finish!: () => void;
+      let stillCurrent!: () => boolean;
+      t.verify.mockImplementationOnce(async (_input, target, valid) => {
+        stillCurrent = valid;
+        return await new Promise((resolve) => {
+          finish = () => resolve({ kind: "no-runs", automation: target.automation });
+        });
+      });
+      await t.monitor();
+      await t.mode("local");
+      await t.trace(true);
+      await t.tick(1000);
+      expect(t.verify).toHaveBeenCalledTimes(1);
+      expect(stillCurrent()).toBe(true);
+      if (change === "monitor pause") await t.monitor(false);
+      if (change === "investigation pause") await t.mode("paused");
+      if (change === "Apply") t.invalidated();
+      if (change === "changed selected rule identity") t.snapshot.items[0].id = "different-local-1";
+      if (change === "expired read") await t.tick(5 * 60_000 + 1);
+      expect(stillCurrent()).toBe(false);
+      finish();
+      await t.tick(0);
+      expect(await t.status()).toMatchObject({ verification: null });
+    },
+  );
+
+  it("reports disabled or ambiguous configured links without querying a trace", async () => {
+    const t = fixture();
+    t.raw.states.find(({ entity_id }) => entity_id === id.alarm)!.state = "off";
+    t.snapshot.items.splice(1);
+    t.raw.states.find(({ entity_id }) => entity_id === id.direct)!.state = "off";
+    await t.monitor();
+    await t.mode("local");
+    await t.trace(true);
+    await t.tick(1000);
+    expect(await t.status()).toMatchObject({ verification: { kind: "disabled", automation: { id: id.alarm } } });
+    expect(t.verify).not.toHaveBeenCalled();
+    const both = fixture();
+    both.snapshot.items[1].config = { trigger: [{ platform: "state", entity_id: id.east }] };
+    await both.monitor();
+    await both.mode("local");
+    await both.trace(true);
+    await both.tick(1000);
+    expect(await both.status()).toMatchObject({ verification: { kind: "ambiguous" } });
+    expect(both.verify).not.toHaveBeenCalled();
+  });
+
   it("only starts on the supervised monitor and produces a local plan without an AI key", async () => {
     const dev = fixture(false);
     expect((await dev.mode("local")).status).toBe(409);

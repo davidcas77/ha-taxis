@@ -1074,6 +1074,8 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
   const group = "binary_sensor.demo_motion_group";
   const entry = "binary_sensor.demo_entry_motion";
   const stairs = "binary_sensor.demo_stairs_motion";
+  const occupancy = "input_boolean.demo_hallway_occupied";
+  const presence = "binary_sensor.demo_hallway_presence";
   for (const [id, name] of [
     [group, "Demo motion group"],
     [entry, "Demo entry motion"],
@@ -1090,8 +1092,16 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
       },
     });
   }
+  home.entities.push(
+    { entity_id: occupancy, platform: "input_boolean", original_name: "Demo hallway occupancy flag" },
+    { entity_id: presence, platform: "template", area_id: "hallway", original_name: "Demo hallway presence" },
+  );
+  home.states.push(
+    { entity_id: occupancy, state: "off", attributes: { friendly_name: "Demo hallway occupancy flag" } },
+    { entity_id: presence, state: "off", attributes: { friendly_name: "Demo hallway presence", device_class: "occupancy" } },
+  );
   const states = (on: number, off: number) => [
-    { at: now - 60 * 60_000, state: "off" as const },
+    { at: now - 9 * 60 * 60_000, state: "off" as const },
     { at: now - on, state: "on" as const },
     { at: now - off, state: "off" as const },
   ];
@@ -1099,6 +1109,8 @@ export function withMotionObservationDemo(home: MockHome, now = Date.now()): Moc
     [group]: states(1_199_800, 1_149_800),
     [entry]: states(1_200_000, 1_160_000),
     [stairs]: states(1_180_000, 1_150_000),
+    [occupancy]: states(30 * 60_000, 10 * 60_000),
+    [presence]: states(12 * 60_000, 5 * 60_000),
   };
   return home;
 }

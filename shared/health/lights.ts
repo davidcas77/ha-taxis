@@ -23,8 +23,8 @@ import {
   context,
   inventoryOf,
 } from "./context.ts";
-import { automationIdFor } from "../recipes.ts";
 import { canonicalId } from "../helpers.ts";
+import { roomControllerEvidence, type RoomLightController } from "./room-light-behavior.ts";
 
 // ---------------------------------------------------------------------------
 // 6: several automations switching the same lights.
@@ -67,8 +67,7 @@ function lightControllers(c: Ctx): Map<string, Set<string>> {
   return controllers;
 }
 
-export type RoomLightControllersResponse =
-  { ok: true; controllers: { id: string; entityId: string | null; name: string; lights: string[] }[]; unreadable: number } | { ok: false; error: string };
+export type RoomLightControllersResponse = { ok: true; controllers: RoomLightController[]; unreadable: number; readAt: string } | { ok: false; error: string };
 
 export function roomLightControllers(input: HealthInput, areaId: string): RoomLightControllersResponse {
   const c = context(input);
@@ -77,21 +76,14 @@ export function roomLightControllers(input: HealthInput, areaId: string): RoomLi
   const inventory = inventoryOf(c, areaId);
   const group = canonicalId("light", code, c.suffix.lights);
   const targets = new Set([group, ...inventory.lights.filter((row) => row.counts).map((row) => row.entityId)].flatMap((id) => lightsBehind(c, id)));
-  const own = `automation:${automationIdFor("motion_lights", code)}`;
-  const byItem = new Map<string, string[]>();
-  for (const [light, controllers] of lightControllers(c)) {
-    if (!targets.has(light)) continue;
-    for (const key of controllers) if (key !== own) byItem.set(key, [...(byItem.get(key) ?? []), light]);
-  }
   return {
     ok: true,
+    readAt: c.h.fetchedAt,
     controllers: c.readable
-      .flatMap((item) => {
-        const lights = byItem.get(itemKey(item));
-        return lights ? [{ id: item.id, entityId: item.entityId, name: item.name, lights: lights.sort() }] : [];
-      })
+      .map((item) => roomControllerEvidence(c, item, targets))
+      .filter((controller) => controller !== null)
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
-    unreadable: c.unreadable.filter((item) => item.kind === "automation" || item.kind === "script").length,
+    unreadable: c.unreadable.filter((item) => item.kind === "automation" || item.kind === "script" || item.kind === "scene").length,
   };
 }
 
@@ -254,8 +246,8 @@ export function lightChecks(c: Ctx): HealthFinding[] {
       entity: lead,
       entities: lights,
       item: asItem(items[0]),
-      title: `${items.length} automations switch ${nameOf(c, lead)}${lights.length > 1 ? ` and ${plural(lights.length - 1, "other light")}` : ""}`,
-      detail: `${names(items.map(label))} ${items.length === 2 ? "both" : "all"} turn the same lights on or off: ${names(lights.map((id) => nameOf(c, id)))}. They can undo each other. Scripts they call count. Keep one automation in charge of these lights, or make the others wait for it.`,
+      title: `${items.length} automations may switch ${nameOf(c, lead)}${lights.length > 1 ? ` and ${plural(lights.length - 1, "other light")}` : ""}`,
+      detail: `${names(items.map(label))} may ${items.length === 2 ? "both" : "all"} turn the same lights on or off. Check the rules and any scripts they call for ${names(lights.map((id) => nameOf(c, id)))} before changing who controls them.`,
     });
   }
   return out;

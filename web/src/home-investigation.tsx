@@ -6,8 +6,10 @@ import type {
   HomeInvestigationStatus as Status,
   InvestigationLink,
   InvestigationStep,
+  InvestigationTraceObservation,
+  InvestigationVerification,
 } from "../../shared/home-investigation.ts";
-import { api } from "./api.ts";
+import { api, call } from "./api.ts";
 import { AI_SETTINGS, type Route } from "./route.ts";
 import { Button } from "./ui.tsx";
 
@@ -41,6 +43,17 @@ const STEP: Record<InvestigationStep, string> = {
   "check-condition": "Open a trace from normal use and verify that the condition evaluates as expected.",
   "check-target": "Open a trace from normal use and confirm the action reaches its target.",
 };
+const OBSERVATION: Record<InvestigationTraceObservation, string> = {
+  "condition-blocked": "A recorded condition stopped this execution before its actions.",
+  "condition-passed": "The linked condition evaluated true in this execution.",
+  "condition-false": "The linked condition evaluated false. Other branches may still have run.",
+  "command-reached": "Home Assistant reached a command on the recorded path. The physical result remains unconfirmed.",
+  "trigger-recorded": "The trace recorded the linked trigger. The command and physical outcome remain unconfirmed.",
+  "other-trigger": "The trace recorded a different trigger or an invocation outside the linked trigger.",
+  "not-triggered": "Home Assistant marked this trace as not triggered.",
+  "incomplete-run": "This run has no completed execution that establishes a result for the linked step.",
+  "step-unconfirmed": "This trace did not establish what happened at the linked step.",
+};
 
 export function HomeInvestigationSettingsPanel({ monitorEnabled }: { monitorEnabled?: boolean }) {
   const [settings, setSettings] = useState<HomeInvestigationSettings | null>(null);
@@ -56,6 +69,11 @@ export function HomeInvestigationSettingsPanel({ monitorEnabled }: { monitorEnab
   const set = async (mode: HomeInvestigationMode) => {
     setBusy(true);
     setSettings(await api.saveHomeInvestigationSettings(mode));
+    setBusy(false);
+  };
+  const setVerification = async (verifyRetainedTrace: boolean) => {
+    setBusy(true);
+    setSettings(await call<HomeInvestigationSettings>("api/settings/home-investigation", { method: "PUT", body: JSON.stringify({ verifyRetainedTrace }) }));
     setBusy(false);
   };
   return (
@@ -91,6 +109,19 @@ export function HomeInvestigationSettingsPanel({ monitorEnabled }: { monitorEnab
             </Button>
             <Button tone="ghost" onClick={() => void set("paused")} disabled={busy || settings.mode === "paused"}>
               Pause investigation
+            </Button>
+          </div>
+          <div className="grid justify-items-start gap-1 border-t border-line pt-2">
+            <p className="max-w-[72ch] text-[13px] text-muted">
+              Optional retained trace checks read at most one related automation run per hour while Home monitoring and investigation are active. The summary
+              stays in Taxis memory. Trace data stays local to Taxis and Home Assistant.
+            </p>
+            <Button
+              tone="ghost"
+              onClick={() => void setVerification(!settings.verifyRetainedTrace)}
+              disabled={busy || (!settings.verifyRetainedTrace && (settings.mode === "paused" || !(monitorEnabled ?? settings.monitorEnabled)))}
+            >
+              {settings.verifyRetainedTrace ? "Turn off retained trace checks" : "Allow retained trace checks"}
             </Button>
           </div>
         </>
@@ -141,6 +172,33 @@ function EvidenceLink({ link, go }: { link: InvestigationLink; go: (route: Route
 
 const labelCount = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
 const localTime = (iso: string) => <time dateTime={iso}>{new Date(iso).toLocaleString()}</time>;
+
+function TraceVerification({ verification, go }: { verification: InvestigationVerification; go: (route: Route) => void }) {
+  return (
+    <section aria-label="Retained execution check" className="grid gap-1 rounded border border-line p-2 wrap-anywhere">
+      <h5 className="font-medium">Retained execution check</h5>
+      {"automation" in verification && (
+        <p className="text-muted">
+          Linked automation <EvidenceLink link={verification.automation} go={go} />
+        </p>
+      )}
+      {verification.kind === "retained" ? (
+        <>
+          <p>Latest retained trace started {localTime(verification.startedAt)}</p>
+          <p>{OBSERVATION[verification.observation]}</p>
+        </>
+      ) : (
+        <p className="text-muted">
+          {verification.kind === "disabled" && "The linked automation was off or disabled at this read."}
+          {verification.kind === "no-runs" && "Home Assistant returned no retained traces for this rule."}
+          {verification.kind === "unavailable" && "Taxis could not verify the latest retained trace for this rule."}
+          {verification.kind === "ambiguous" && "The plan does not establish a unique link to a saved automation step."}
+          {verification.kind === "none" && "This plan has no directly linked active automation to check."}
+        </p>
+      )}
+    </section>
+  );
+}
 
 export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route) => void; healthReadAt?: string }) {
   const [result, setResult] = useState<HomeInvestigationResponse | null>(null);
@@ -200,6 +258,7 @@ export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route)
               </li>
             ))}
           </ol>
+          {result.verification && <TraceVerification verification={result.verification} go={go} />}
           {plan.evidenceLinks.length > 0 && (
             <details>
               <summary className="cursor-pointer text-accent">Show connected evidence</summary>

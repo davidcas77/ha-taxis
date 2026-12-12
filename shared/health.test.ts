@@ -599,7 +599,7 @@ describe("6: several automations switching the same lights", () => {
     });
     const f = by(r, "lights")[0];
     expect(f).toMatchObject({ severity: "warning", area: "living_room", entity: "light.living_spots", entities: ["light.living_spots"] });
-    expect(f.detail).toMatch(/Sunset and Midnight both turn the same lights/);
+    expect(f.detail).toMatch(/Sunset and Midnight may both turn the same lights/);
     expect(by(r, "lights")).toHaveLength(1);
   });
 

@@ -1,17 +1,26 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { DEFAULT_HEALTH_OPTIONS, type HealthReport } from "../../shared/health.ts";
-import type { HomeInvestigationMode, HomeInvestigationResponse, HomeInvestigationSettings, HomeInvestigationStatus } from "../../shared/home-investigation.ts";
+import type {
+  HomeInvestigationMode,
+  HomeInvestigationResponse,
+  HomeInvestigationSettings,
+  HomeInvestigationStatus,
+  InvestigationVerification,
+} from "../../shared/home-investigation.ts";
 import { HOME_OBSERVER_INTERVAL_MS } from "../../shared/home-observer.ts";
 import type { AppContext } from "../context.ts";
 import type { Read } from "../ha/reader.ts";
 import {
   investigationChoice,
   investigationPlan,
+  investigationTraceTarget,
   homeInvestigationEvidence,
   type InvestigationChoice,
   type InvestigationEvidence,
+  type InvestigationTraceTarget,
 } from "./investigation-evidence.ts";
+import { inspectInvestigationTrace, type ActiveTraceTarget } from "./investigation-trace.ts";
 import { reportFromRead } from "./read-report.ts";
 
 const COOLDOWN_MS = 24 * HOME_OBSERVER_INTERVAL_MS;
@@ -26,7 +35,7 @@ const SYSTEM = [
   "Only choose supplied indexes. Reply with exactly one JSON object with integer fields case and path. Do not output text or suggest any other steps.",
 ].join(" ");
 
-type Preference = { mode: HomeInvestigationMode; consent: string | null };
+type Preference = { mode: HomeInvestigationMode; consent: string | null; verifyRetainedTrace: boolean };
 type Attempt = { hash: string; at: number; choice: InvestigationChoice | null; aiAt: number | null };
 type Outcome = {
   fingerprint: string | null;
@@ -36,17 +45,30 @@ type Outcome = {
   aiAt: number | null;
   choice: InvestigationChoice | null;
   cached: boolean;
+  verification: { targetKey: string; result: InvestigationVerification } | null;
 };
 type Dependencies = Pick<AppContext, "db" | "clock" | "settings"> & {
   ai: Pick<AppContext["ai"], "completeBackground">;
   available: boolean;
   read: (source: Read, report: HealthReport) => Promise<InvestigationEvidence | null>;
   peek: () => InvestigationEvidence | null;
+  verify?: (source: Read, target: ActiveTraceTarget, valid: () => boolean) => Promise<InvestigationVerification>;
 };
 
-const empty = (status: HomeInvestigationStatus): Outcome => ({ fingerprint: null, readAt: null, cases: 0, status, aiAt: null, choice: null, cached: false });
+const empty = (status: HomeInvestigationStatus): Outcome => ({
+  fingerprint: null,
+  readAt: null,
+  cases: 0,
+  status,
+  aiAt: null,
+  choice: null,
+  cached: false,
+  verification: null,
+});
 const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
 const modeOf = (value: unknown): HomeInvestigationMode | null => (value === "paused" || value === "local" || value === "ai" ? value : null);
+const traceKey = (target: InvestigationTraceTarget) =>
+  target.kind === "active" ? JSON.stringify([target.kind, target.automation.id, target.itemId, target.input, target.role]) : JSON.stringify(target);
 
 export function homeInvestigation(deps: Dependencies) {
   const { available, clock, db, settings, ai } = deps;
@@ -61,7 +83,11 @@ export function homeInvestigation(deps: Dependencies) {
     }
   };
   const saved = decode(PREF_KEY);
-  let preference: Preference = { mode: modeOf(saved?.mode) ?? "paused", consent: typeof saved?.consent === "string" ? saved.consent : null };
+  let preference: Preference = {
+    mode: modeOf(saved?.mode) ?? "paused",
+    consent: typeof saved?.consent === "string" ? saved.consent : null,
+    verifyRetainedTrace: saved?.verifyRetainedTrace === true,
+  };
   const last = decode(ATTEMPT_KEY);
   let attempt: Attempt | null =
     last && typeof last.hash === "string" && Number.isFinite(last.at) && (last.aiAt === null || Number.isFinite(last.aiAt)) ? last : null;
@@ -69,6 +95,7 @@ export function homeInvestigation(deps: Dependencies) {
   let version = 0;
   let running = false;
   let readAttemptAt: number | null = null;
+  let lastTraceAt: number | null = null;
   let currentGuard: (() => boolean) | null = null;
   const aiSetup = () => {
     const config = settings.ai();
@@ -122,26 +149,50 @@ export function homeInvestigation(deps: Dependencies) {
       const base = { ...empty("clear"), fingerprint: evidence.fingerprint, cases: evidence.cases, readAt: evidence.readAt };
       outcome = base;
       if (!evidence.cases) return;
+      const finish = async (result: Outcome) => {
+        outcome = result;
+        if (!preference.verifyRetainedTrace) return;
+        const choice = result.choice ?? undefined;
+        const target = investigationTraceTarget(evidence, choice);
+        const targetKey = traceKey(target);
+        const consent = preference.consent;
+        const stillCurrent = () => {
+          if (!valid() || !fresh(evidence.readAt, FRESH_MS) || (result.choice && (aiStatus() || preference.consent !== consent))) return false;
+          try {
+            const latest = deps.peek();
+            return (
+              latest?.readAt === evidence.readAt &&
+              latest.fingerprint === evidence.fingerprint &&
+              traceKey(investigationTraceTarget(latest, choice)) === targetKey
+            );
+          } catch {
+            return false;
+          }
+        };
+        if (!stillCurrent()) return;
+        let verification: InvestigationVerification;
+        if (target.kind !== "active") verification = target;
+        else {
+          if (!deps.verify || (lastTraceAt !== null && clock() - lastTraceAt < HOME_OBSERVER_INTERVAL_MS)) return;
+          lastTraceAt = clock();
+          verification = await deps.verify(input, target, stillCurrent);
+        }
+        if (stillCurrent()) outcome = { ...result, verification: { targetKey, result: verification } };
+      };
       const status = aiStatus();
-      if (status) {
-        outcome = { ...base, status };
-        return;
-      }
+      if (status) return await finish({ ...base, status });
       const consent = preference.consent;
       const hash = createHash("sha256")
         .update(JSON.stringify([SYSTEM, consent, evidence.fingerprint]))
         .digest("hex");
       if (attempt?.hash === hash && attempt.choice && attempt.aiAt !== null && investigationPlan(evidence, attempt.choice)) {
-        outcome = { ...base, status: "prepared", aiAt: attempt.aiAt, choice: attempt.choice, cached: true };
-        return;
+        return await finish({ ...base, status: "prepared", aiAt: attempt.aiAt, choice: attempt.choice, cached: true });
       }
       if (!evidence.candidates.some(({ paths }) => paths.length > 1) && evidence.candidates.length === 1) {
-        outcome = { ...base, status: "single-path" };
-        return;
+        return await finish({ ...base, status: "single-path" });
       }
       if (attempt && clock() - attempt.at < COOLDOWN_MS) {
-        outcome = { ...base, status: "cooldown" };
-        return;
+        return await finish({ ...base, status: "cooldown" });
       }
       const current = () => valid() && !aiStatus() && preference.consent === consent && fresh(evidence.readAt, FRESH_MS);
       const sameEvidence = () => deps.peek()?.fingerprint === evidence.fingerprint;
@@ -156,26 +207,22 @@ export function homeInvestigation(deps: Dependencies) {
       });
       if (!valid()) return;
       if (!current()) {
-        outcome = { ...base, status: aiStatus() ?? "stale" };
+        const currentStatus = aiStatus();
+        if (currentStatus) return await finish({ ...base, status: currentStatus });
+        outcome = { ...base, status: "stale" };
         return;
       }
       if (!sameEvidence()) {
         outcome = { ...base, status: "stale" };
         return;
       }
-      if (result.status !== "complete") {
-        outcome = { ...base, status: result.status };
-        return;
-      }
+      if (result.status !== "complete") return await finish({ ...base, status: result.status });
       const answer = result.answer;
       const choice = answer.stop === "end" && !answer.toolCalls.length && answer.costUsd !== null ? investigationChoice(answer.text, evidence) : null;
-      if (!choice) {
-        outcome = { ...base, status: "unavailable" };
-        return;
-      }
+      if (!choice) return await finish({ ...base, status: "unavailable" });
       const aiAt = clock();
       saveAttempt({ ...next, aiAt, choice });
-      outcome = { ...base, status: "prepared", aiAt, choice };
+      await finish({ ...base, status: "prepared", aiAt, choice });
     } catch {
       if (valid()) outcome = { ...outcome, status: "unavailable" };
     } finally {
@@ -200,6 +247,7 @@ export function homeInvestigation(deps: Dependencies) {
       monitorEnabled: monitorEnabled(),
       mode: preference.mode,
       needsConsent: preference.mode === "ai" && (!preference.consent || preference.consent !== consentFor()),
+      verifyRetainedTrace: preference.verifyRetainedTrace,
     });
     app.get("/settings/home-investigation", (c) => {
       c.header("Cache-Control", "no-store");
@@ -207,13 +255,22 @@ export function homeInvestigation(deps: Dependencies) {
     });
     app.put("/settings/home-investigation", async (c) => {
       const body: unknown = await c.req.json().catch(() => null);
-      const mode = modeOf(body && typeof body === "object" && "mode" in body ? body.mode : null);
-      if (!mode) return c.json<HomeInvestigationSettings>({ ok: false, error: "Choose an investigation mode." }, 400);
+      const request = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+      const changesMode = "mode" in request;
+      const changesVerification = "verifyRetainedTrace" in request;
+      const mode = changesMode ? modeOf(request.mode) : preference.mode;
+      const traceOptIn = changesVerification ? request.verifyRetainedTrace : preference.verifyRetainedTrace;
+      if (!mode || typeof traceOptIn !== "boolean" || (!changesMode && !changesVerification)) {
+        return c.json<HomeInvestigationSettings>({ ok: false, error: "Choose an investigation mode or retained trace preference." }, 400);
+      }
       if (!available) return c.json<HomeInvestigationSettings>({ ok: false, error: "Home investigation requires the supervised Taxis app." }, 409);
-      if (mode === "ai" && !monitorEnabled()) {
+      if (changesMode && mode === "ai" && !monitorEnabled()) {
         return c.json<HomeInvestigationSettings>({ ok: false, error: "Enable the local Home monitor before allowing AI investigation." }, 409);
       }
-      savePreference({ mode, consent: mode === "ai" ? consentFor() : null });
+      if (changesVerification && traceOptIn && (mode === "paused" || !monitorEnabled())) {
+        return c.json<HomeInvestigationSettings>({ ok: false, error: "Enable Home monitoring and investigation before allowing retained trace checks." }, 409);
+      }
+      savePreference({ mode, consent: mode === "ai" ? (changesMode ? consentFor() : preference.consent) : null, verifyRetainedTrace: traceOptIn });
       if (mode !== "paused") reschedule();
       return c.json(view());
     });
@@ -222,6 +279,7 @@ export function homeInvestigation(deps: Dependencies) {
       const mode = preference.mode;
       let result = !available || mode === "paused" ? empty("paused") : monitorEnabled() ? outcome : empty("monitor-paused");
       let plan = null;
+      let verification = null;
       if (result.fingerprint && result.readAt) {
         const evidence = (() => {
           try {
@@ -234,8 +292,14 @@ export function homeInvestigation(deps: Dependencies) {
           result = { ...empty("stale"), readAt: result.readAt };
         } else {
           const currentAiStatus = aiStatus();
-          if (currentAiStatus && result.status === "prepared") result = { ...result, status: currentAiStatus, aiAt: null, choice: null, cached: false };
+          if (currentAiStatus && result.status === "prepared") {
+            result = { ...result, status: currentAiStatus, aiAt: null, choice: null, cached: false, verification: null };
+          }
           if (result.status !== "stale") plan = investigationPlan(evidence, result.choice ?? undefined);
+          if (plan && preference.verifyRetainedTrace && result.verification) {
+            const target = investigationTraceTarget(evidence, result.choice ?? undefined);
+            if (traceKey(target) === result.verification.targetKey) verification = result.verification.result;
+          }
         }
       }
       return c.json<HomeInvestigationResponse>({
@@ -249,6 +313,7 @@ export function homeInvestigation(deps: Dependencies) {
         cached: result.cached,
         cases: result.cases,
         plan,
+        verification,
       });
     });
     return app;
@@ -271,5 +336,6 @@ export function homeInvestigationForContext(ctx: AppContext, available: boolean)
       const report = reportFromRead(ctx, read, DEFAULT_HEALTH_OPTIONS, "reporting");
       return homeInvestigationEvidence(read.live, report, snapshot, read.raw.integrations !== undefined);
     },
+    verify: (source, target, valid) => inspectInvestigationTrace(ctx, source, target, valid),
   });
 }

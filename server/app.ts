@@ -22,6 +22,7 @@ import { hierarchyRoutes } from "./routes/hierarchy.ts";
 import { jevPageRoutes } from "./routes/jev.ts";
 import { nightRouteDraftRoutes } from "./routes/night-route-draft.ts";
 import { referenceRoutes } from "./routes/references.ts";
+import { roomOccupancyRoutes } from "./routes/room-occupancy.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { uiRoutes } from "./routes/ui.ts";
 import { settingsConcurrency } from "./settings-concurrency.ts";
@@ -94,6 +95,7 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.route("/api", floorPlanRoutes(ctx));
   app.route("/api", nightRouteDraftRoutes(ctx));
   app.route("/api", automationExplanationRoutes(ctx));
+  app.route("/api", roomOccupancyRoutes(ctx));
   app.route("/api", hierarchyRoutes(ctx));
   app.route("/api", changeRoutes(ctx));
   app.route("/api", directSettingsRoutes(ctx));

@@ -73,7 +73,7 @@ class GuideRegression(unittest.TestCase):
                 self.parameter_puts.append(self.parameters)
             route.fulfill(json={"ok": True, "parameters": self.parameters, "revision": str(len(self.parameter_puts))})
         self.page.route("**/api/settings/parameters", parameters)
-        self.page.route("**/api/health/room-light-controllers*", lambda route: route.fulfill(json=self.controllers))
+        self.page.route("**/api/health/room-light-controllers*", lambda route: route.fulfill(json={"readAt": h["fetchedAt"], **self.controllers}))
         def preferences(route):
             if route.request.method == "PUT":
                 self.puts.append({"body": route.request.post_data_json, "revision": route.request.headers.get("if-match")})
@@ -348,9 +348,45 @@ class GuideRegression(unittest.TestCase):
         self.assertEqual(fields["entities"], ["binary_sensor.living_pir"])
         self.assertEqual(self.applies, [])
 
+    def test_room_lighting_separates_button_rules_and_disabled_motion_rules(self):
+        self.prefs["areas"]["living_room"] = {"profile": "living", "goals": ["lighting"]}
+        self.add_entity("timer.studio_occupancy_hold", "helper", platform="timer", name="Occupancy hold")
+        self.body["hierarchy"]["entities"]["timer.studio_occupancy_hold"]["state"] = "active"
+        self.add_entity("automation.extend_hold", "automation", platform="automation", area=None, name="Extend hold")
+        self.body["hierarchy"]["entities"]["automation.extend_hold"]["state"] = "on"
+        fixtures = [
+            ("desk_click", "Desk button", "on", "enabled", "button", "toggle"),
+            ("entry_lamp", "Motion starts the lamp", "off", "disabled", "motion", "turn_on"),
+            ("clear_lamp", "Motion clears the lamp", "off", "disabled", "motion", "turn_off"),
+            ("schedule_lamp", "Evening schedule", "unavailable", "unverified", "other", "turn_on"),
+        ]
+        for key, name, runtime, state, trigger, effect in fixtures:
+            entity_id = "automation." + key
+            self.add_entity(entity_id, "automation", platform="automation", area=None, name=name)
+            self.body["hierarchy"]["entities"][entity_id]["state"] = runtime
+            self.controllers["controllers"].append({"id": key, "entityId": entity_id, "name": name, "state": state,
+                "triggers": [trigger], "targets": [{"id": "light.living_bulb", "effects": [effect]}]})
+        self.page.goto(BASE + "/#guide/living_room", wait_until="networkidle")
+        lighting = self.page.get_by_role("region", name="Existing lighting behavior", exact=True)
+        expect(lighting.get_by_text("Motion lighting (2 disabled) · Button shortcuts (1 enabled) · Other or unclear triggers (1 unverified)", exact=True)).to_be_visible()
+        expect(lighting.get_by_text("Check the disabled motion rules’ triggers, conditions and targets before enabling one.", exact=True)).to_be_visible()
+        lighting.get_by_text("Review lighting rules (4)", exact=True).click()
+        expect(lighting.get_by_text("Enabled · Button", exact=True)).to_be_visible()
+        expect(lighting.get_by_text(re.compile(r"^Toggle · "))).to_be_visible()
+        expect(lighting.get_by_text("Disabled · Motion/occupancy", exact=True)).to_have_count(2)
+        expect(lighting.get_by_text("State unverified · Other trigger", exact=True)).to_be_visible()
+        expect(lighting.get_by_text("Extend hold", exact=True)).to_have_count(0)
+        self.page.get_by_text("What to check for each goal", exact=True).click()
+        expect(self.page.get_by_role("region", name="Room overview", exact=True).get_by_text("Review current behavior", exact=True)).to_have_count(0)
+        self.page.screenshot(path=str(screenshot_dir() / "room-lighting-evidence.png"))
+        lighting.get_by_role("button", name="Motion starts the lamp", exact=True).click()
+        expect(self.page.get_by_role("button", name="Explain automation", exact=True)).to_be_visible()
+        self.assertEqual(self.posts + self.puts + self.applies, [])
+
     def test_lighting_with_other_blocked_outcomes_through_review_apply_verify_and_resume(self):
         self.controllers = {"ok": True, "controllers": [
-            {"id": "entry_evening", "entityId": "automation.entry_evening", "name": "Evening trip", "lights": ["light.living_bulb"]},
+            {"id": "entry_evening", "entityId": "automation.entry_evening", "name": "Evening trip", "state": "enabled", "triggers": ["other"],
+             "targets": [{"id": "light.living_bulb", "effects": ["turn_on"]}]},
         ], "unreadable": 1}
         self.prefs["areas"]["living_room"] = {"profile": "living", "goals": ["lighting", "night", "climate", "media", "openings"]}
         self.body["hierarchy"]["entities"]["binary_sensor.living_pir"]["name"] = "Hallway motion"
@@ -381,8 +417,12 @@ class GuideRegression(unittest.TestCase):
         behavior = review.get_by_role("region", name="Planned lighting behavior", exact=True)
         expect(behavior.get_by_text(re.compile("Low lamp can come on at 7%"))).to_be_visible()
         expect(behavior.get_by_text(re.compile("normally holds for 2 min"))).to_be_visible()
-        expect(review.get_by_text("Evening trip controls Low lamp.", exact=True)).to_be_visible()
-        expect(review.get_by_text(re.compile("automations or scripts were unreadable"))).to_be_visible()
+        existing = review.get_by_role("region", name="Existing light automations", exact=True)
+        expect(existing.get_by_text("Other or unclear triggers (1 enabled)", exact=True)).to_be_visible()
+        existing.get_by_text("Review lighting rules (1)", exact=True).click()
+        expect(existing.get_by_text("Evening trip", exact=True)).to_be_visible()
+        expect(existing.get_by_text("Turn on · Low lamp", exact=True)).to_be_visible()
+        expect(existing.get_by_text(re.compile("Configurations unavailable: 1"))).to_be_visible()
         self.assertEqual(self.parameters["areas"]["living_room"], {"night_brightness": 7, "hold_timeout": 2, "night_lights": ["light.living_bulb"]})
         self.assertEqual(self.parameters["areas"]["kitchen"], {"hold_timeout": 3})
         self.assertEqual(self.parameters["house"], {"night_brightness": 11})

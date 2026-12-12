@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import type { AreaNode, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
-import { lightingOverlapByChannel, planEntity, type RoomOpportunity } from "./floor-plan-opportunities.ts";
+import { lightingOverlapByChannel, type RoomOpportunity } from "./floor-plan-opportunities.ts";
 import { useHealth } from "./health.tsx";
+import { RoomLightBehavior } from "./room-light-behavior.tsx";
 import type { Route } from "./route.ts";
 import { Button } from "./ui.tsx";
 
@@ -117,12 +118,6 @@ export function SelectedRoomOpportunities({ h, item, readRules, go }: { h: Hiera
     };
   }, [key, areaId]);
   const result = coverage?.key === key ? coverage.result : null;
-  const controllers = result?.ok
-    ? result.controllers.flatMap((controller) => {
-        const lights = controller.lights.filter((id) => item.mappedLights.has(id));
-        return lights.length ? [{ ...controller, lights }] : [];
-      })
-    : [];
 
   return (
     <div className="grid gap-1.5 border-t border-line pt-2 text-xs" aria-label="Room automation evidence">
@@ -135,26 +130,9 @@ export function SelectedRoomOpportunities({ h, item, readRules, go }: { h: Hiera
         </ul>
       )}
       {key && (
-        <div>
-          <p className="font-medium">
-            {controllers.length ? "Existing controls on mapped lights" : result ? "Controller coverage needs review" : "Reading existing light controls…"}
-          </p>
-          {controllers.length > 0 && (
-            <ul className="mt-1 grid gap-1">
-              {controllers.map(({ id, entityId, name, lights }) => (
-                <li key={id} className="min-w-0">
-                  {entityId ? <Button onClick={() => go({ page: "organize", type: "automations", id: entityId })}>{name}</Button> : <strong>{name}</strong>}{" "}
-                  <span className="wrap-anywhere text-muted">{lights.map((id) => planEntity(h, id)?.name ?? id).join(", ")}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {result && (
-            <p className="mt-1 text-muted">
-              {result.ok && result.unreadable > 0 ? `${count(result.unreadable, "configuration")} could not be read. ` : ""}
-              Check the exact route for other rules, buttons and external controls.
-            </p>
-          )}
+        <div className="grid gap-1" aria-label="Lighting rules for mapped lights">
+          <RoomLightBehavior h={h} result={result} go={go} mappedLights={item.mappedLights} />
+          {result && <p className="text-muted">Check the exact route for other rules, buttons and external controls.</p>}
         </div>
       )}
     </div>

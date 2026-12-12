@@ -17,7 +17,18 @@ const H = 3_600_000;
 const D = 24 * H;
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
-type E = { id: string; state?: string; area?: string | null; device?: string; members?: string[]; changed?: number; triggered?: number };
+type E = {
+  id: string;
+  state?: string;
+  area?: string | null;
+  device?: string;
+  deviceClass?: string;
+  members?: string[];
+  changed?: number;
+  triggered?: number;
+  disabled?: boolean;
+  restored?: boolean;
+};
 type Dev = { id: string; name: string };
 
 function testInput(entities: E[], items: HealthItem[], devices: Dev[] = []) {
@@ -36,12 +47,25 @@ function testInput(entities: E[], items: HealthItem[], devices: Dev[] = []) {
   };
   for (const e of entities) {
     const [domain, object] = e.id.split(".");
-    reg.entities.push({ entity_id: e.id, platform: domain, area_id: e.area === undefined ? "living_room" : e.area, device_id: e.device, unique_id: object });
+    reg.entities.push({
+      entity_id: e.id,
+      platform: domain,
+      area_id: e.area === undefined ? "living_room" : e.area,
+      device_id: e.device,
+      unique_id: object,
+      disabled_by: e.disabled ? "user" : undefined,
+    });
     reg.states.push({
       entity_id: e.id,
       state: e.state ?? "off",
       last_changed: e.changed === undefined ? undefined : ago(e.changed),
-      attributes: { friendly_name: object.replace(/_/g, " "), entity_id: e.members, last_triggered: e.triggered === undefined ? undefined : ago(e.triggered) },
+      attributes: {
+        friendly_name: object.replace(/_/g, " "),
+        device_class: e.deviceClass,
+        entity_id: e.members,
+        last_triggered: e.triggered === undefined ? undefined : ago(e.triggered),
+        restored: e.restored,
+      },
     });
   }
   const naming: NamingSettings = { ...DEFAULT_NAMING, areaCodes: { living_room: "living", kitchen: "kitchen", hall: "hall" } };
@@ -76,7 +100,7 @@ const auto = (id: string, state = "on"): E => ({ id: `automation.${id}`, state, 
 const light = (id: string, o: Partial<E> = {}): E => ({ id: `light.${id}`, ...o });
 
 describe("room lighting controllers", () => {
-  it("finds direct and grouped controllers for actual lights without treating triggers as actions", () => {
+  it("finds direct and grouped targets without treating triggers or arbitrary blueprint inputs as actions", () => {
     const entities = [
       light("floor", { area: null, members: ["light.living_spots", "light.kitchen"] }),
       light("living_spots"),
@@ -100,13 +124,186 @@ describe("room lighting controllers", () => {
     const result = roomLightControllers(input, "living_room");
     expect(result).toEqual({
       ok: true,
+      readAt: "read-at",
       unreadable: 1,
       controllers: [
-        { id: "direct", entityId: "automation.direct", name: "direct", lights: ["light.living_spots"] },
-        { id: "group", entityId: "automation.group", name: "group", lights: ["light.living_spots"] },
+        {
+          id: "direct",
+          entityId: "automation.direct",
+          name: "direct",
+          state: "enabled",
+          triggers: [],
+          targets: [{ id: "light.living_spots", effects: ["turn_on"] }],
+        },
+        {
+          id: "disabled",
+          entityId: "automation.disabled",
+          name: "disabled",
+          state: "disabled",
+          triggers: [],
+          targets: [{ id: "light.living_spots", effects: ["turn_on"] }],
+        },
+        {
+          id: "group",
+          entityId: "automation.group",
+          name: "group",
+          state: "enabled",
+          triggers: [],
+          targets: [{ id: "light.living_spots", effects: ["turn_on"] }],
+        },
+        {
+          id: "taxis_motion_lights_living",
+          entityId: "automation.taxis_motion_lights_living",
+          name: "taxis_motion_lights_living",
+          state: "enabled",
+          triggers: ["unclear"],
+          targets: [{ id: "light.living_spots", effects: ["possible"] }],
+        },
       ],
     });
     expect(roomLightControllers(input, "removed")).toMatchObject({ ok: false });
+  });
+
+  it("distinguishes enabled shortcuts, disabled automatic lighting and an independent active timer", () => {
+    const target = { entity_id: "light.living_spots" };
+    const motion = (to: string) => ({ trigger: "state", entity_id: "binary_sensor.studio_occupied", to });
+    const input = testInput(
+      [
+        light("living_spots"),
+        { id: "binary_sensor.studio_occupied", deviceClass: "occupancy" },
+        { id: "timer.studio_hold", state: "active" },
+        { id: "event.table_remote", deviceClass: "button" },
+        { id: "input_boolean.studio_virtual_occupancy", state: "on" },
+        auto("switch_lamp"),
+        auto("room_enter", "off"),
+        auto("room_clear", "off"),
+        auto("extend_timer"),
+        auto("another_rule", "unavailable"),
+      ],
+      [
+        automation("switch_lamp", { triggers: [{ trigger: "state", entity_id: "event.table_remote" }], actions: [{ action: "light.toggle", target }] }),
+        automation("room_enter", { triggers: [motion("on")], actions: [{ action: "light.turn_on", target }] }),
+        automation("room_clear", { trigger: motion("off"), action: { service: "light.turn_off", target } }),
+        automation("extend_timer", { triggers: [motion("on")], actions: [{ action: "timer.start", target: { entity_id: "timer.studio_hold" } }] }),
+        automation("another_rule", {
+          triggers: [{ trigger: "state", entity_id: "input_boolean.studio_virtual_occupancy" }],
+          actions: [{ action: "light.turn_on", target }],
+        }),
+      ],
+    );
+    expect(roomLightControllers(input, "living_room")).toMatchObject({
+      ok: true,
+      controllers: [
+        { id: "another_rule", state: "unverified", triggers: ["unclear"], targets: [{ id: "light.living_spots", effects: ["turn_on"] }] },
+        { id: "room_clear", state: "disabled", triggers: ["motion"], targets: [{ id: "light.living_spots", effects: ["turn_off"] }] },
+        { id: "room_enter", state: "disabled", triggers: ["motion"], targets: [{ id: "light.living_spots", effects: ["turn_on"] }] },
+        { id: "switch_lamp", state: "enabled", triggers: ["button"], targets: [{ id: "light.living_spots", effects: ["toggle"] }] },
+      ],
+    });
+    expect(by(runHealth(input), "lights").map(({ id }) => id)).toContain("lights:automation:another_rule+automation:switch_lamp");
+  });
+
+  it("uses enabled action paths and retains uncertainty for dynamic calls and restored rule state", () => {
+    const switched = (action: string, id = "light.living_spots") => ({ action, target: { entity_id: id } });
+    const input = testInput(
+      [
+        light("living_spots"),
+        light("living_lamp"),
+        { id: "binary_sensor.studio_motion", deviceClass: "motion" },
+        { id: "script.living_lamp" },
+        { id: "scene.living_dark" },
+        { ...auto("inaccessible"), restored: true },
+        { ...auto("registered_off"), disabled: true },
+        auto("other"),
+        auto("ignore"),
+      ],
+      [
+        automation("inaccessible", {
+          triggers: [
+            { trigger: "state", entity_id: "binary_sensor.studio_motion", enabled: false },
+            { trigger: "event", event_type: "timer.finished", event_data: { entity_id: "timer.fixture" } },
+          ],
+          actions: [
+            {
+              choose: [
+                { enabled: false, sequence: [switched("light.turn_on")] },
+                { sequence: [{ ...switched("light.toggle"), enabled: false }, { action: "script.living_lamp" }] },
+              ],
+            },
+            switched("{{ service_name }}"),
+            switched("light.turn_on", "{{ chosen_light }}"),
+          ],
+        }),
+        automation("registered_off", { triggers: [{ trigger: "time", at: "21:00:00" }], actions: [switched("scene.turn_on", "scene.living_dark")] }),
+        automation("other", {
+          triggers: [{ trigger: "device", domain: "mqtt", device_id: "remote", type: "remote_button_short_press" }],
+          actions: [switched("light.turn_on")],
+        }),
+        automation("ignore", {
+          triggers: [],
+          actions: [
+            { action: "timer.start", data: { metadata: { fake: switched("light.turn_on") } } },
+            { action: "light.turn_off", enabled: false, target: { entity_id: "light.living_spots" } },
+          ],
+        }),
+        { ...automation("living_lamp", { sequence: [switched("light.turn_off", "light.living_lamp")] }), kind: "script", entityId: "script.living_lamp" },
+        { ...automation("living_dark", { entities: { "light.living_lamp": { state: "off" } } }), kind: "scene", entityId: "scene.living_dark" },
+      ],
+      [{ id: "remote", name: "Worktable remote" }],
+    );
+    expect(roomLightControllers(input, "living_room")).toMatchObject({
+      ok: true,
+      controllers: [
+        {
+          id: "inaccessible",
+          state: "unverified",
+          triggers: ["timer"],
+          targets: [
+            { id: "light.living_lamp", effects: ["turn_off"] },
+            { id: "light.living_spots", effects: ["possible"] },
+          ],
+        },
+        { id: "other", state: "enabled", triggers: ["button"], targets: [{ id: "light.living_spots", effects: ["turn_on"] }] },
+        { id: "registered_off", state: "disabled", triggers: ["other"], targets: [{ id: "light.living_lamp", effects: ["scene"] }] },
+      ],
+    });
+  });
+
+  it("recognizes the saved Taxis occupancy recipe and its separate light targets", () => {
+    const input = testInput(
+      [
+        light("living_spots"),
+        light("living_lamp"),
+        { id: "binary_sensor.living_occupied", deviceClass: "occupancy" },
+        auto("taxis_motion_lights_living", "off"),
+      ],
+      [
+        automation("taxis_motion_lights_living", {
+          use_blueprint: {
+            path: "taxis/motion_lights.yaml",
+            input: {
+              occupied_entity: "binary_sensor.living_occupied",
+              light_target: "light.living_spots",
+              night_lights: ["light.living_lamp"],
+            },
+          },
+        }),
+      ],
+    );
+    expect(roomLightControllers(input, "living_room")).toMatchObject({
+      ok: true,
+      controllers: [
+        {
+          id: "taxis_motion_lights_living",
+          state: "disabled",
+          triggers: ["motion"],
+          targets: [
+            { id: "light.living_lamp", effects: ["turn_on"] },
+            { id: "light.living_spots", effects: ["turn_off"] },
+          ],
+        },
+      ],
+    });
   });
 });
 

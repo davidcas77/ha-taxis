@@ -1,7 +1,13 @@
 import { createHash } from "node:crypto";
 import type { HealthReport, HealthReferenceRole } from "../../shared/health.ts";
 import { ENTITY_DOMAINS, gatingConditions, serviceCalls, stateConditions } from "../../shared/health-scan.ts";
-import type { HomeInvestigationPlan, InvestigationCause, InvestigationLink, InvestigationStep } from "../../shared/home-investigation.ts";
+import type {
+  HomeInvestigationPlan,
+  InvestigationAutomationLink,
+  InvestigationCause,
+  InvestigationLink,
+  InvestigationStep,
+} from "../../shared/home-investigation.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import type { Snapshot } from "../references/snapshot.ts";
@@ -16,11 +22,13 @@ const CASE_LIMIT = 12;
 const LINK_LIMIT = 6;
 
 type Use = { automation: string; input: string; role: HealthReferenceRole };
+type InactiveUse = { link: InvestigationAutomationLink; kind: "disabled" | "unavailable" };
 type Cause = { kind: InvestigationCause; id: string; inputs: Set<string> };
 type Case = {
   cause: Cause;
   groups: string[];
   uses: Use[];
+  inactive: InactiveUse[];
   rooms: string[];
   paths: { action: InvestigationStep; target: InvestigationLink }[][];
   plan: Omit<HomeInvestigationPlan, "steps">;
@@ -54,13 +62,21 @@ function omitDisabled(value: unknown): unknown {
 function automationInputs(h: Hierarchy, snapshot: Snapshot) {
   const domains = new Set([...ENTITY_DOMAINS, ...Object.values(h.entities).map(({ domain }) => domain)]);
   const readable = new Set<string>();
+  const traceIds = new Map<string, string>();
   const uses = new Map<string, Use[]>();
+  const inactiveUses = new Map<string, InactiveUse[]>();
   for (const item of snapshot.items) {
-    if (item.kind !== "automation" || !item.entityId || h.entities[item.entityId]?.state !== "on") continue;
+    if (item.kind !== "automation" || !item.entityId || !Object.hasOwn(h.entities, item.entityId)) continue;
+    const entity = h.entities[item.entityId];
+    const disabled = entity.disabled || entity.state === "off" || Boolean(entity.deviceId && h.devices[entity.deviceId]?.disabled);
+    const active = !disabled && !entity.restored && entity.state === "on";
     const config = object(omitDisabled(item.config));
     const automation = item.entityId;
     if (!config) continue;
-    readable.add(automation);
+    if (active) {
+      traceIds.set(automation, item.id);
+      readable.add(automation);
+    }
     const triggers = list(config.triggers ?? config.trigger).flatMap((value) => {
       const trigger = object(value);
       const kind = trigger?.trigger ?? trigger?.platform;
@@ -79,10 +95,17 @@ function automationInputs(h: Hierarchy, snapshot: Snapshot) {
       ["target", targets],
     ] as const;
     for (const [role, inputs] of roles) {
-      for (const input of sorted(inputs)) add(uses, input, { automation, input, role });
+      for (const input of sorted(inputs)) {
+        if (active) add(uses, input, { automation, input, role });
+        else
+          add(inactiveUses, input, {
+            kind: disabled ? "disabled" : "unavailable",
+            link: { kind: "entity", type: "automations", id: automation, label: entity.name },
+          });
+      }
     }
   }
-  return { uses, readable };
+  return { uses, inactiveUses, readable, traceIds };
 }
 
 function links(
@@ -175,7 +198,7 @@ function links(
 }
 
 export function homeInvestigationEvidence(h: Hierarchy, report: HealthReport, snapshot: Snapshot, integrationsRead: boolean) {
-  const { uses, readable } = automationInputs(h, snapshot);
+  const { uses, inactiveUses, readable, traceIds } = automationInputs(h, snapshot);
   const active = (entity: EntityItem) => !entity.disabled && !(entity.deviceId && h.devices[entity.deviceId]?.disabled);
   const entities = Object.values(h.entities).filter(active);
   if (
@@ -183,8 +206,9 @@ export function homeInvestigationEvidence(h: Hierarchy, report: HealthReport, sn
     snapshot.notes.length ||
     report.readAt !== h.fetchedAt ||
     entities.some(
-      ({ entityId, configEntryId, domain, state }) =>
-        (configEntryId && !Object.hasOwn(h.configEntries, configEntryId)) || (domain === "automation" && state === "on" && !readable.has(entityId)),
+      ({ entityId, configEntryId, domain, state, restored }) =>
+        (configEntryId && !Object.hasOwn(h.configEntries, configEntryId)) ||
+        (domain === "automation" && state === "on" && !restored && !readable.has(entityId)),
     )
   ) {
     return null;
@@ -241,7 +265,8 @@ export function homeInvestigationEvidence(h: Hierarchy, report: HealthReport, sn
     );
     downstream.sort((a, b) => a.automation.localeCompare(b.automation) || a.input.localeCompare(b.input) || a.role.localeCompare(b.role));
     const orderedGroups = [...groups];
-    return { cause, uses: downstream, groups: orderedGroups, rooms, ...links(h, cause, orderedGroups, downstream, rooms, sourceOf) };
+    const inactive = [...new Map(queue.flatMap((id) => inactiveUses.get(id) ?? []).map((item) => [item.link.id, item])).values()];
+    return { cause, uses: downstream, inactive, groups: orderedGroups, rooms, ...links(h, cause, orderedGroups, downstream, rooms, sourceOf) };
   };
   const allCauses = [...causes.values()];
   const cases: Case[] = allCauses.filter(({ kind }) => kind !== "reporting").map(build);
@@ -299,11 +324,38 @@ export function homeInvestigationEvidence(h: Hierarchy, report: HealthReport, sn
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([signature, prompt]))
     .digest("hex");
-  return { cases: cases.length, candidates, fingerprint, prompt, readAt: h.fetchedAt };
+  return { cases: cases.length, candidates, fingerprint, prompt, traceIds, readAt: h.fetchedAt };
 }
 
 export type InvestigationEvidence = NonNullable<ReturnType<typeof homeInvestigationEvidence>>;
 export type InvestigationChoice = { case: number; path: number };
+export type InvestigationTraceTarget =
+  | { kind: "none" | "ambiguous" }
+  | { kind: "disabled" | "unavailable"; automation: InvestigationAutomationLink }
+  | { kind: "active"; automation: InvestigationAutomationLink; itemId: string; input: string; role: HealthReferenceRole };
+
+const traceRoles = new Map<InvestigationStep, HealthReferenceRole>([
+  ["check-trigger", "trigger"],
+  ["check-condition", "condition"],
+  ["check-target", "target"],
+]);
+
+export function investigationTraceTarget(evidence: InvestigationEvidence, choice: InvestigationChoice = { case: 0, path: 0 }): InvestigationTraceTarget {
+  const entry = evidence.candidates[choice.case];
+  const path = entry?.paths[choice.path];
+  if (!path) return { kind: "none" };
+  const step = path.find(({ action }) => traceRoles.has(action));
+  if (!step || step.target.kind !== "entity") {
+    if (entry.inactive.length === 1) return { kind: entry.inactive[0].kind, automation: entry.inactive[0].link };
+    return { kind: entry.inactive.length > 1 ? "ambiguous" : "none" };
+  }
+  const role = traceRoles.get(step.action)!;
+  const uses = entry.uses.filter((use) => use.role === role);
+  if (uses.length !== 1 || uses[0].automation !== step.target.id) return { kind: "ambiguous" };
+  const itemId = evidence.traceIds.get(step.target.id);
+  if (!itemId) return { kind: "unavailable", automation: step.target };
+  return { kind: "active", automation: step.target, itemId, input: uses[0].input, role };
+}
 
 export function investigationPlan(evidence: InvestigationEvidence, choice: InvestigationChoice = { case: 0, path: 0 }): HomeInvestigationPlan | null {
   const entry = evidence.candidates[choice.case];

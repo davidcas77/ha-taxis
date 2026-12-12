@@ -3,7 +3,8 @@ import type { OrganizeEntityType } from "./organize.ts";
 
 export type HomeInvestigationMode = "paused" | "local" | "ai";
 export type HomeInvestigationSettings =
-  { ok: true; available: boolean; monitorEnabled: boolean; mode: HomeInvestigationMode; needsConsent: boolean } | { ok: false; error: string };
+  | { ok: true; available: boolean; monitorEnabled: boolean; mode: HomeInvestigationMode; needsConsent: boolean; verifyRetainedTrace: boolean }
+  | { ok: false; error: string };
 
 export type InvestigationCause = "integration" | "reporting" | "missing-input" | "group";
 export type InvestigationStep =
@@ -21,6 +22,22 @@ export type InvestigationLink =
   | { kind: "health"; check: HealthCheck; label: string }
   | { kind: "area"; id: string; label: string }
   | { kind: "integration"; label: string };
+
+export type InvestigationAutomationLink = Extract<InvestigationLink, { kind: "entity" }>;
+export type InvestigationTraceObservation =
+  | "condition-blocked"
+  | "condition-passed"
+  | "condition-false"
+  | "command-reached"
+  | "trigger-recorded"
+  | "other-trigger"
+  | "not-triggered"
+  | "incomplete-run"
+  | "step-unconfirmed";
+export type InvestigationVerification =
+  | { kind: "none" | "ambiguous" }
+  | { kind: "disabled" | "unavailable" | "no-runs"; automation: InvestigationAutomationLink }
+  | { kind: "retained"; automation: InvestigationAutomationLink; startedAt: string; observation: InvestigationTraceObservation };
 
 export type HomeInvestigationPlan = {
   title: string;
@@ -61,5 +78,6 @@ export type HomeInvestigationResponse =
       cached: boolean;
       cases: number;
       plan: HomeInvestigationPlan | null;
+      verification: InvestigationVerification | null;
     }
   | { ok: false; error: string };

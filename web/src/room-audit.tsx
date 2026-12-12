@@ -10,6 +10,8 @@ import { api } from "./api.ts";
 import type { RoomRecord } from "./guide-room-selection.ts";
 import { IntegrationIncidentCard } from "./integration-incident.tsx";
 import { roomAudit, roomReading } from "./room-audit-data.ts";
+import { hasEnabledMotionLighting, RoomLightBehavior } from "./room-light-behavior.tsx";
+import { RoomOccupancyReview } from "./room-occupancy-review.tsx";
 import { useTaxis, type Route } from "./state.tsx";
 import { Button, Section } from "./ui.tsx";
 
@@ -220,70 +222,6 @@ function GoalChecks({
   );
 }
 
-function LightingControllers({
-  h,
-  room,
-  result,
-  ownState,
-  go,
-}: {
-  h: Hierarchy;
-  room: AreaNode;
-  result: RoomLightControllersResponse | null;
-  ownState?: RoomAutomation["runtime"];
-  go: Go;
-}) {
-  const found = result?.ok && result.controllers.length > 0;
-  return (
-    <section aria-label="Existing lighting behavior" className="grid gap-1 rounded-lg border border-line bg-surface p-3">
-      {found ? (
-        <>
-          <p className="text-xs">
-            Active rules already control lights in {room.name}
-            {ownState === "disabled" ? " · Taxis lighting is disabled" : ""}. Review the current controls before planning a new rule.
-          </p>
-          <details className="text-xs">
-            <summary className="cursor-pointer rounded text-accent">Which rules control these lights? ({result.controllers.length})</summary>
-            <ul className="mt-2 grid gap-2">
-              {result.controllers.map((controller) => (
-                <li key={controller.id} className="wrap-anywhere border-l border-line pl-2">
-                  {controller.entityId && Object.hasOwn(h.entities, controller.entityId) ? (
-                    <button
-                      className="text-left font-medium text-accent hover:underline"
-                      type="button"
-                      onClick={() => go({ page: "organize", type: "automations", id: controller.entityId })}
-                    >
-                      {controller.name}
-                    </button>
-                  ) : (
-                    <span className="font-medium">{controller.name}</span>
-                  )}
-                  <p className="text-muted">{controller.lights.map((id) => h.entities[id]?.name ?? id).join(", ")}</p>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </>
-      ) : (
-        <p className="text-xs text-muted" role={result?.ok === false ? "alert" : "status"}>
-          {result?.ok
-            ? "No other enabled rule was found targeting the counted lights in readable configuration."
-            : result
-              ? "The existing lighting rules could not be checked."
-              : "Reading existing lighting rules…"}
-        </p>
-      )}
-      {result?.ok && (
-        <p className="text-xs text-muted">
-          {result.unreadable === 1 && "One automation or script could not be read. "}
-          {result.unreadable > 1 && `${result.unreadable} automations or scripts could not be read. `}
-          Templates, other blueprints and scene calls may control lights indirectly. This check uses configuration.
-        </p>
-      )}
-    </section>
-  );
-}
-
 export function RoomAudit({
   h,
   room,
@@ -304,16 +242,17 @@ export function RoomAudit({
     () => roomAudit(h, room, inventory, naming, parameters, assessment, installed, changes),
     [h, room, inventory, naming, parameters, assessment, installed, changes],
   );
-  const [controllers, setControllers] = useState<RoomLightControllersResponse | null>(null);
+  const [coverage, setCoverage] = useState<{ roomId: string; fetchedAt: string; result: RoomLightControllersResponse } | null>(null);
+  const controllers = coverage?.roomId === room.id && coverage.fetchedAt === h.fetchedAt ? coverage.result : null;
   const lighting = assessment?.automations.find(({ key }) => key === "motion_lights");
   const inspectLights =
     Boolean(assessment) && namingLoaded && inventoryLoaded && !data.roomChange && (data.lights.some(({ counts }) => counts) || Boolean(lighting?.installed));
   useEffect(() => {
     let active = true;
-    setControllers(null);
+    setCoverage(null);
     if (inspectLights) {
       void api.roomLightControllers(room.id).then((result) => {
-        if (active) setControllers(result);
+        if (active) setCoverage({ roomId: room.id, fetchedAt: h.fetchedAt, result });
       });
     }
     return () => {
@@ -353,7 +292,12 @@ export function RoomAudit({
               ))}
             </section>
           )}
-          {inspectLights && <LightingControllers h={h} room={room} result={controllers} ownState={lighting?.runtime} go={go} />}
+          {inspectLights && (
+            <section aria-label="Existing lighting behavior" className="rounded-lg border border-line bg-surface p-3 text-xs">
+              <RoomLightBehavior h={h} result={controllers} go={go} />
+            </section>
+          )}
+          <RoomOccupancyReview key={room.id} h={h} room={room} go={go} />
           <details className="rounded-lg border border-line bg-surface px-3 py-2 text-xs">
             <summary className="cursor-pointer rounded font-medium wrap-anywhere">
               Sensors {sensorCount}/{data.sensors.length} reporting · Helpers {data.helpers.length} linked · Lights {reportingLights}/{data.lights.length}{" "}
@@ -449,7 +393,7 @@ export function RoomAudit({
                       disabled={disabled}
                       open={open}
                       go={go}
-                      covered={goal.key === "motion_lights" && Boolean(inspectLights && controllers?.ok && controllers.controllers.length > 0)}
+                      covered={goal.key === "motion_lights" && inspectLights && hasEnabledMotionLighting(controllers, h)}
                       night={night}
                     />
                   );

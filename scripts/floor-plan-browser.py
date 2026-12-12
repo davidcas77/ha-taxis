@@ -152,9 +152,11 @@ class FloorPlanRegression(fixture.GuideRegression):
         self.add_entity("light.fixture_strip", "light", area="bedroom", name="Mapped strip")
         self.add_entity("binary_sensor.fixture_motion", "motion", "motion", area="bedroom")
         self.add_entity("binary_sensor.fixture_window", "opening", "window", area="bedroom")
+        self.add_entity("automation.fixture", "automation", platform="automation", name="Existing light control", area=None)
         self.controllers = {
             "ok": True,
-            "controllers": [{"id": "fixture", "entityId": "automation.fixture", "name": "Existing light control", "lights": ["light.fixture_strip"]}],
+            "controllers": [{"id": "fixture", "entityId": "automation.fixture", "name": "Existing light control", "state": "disabled", "triggers": ["motion"],
+                             "targets": [{"id": "light.fixture_strip", "effects": ["turn_off"]}, {"id": "light.living_bulb", "effects": ["turn_on"]}]}],
             "unreadable": 1,
         }
         building = copy.deepcopy(BUILDING)
@@ -171,7 +173,11 @@ class FloorPlanRegression(fixture.GuideRegression):
         plan.get_by_role("button", name="Review Map bedroom on Sample plan", exact=True).click()
         expect(plan.get_by_text("Motion: 1 assigned in Home Assistant without a plan placement.", exact=True)).to_be_visible()
         expect(plan.get_by_text("Window monitoring: 1 of 1 mapped windows have a reporting contact or tilt link.", exact=True)).to_be_visible()
+        expect(plan.get_by_text("Motion lighting (1 disabled)", exact=True)).to_be_visible()
+        plan.get_by_text("Review lighting rules (1)", exact=True).click()
         expect(plan.get_by_role("button", name="Existing light control", exact=True)).to_be_visible()
+        expect(plan.get_by_text("Turn off · Mapped strip", exact=True)).to_be_visible()
+        expect(plan.get_by_text("Turn on · light.living_bulb", exact=True)).to_have_count(0)
         plan.get_by_text("Prepare a night route to Map bedroom", exact=True).click()
         expect(plan.get_by_label("Entry door contact")).to_be_disabled()
         expect(plan.get_by_role("button", name="Check existing rules", exact=True)).to_be_disabled()
