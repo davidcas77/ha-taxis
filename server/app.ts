@@ -26,6 +26,7 @@ import { referenceRoutes } from "./routes/references.ts";
 import { roomMotionLightRoutes } from "./routes/room-motion-light.ts";
 import { roomOccupancyRoutes } from "./routes/room-occupancy.ts";
 import { roomWalkthroughRoutes } from "./routes/room-walkthrough.ts";
+import { floorPlanLinkHistoryRoutes } from "./routes/floor-plan-link-history.ts";
 import { settingsRoutes } from "./routes/settings.ts";
 import { uiRoutes } from "./routes/ui.ts";
 import { settingsConcurrency } from "./settings-concurrency.ts";
@@ -102,6 +103,7 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.route("/api", roomOccupancyRoutes(ctx));
   app.route("/api", roomMotionLightRoutes(ctx));
   app.route("/api", roomWalkthroughRoutes(ctx));
+  app.route("/api", floorPlanLinkHistoryRoutes(ctx));
   app.route("/api", hierarchyRoutes(ctx));
   app.route("/api", changeRoutes(ctx));
   app.route("/api", directSettingsRoutes(ctx));

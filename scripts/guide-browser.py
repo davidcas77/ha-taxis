@@ -9,7 +9,7 @@ from browser_common import BASE, launch, screenshot_dir
 
 
 
-class GuideRegression(unittest.TestCase):
+class GuideFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with urllib.request.urlopen(BASE + "/api/hierarchy", timeout=20) as response:
@@ -196,6 +196,30 @@ class GuideRegression(unittest.TestCase):
         self.page.get_by_role("button", name=re.compile(r"^Back to Living room$", re.I)).click()
         self.plan().wait_for()
 
+    def ready_room(self):
+        self.prefs["areas"]["living_room"] = {"profile": "living", "goals": ["occupancy"]}
+        self.add_entity("binary_sensor.living_motion_all", "motion", "motion", "group", ["binary_sensor.living_pir"])
+        self.add_entity("timer.living_hold", "helper", platform="timer")
+        self.body["hierarchy"]["entities"]["timer.living_hold"]["state"] = "idle"
+        self.add_entity("input_boolean.living_paused", "helper", platform="input_boolean")
+        self.add_entity("binary_sensor.living_occupied", "presence", "occupancy", "template")
+        self.add_entity("automation.taxis_occupancy_living", "automation", platform="automation")
+        self.body["hierarchy"]["entities"]["automation.taxis_occupancy_living"]["state"] = "on"
+        plan = self.open_plan("Room occupancy")
+        plan.get_by_role("button", name="Add Occupancy to changes", exact=True).click()
+        self.page.get_by_role("status").filter(has_text="changes added to the list").wait_for()
+        automation = next(item["fields"] for item in self.posts if item["kind"] == "automation")
+        blueprint = next(item["fields"] for item in self.posts if item["kind"] == "blueprint")
+        self.installed["blueprints"][blueprint["path"]] = blueprint["version"]
+        self.installed["automations"][automation["automation_id"]] = {"alias": automation["alias"], "path": automation["use_blueprint"]["path"], "input": automation["use_blueprint"]["input"], "runtimeState": "on"}
+        self.installed["timers"]["timer.living_hold"] = 300
+        self.queued, self.posts = [], []
+        self.page.reload(wait_until="networkidle")
+        plan.get_by_role("button", name="Test in the room", exact=False).click()
+        return self.page.get_by_role("region", name="Room test checklist", exact=True)
+
+
+class GuideRegression(GuideFixture):
     def test_seven_setup_instructions_and_live_plans_are_connected(self):
         self.open()
         self.page.get_by_role("heading", name="How Taxis builds your home", exact=True).wait_for()
@@ -572,28 +596,6 @@ class GuideRegression(unittest.TestCase):
         self.assertEqual(self.prefs["areas"]["living_room"]["profile"], "living")
         self.assertEqual(len(self.puts), 1)
         self.assertEqual(self.posts, [])
-
-    def ready_room(self):
-        self.prefs["areas"]["living_room"] = {"profile": "living", "goals": ["occupancy"]}
-        self.add_entity("binary_sensor.living_motion_all", "motion", "motion", "group", ["binary_sensor.living_pir"])
-        self.add_entity("timer.living_hold", "helper", platform="timer")
-        self.body["hierarchy"]["entities"]["timer.living_hold"]["state"] = "idle"
-        self.add_entity("input_boolean.living_paused", "helper", platform="input_boolean")
-        self.add_entity("binary_sensor.living_occupied", "presence", "occupancy", "template")
-        self.add_entity("automation.taxis_occupancy_living", "automation", platform="automation")
-        self.body["hierarchy"]["entities"]["automation.taxis_occupancy_living"]["state"] = "on"
-        plan = self.open_plan("Room occupancy")
-        plan.get_by_role("button", name="Add Occupancy to changes", exact=True).click()
-        self.page.get_by_role("status").filter(has_text="changes added to the list").wait_for()
-        automation = next(item["fields"] for item in self.posts if item["kind"] == "automation")
-        blueprint = next(item["fields"] for item in self.posts if item["kind"] == "blueprint")
-        self.installed["blueprints"][blueprint["path"]] = blueprint["version"]
-        self.installed["automations"][automation["automation_id"]] = {"alias": automation["alias"], "path": automation["use_blueprint"]["path"], "input": automation["use_blueprint"]["input"], "runtimeState": "on"}
-        self.installed["timers"]["timer.living_hold"] = 300
-        self.queued, self.posts = [], []
-        self.page.reload(wait_until="networkidle")
-        plan.get_by_role("button", name="Test in the room", exact=False).click()
-        return self.page.get_by_role("region", name="Room test checklist", exact=True)
 
     def test_room_observations_save_reload_and_require_retest_after_sensor_replacement(self):
         checks = self.ready_room()

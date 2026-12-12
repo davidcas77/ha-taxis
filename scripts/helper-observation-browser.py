@@ -2,6 +2,7 @@
 
 Start the mock with MOCK_HA_MOTION_OBSERVATION=1.
 """
+import os
 import unittest
 from urllib.parse import parse_qs, urlsplit
 
@@ -14,6 +15,7 @@ GROUP = "binary_sensor.demo_motion_group"
 
 
 class HelperObservationRegression(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("MOCK_HA_MOTION_OBSERVATION") == "1", "requires opt-in demo Recorder history")
     def test_mobile_history_is_on_demand_and_uses_the_selected_local_start(self):
         requests = []
 

@@ -24,9 +24,9 @@ export function readOnlyHa(client: HaClient): HaClient {
 export function readOnlyRest(client: RestClient): RestClient {
   return {
     get: client.get.bind(client),
-    request: async (method, path, body) => {
+    request: async (method, path, body, signal) => {
       if (method !== "GET") throw new Error(HA_READ_ONLY);
-      return client.request(method, path, body);
+      return signal ? client.request(method, path, body, signal) : client.request(method, path, body);
     },
     post: async () => {
       throw new Error(HA_READ_ONLY);

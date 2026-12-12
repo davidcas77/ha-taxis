@@ -51,7 +51,7 @@ HISTORY = {
 }
 
 
-class FloorPlanRegression(fixture.GuideRegression):
+class FloorPlanRegression(fixture.GuideFixture):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

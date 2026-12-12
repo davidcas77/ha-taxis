@@ -25,13 +25,14 @@
 //   POST       /config/config_entries/flow/<flow_id>
 //   POST       /config/config_entries/options/flow         handler: a config entry id
 //   POST       /config/config_entries/options/flow/<flow_id>
-//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy, motion/light pairs, a room walk-through or a night route
+//   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy, motion/light pairs, a room walk-through, linked drawing channels or a night route
 //
 // DELETE exists in Home Assistant's API (for configs, and to abandon a flow);
 // Taxis never sends it. No service is ever called.
 
 import { redact } from "../config.ts";
 import { isLuxHistoryPath } from "./automation-explanation-lux.ts";
+import { isFloorPlanLinkHistoryPath } from "./floor-plan-link-history.ts";
 import { boundedHistoryReply, isMotionHistoryPath } from "./motion-history.ts";
 import { isNightRouteHistoryPath } from "./night-route-history.ts";
 import { isRoomMotionLightHistoryPath } from "./room-motion-light-history.ts";
@@ -77,6 +78,7 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
       isRoomOccupancyHistoryPath(path) ||
       isRoomMotionLightHistoryPath(path) ||
       isRoomWalkthroughHistoryPath(path) ||
+      isFloorPlanLinkHistoryPath(path) ||
       isNightRouteHistoryPath(path))
   )
     return;
@@ -110,7 +112,7 @@ export class HaRest implements RestApi {
   ) {}
 
   /** One request. `path` is relative to the API base, e.g. /config/script/config/movie_time. */
-  async request(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  async request(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; body: unknown }> {
     assertRestRequest(method, path, body);
     const history = path.startsWith("/history/period/");
     const controller = new AbortController();
@@ -119,7 +121,7 @@ export class HaRest implements RestApi {
       const res = await this.fetchImpl(`${this.baseUrl.replace(/\/+$/, "")}${path}`, {
         method,
         ...(history ? { redirect: "error" } : {}),
-        signal: controller.signal,
+        signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
         headers: {
           Authorization: `Bearer ${this.token}`,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),

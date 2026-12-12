@@ -3,6 +3,7 @@
 // Taxis uses and applies the registry edits it sends, keeping the same shapes
 // and ids Home Assistant would.
 
+import { isFloorPlanLinkHistoryPath } from "../server/ha/floor-plan-link-history.ts";
 import { isRoomWalkthroughHistoryPath } from "../server/ha/room-walkthrough-history.ts";
 import type { RawCategory, RawRegistry, RawState } from "../server/model/hierarchy.ts";
 import { BLUEPRINTS } from "../shared/blueprints.ts";
@@ -1167,6 +1168,22 @@ function walkthroughDemoHistory(from: number, until: number): Record<string, { a
   };
 }
 
+function linkHistoryDemo(from: number, until: number) {
+  const hour = 60 * 60_000;
+  const states = (initial: string, ...changes: [hours: number, state: string][]) => [
+    { at: from, state: initial },
+    ...changes.map(([hours, state]) => ({ at: until - hours * hour, state })),
+  ];
+  return {
+    "light.kitchen_main": states("off", [74, "on"], [73.9, "off"], [24, "on"], [23.9, "off"]),
+    "binary_sensor.kitchen_motion": states("off", [75, "on"], [74.9, "off"], [15, "unavailable"], [14, "on"], [13.9, "off"]),
+    "binary_sensor.kitchen_presence": states("off"),
+    [walkthroughWindow]: states("off", [41, "on"], [40.9, "off"]),
+    "binary_sensor.living_balcony_door": states("off", [61, "on"], [60.9, "off"]),
+    "switch.spare_plug": states("off"),
+  };
+}
+
 function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestReply {
   if (method !== "GET") return { status: 405, body: { message: "Method not allowed" } };
   if (!home.motionHistory) return { status: 404, body: { message: "History unavailable" } };
@@ -1175,8 +1192,13 @@ function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestRe
   const ids = url.searchParams.get("filter_entity_id")?.split(",") ?? [];
   if (!(until > from) || ids.length === 0) return { status: 400, body: { message: "Invalid history request" } };
   const minimal = url.searchParams.has("minimal_response");
-  const walkthrough = isRoomWalkthroughHistoryPath(url.pathname.slice("/api".length) + url.search);
-  const histories = walkthrough ? walkthroughDemoHistory(from, until) : home.motionHistory;
+  const path = url.pathname.slice("/api".length) + url.search;
+  const walkthrough = isRoomWalkthroughHistoryPath(path);
+  const histories: Record<string, { at: number; state: string }[]> = walkthrough
+    ? walkthroughDemoHistory(from, until)
+    : isFloorPlanLinkHistoryPath(path)
+      ? { ...home.motionHistory, ...linkHistoryDemo(from, until) }
+      : home.motionHistory;
   const body = ids.flatMap((id) => {
     const unit = walkthrough && id === walkthroughLux ? "lx" : undefined;
     const attributes = url.searchParams.has("no_attributes") ? {} : { attributes: unit ? { unit_of_measurement: unit } : {} };

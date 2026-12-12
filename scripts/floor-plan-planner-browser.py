@@ -41,7 +41,7 @@ def current_time():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-class FloorPlanPlannerRegression(unittest.TestCase):
+class FloorPlanPlannerRegression(fixture.GuideFixture):
     @classmethod
     def setUpClass(cls):
         target = urlparse(fixture.BASE)
@@ -52,13 +52,10 @@ class FloorPlanPlannerRegression(unittest.TestCase):
             data = json.load(response)
         if data.get("hierarchy", {}).get("home", {}).get("name") != "Demo House":
             raise RuntimeError("Use the isolated Demo House")
-        fixture.GuideRegression.setUpClass.__func__(cls)
-
-    tearDownClass = classmethod(fixture.GuideRegression.tearDownClass.__func__)
-    add_entity = fixture.GuideRegression.add_entity
+        super().setUpClass()
 
     def setUp(self):
-        fixture.GuideRegression.setUp(self)
+        super().setUp()
         self.add_entity("binary_sensor.fixture_door", "opening", "door")
         self.add_entity("binary_sensor.fixture_presence", "presence", "occupancy")
         self.body["hierarchy"]["fetchedAt"] = current_time()
@@ -75,7 +72,7 @@ class FloorPlanPlannerRegression(unittest.TestCase):
         self.page.route("**/*", self.guard_origin)
 
     def tearDown(self):
-        fixture.GuideRegression.tearDown(self)
+        super().tearDown()
         self.assertEqual(self.posts + self.puts + self.applies + self.inventory_puts + self.parameter_puts, [])
         self.assertEqual(self.external_requests, [])
 

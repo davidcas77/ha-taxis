@@ -4,6 +4,7 @@ import type { ButtonReference, ButtonReferenceInput, ButtonReferencesResponse } 
 import type { AssistantAdminResponse, AssistantPreviewResponse, AssistantResponse, AssistantRequest, AssistantScope } from "../../shared/assistant.ts";
 import type { AutomationExplanationResponse, AutomationRunResponse } from "../../shared/automation-explanation.ts";
 import type { NeonPlanChoicesResponse, NeonPlanReadResponse, NightRouteRulesResponse } from "../../shared/floor-plan.ts";
+import type { FloorPlanLinkHistoryResponse } from "../../shared/floor-plan-link-history.ts";
 import type { GroupSettings } from "../../shared/groups.ts";
 import type { GuideResponse, GuideSettings } from "../../shared/guide.ts";
 import type { JevReviewInput, JevReviewResponse, JevSave, JevSettingsResponse, JevTestResponse, JevUsageResponse } from "../../shared/jev.ts";
@@ -91,6 +92,8 @@ export type DirectPreviewResponse =
   | { ok: false; error: string };
 
 export const api = {
+  floorPlanLinkHistory: (entities: readonly string[], signal: AbortSignal) =>
+    call<FloorPlanLinkHistoryResponse>("api/floor-plan/link-history", { method: "POST", cache: "no-store", body: JSON.stringify({ entities }), signal }),
   roomWalkthroughHistory: (areaId: string, entities: readonly string[], signal: AbortSignal) =>
     call<RoomWalkthroughResponse>(`api/rooms/${encodeURIComponent(areaId)}/walkthrough-history?${new URLSearchParams({ entities: entities.join(",") })}`, {
       cache: "no-store",

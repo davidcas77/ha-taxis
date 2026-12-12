@@ -16,7 +16,7 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
 
-class ButtonsRegression(fixture.GuideRegression):
+class ButtonsRegression(fixture.GuideFixture):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -803,4 +803,4 @@ class ButtonsRegression(fixture.GuideRegression):
 
 
 if __name__ == '__main__':
-    unittest.main(testLoader=type('ButtonsLoader', (unittest.TestLoader,), {'testMethodPrefix': 'test_buttons_'})())
+    unittest.main()

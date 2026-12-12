@@ -59,8 +59,11 @@ export function RoomOpportunities({
             const conflicts = new Set([...mappedLights].flatMap((id) => overlap?.get(id) ?? []));
             const check = conflicts.size ? [...conflicts].slice(0, 2).join(" · ") : next;
             return (
-              <li key={JSON.stringify([floor.id, room.id])} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 py-2">
-                <div className="min-w-0 flex-1 text-xs">
+              <li
+                key={JSON.stringify([floor.id, room.id])}
+                className="flex min-w-0 flex-col gap-x-4 gap-y-1 px-1 py-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 text-xs sm:flex-1">
                   <p className="wrap-anywhere font-semibold text-fg">
                     {room.name} <span className="font-normal text-muted">· {floor.name}</span>
                   </p>

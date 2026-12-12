@@ -14,6 +14,16 @@ Select a polygon with a pointer, Enter or Space, or use the **Plan room** list. 
 
 For example, a plan called _Sample floor_ might link _Guest room_ to its Home Assistant area and place two fixtures on `light.guest_strip`. The two positions share one controllable channel. A shared wall does not establish a route. An open span, a modeled door, and a door with a linked contact provide different evidence. Check missing or duplicate area links and ambiguous geometry before using them to plan behavior.
 
+## Check links across the drawing
+
+Open **Check plan links** to review linked channels across the drawing. Select **Check past 7 days** to read up to 64 distinct channels at once. For a larger plan, use **Recorder batch**. Room and channel filters only affect the list. Use **Download link report** before switching batches to keep the current results. Repeated placements of the same entity share one result.
+
+The check reads individual lights and switches, motion and presence detectors, and binary contacts and tilt sensors with a verified Home Assistant role. It skips helpers, groups, camera channels, disabled or hidden entries, diagnostics and unverified roles. A switch is shown as a switch. Review links to a different or unassigned Home Assistant area.
+
+The summary shows confirmed changes, channels that stayed steady where Recorder had data, gaps and channels that could not be read. An unavailable channel today can still have useful earlier history. Use **Check devices** on a room to confirm physical placement and what each circuit controls.
+
+The window ends five seconds before the read so Recorder can catch up. Taxis sends only entity IDs for the batch to its local server. It verifies those channels and reads at most eight at a time. Each check can use up to eight Recorder requests, including any smaller reads used to recover a capped response. Channels beyond these limits appear as unreadable. Drawing contents stay in the tab. The check makes no changes and uses no AI service. The motion-observation Demo House projects synthetic Kitchen activity into the requested week.
+
 ## Check a room walk-through
 
 Choose a plan room with a unique Home Assistant area link. Open **Check room devices** and select up to eight individual channels, such as a motion detector, window contact, illuminance sensor or light. The drawing shows which links have a placement and which channels are only assigned to the area. Operate the device or walk through the room, give Recorder a few seconds to catch up, then select **Read last 10 minutes**.

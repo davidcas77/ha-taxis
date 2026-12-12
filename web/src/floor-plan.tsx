@@ -1,17 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
-import {
-  floorPlanCounts,
-  MAX_PLAN_BYTES,
-  PLAN_FRESH_MS,
-  parseNeonPlan,
-  type FloorPlan,
-  type NeonPlanChoice,
-  type PlanFloor,
-  type PlanRoom,
-} from "../../shared/floor-plan.ts";
-import { api } from "./api.ts";
+import { MAX_PLAN_BYTES, PLAN_FRESH_MS, parseNeonPlan, type FloorPlan, type NeonPlanChoice, type PlanFloor, type PlanRoom } from "../../shared/floor-plan.ts";
+import { api, getSettingRevision } from "./api.ts";
 import { floorViewBox, inspectFloor, roomLabelPoint, type LocatedObject, type LocatedOpening } from "./floor-plan-geometry.ts";
+import { inspectPlanLinks } from "./floor-plan-link-audit-data.ts";
+import { FloorPlanLinkAudit } from "./floor-plan-link-audit.tsx";
 import { NightRoutePanel } from "./floor-plan-night-route.tsx";
 import { inspectPlan, roomOpportunities, type RoomOpportunity } from "./floor-plan-opportunities.ts";
 import { RoomOpportunities, SelectedRoomOpportunities } from "./floor-plan-room-opportunities.tsx";
@@ -19,7 +12,7 @@ import { PlanRoomAutomation } from "./floor-plan-room-planner.tsx";
 import { RoomDeviceWalkthrough } from "./floor-plan-room-walkthrough.tsx";
 import { useRoomLightControllers } from "./room-reads.ts";
 import type { Route } from "./route.ts";
-import { useTaxisData } from "./state.tsx";
+import { useSettings, useTaxisData } from "./state.tsx";
 import { Button, inputClass } from "./ui.tsx";
 
 const layers = { sensors: "Placed sensors", circuits: "Lights and circuits", openings: "Openings", links: "Links to verify" };
@@ -44,6 +37,7 @@ const entityStatus = (item: EntityItem | undefined): string => {
 
 export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: Route) => void; showing: boolean }) {
   const { changes, version, loading, error, busy: changingInventory } = useTaxisData();
+  const { inventoryLoaded, inventorySaving, parametersLoaded, parametersSaving } = useSettings();
   const inventoryPending = changes.some(
     ({ kind, op, after }) =>
       ["area", "device", "entity", "floor", "helper"].includes(kind) &&
@@ -106,9 +100,20 @@ export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: R
   const room = floor?.rooms.find((item) => item.id === roomId);
   const reading = useMemo(() => (plan ? inspectPlan(plan) : null), [plan]);
   const opportunities = useMemo(() => (plan && reading ? roomOpportunities(h, plan, reading) : null), [h, plan, reading]);
+  const linkAudit = useMemo(
+    () =>
+      plan && reading && opportunities
+        ? inspectPlanLinks(
+            h,
+            plan,
+            reading,
+            opportunities.rooms.flatMap(({ rooms }) => rooms),
+          )
+        : null,
+    [h, plan, reading, opportunities],
+  );
   const geometry = floor && reading?.floors.get(floor.id);
   const roomEvidence = opportunities?.rooms.find(({ floor }) => floor.id === floorId)?.rooms.find(({ room }) => room.id === roomId);
-  const counts = useMemo(() => (plan ? floorPlanCounts(plan) : null), [plan]);
   const inventoryStale = !Number.isFinite(readExpiry) || Date.now() >= readExpiry || expiredRead === h.fetchedAt;
   const current = Boolean(drawing && (drawing.source === "file" || drawing.status === "current") && !inventoryPending && !inventoryStale && !busy);
   const controllerArea = current && roomEvidence?.mappedLights.size ? (roomEvidence.area?.id ?? null) : null;
@@ -133,6 +138,17 @@ export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: R
           : !current
             ? "Check the revision or reload the plan before reading Recorder."
             : null;
+  const auditBlocked = walkthroughBlocked ?? (inventorySaving || parametersSaving ? "Wait for the current settings save to finish." : null);
+  const auditScope = JSON.stringify([
+    drawing?.loadId,
+    h.fetchedAt,
+    version,
+    auditBlocked,
+    inventoryLoaded,
+    parametersLoaded,
+    getSettingRevision("inventory"),
+    getSettingRevision("parameters"),
+  ]);
 
   const chooseFloor = (floor?: PlanFloor) => {
     setFloorId(floor?.id ?? "");
@@ -292,7 +308,7 @@ export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: R
           {problem}
         </p>
       )}
-      {drawing && counts && reading && opportunities && (
+      {drawing && linkAudit && reading && opportunities && (
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             <span className="wrap-anywhere font-semibold text-fg">{drawing.name}</span>
@@ -304,10 +320,16 @@ export function FloorPlanPanel({ h, go, showing }: { h: Hierarchy; go: (route: R
             {drawing.source === "file" && drawing.plan.revision && <span>Export revision {drawing.plan.revision}</span>}
             {drawing.source === "file" && <span>Imported plan · Live revision unverified</span>}
           </div>
-          <p className="text-xs text-muted">
-            {counts.areaLinks} of {counts.rooms} rooms with area IDs. {counts.sensed} of {counts.openings} openings with contact or tilt links.{" "}
-            {counts.bindings} object bindings on {counts.channels} Home Assistant channels.
-          </p>
+          {showing && (
+            <FloorPlanLinkAudit
+              key={`link-audit-${drawing.loadId}`}
+              audit={linkAudit}
+              revision={drawing.plan.revision}
+              scope={auditScope}
+              blocked={auditBlocked}
+              checkDevices={checkRoomDevices}
+            />
+          )}
           {inventoryPending && (
             <p className="text-xs text-warn">Pending changes may affect the room and entity links. Review those changes before preparing a route.</p>
           )}

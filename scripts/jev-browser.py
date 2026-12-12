@@ -15,7 +15,7 @@ spec.loader.exec_module(fixture)
 KEY = "jev-browser-fixture-not-a-real-key"
 
 
-class JevRegression(fixture.GuideRegression):
+class JevRegression(fixture.GuideFixture):
     def setUp(self):
         super().setUp()
         self.jev = {"enabled": False, "model": "jev-1.14.0", "monthlyRequestLimit": 100, "keySet": False}
@@ -346,6 +346,4 @@ class JevRegression(fixture.GuideRegression):
 
 
 if __name__ == "__main__":
-    loader = unittest.TestLoader()
-    loader.testMethodPrefix = "test_jev_"
-    unittest.main(testLoader=loader, verbosity=2)
+    unittest.main(verbosity=2)

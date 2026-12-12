@@ -10,7 +10,7 @@ fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 
 
-class AssistantRegression(fixture.GuideRegression):
+class AssistantRegression(fixture.GuideFixture):
     def setUp(self):
         super().setUp()
         self.ai = {"enabled": True, "provider": "anthropic", "baseUrl": "https://api.openai.com/v1", "models": {"low": "small", "medium": "middle", "strong": "large"}, "effort": "balanced", "monthlyCapUsd": 5, "maxOutputTokens": 4096, "prices": {}, "keySet": True, "keyEnd": "test", "keys": {"anthropic": {"set": True, "end": "test"}, "openai-compatible": {"set": False, "end": None}}}
@@ -248,4 +248,4 @@ class AssistantRegression(fixture.GuideRegression):
 
 
 if __name__ == "__main__":
-    unittest.main(testLoader=type("AssistantLoader", (unittest.TestLoader,), {"testMethodPrefix": "test_assistant_"})())
+    unittest.main()
