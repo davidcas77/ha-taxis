@@ -1,4 +1,4 @@
-// A tiny Home Assistant REST client, for three jobs:
+// A tiny Home Assistant REST client:
 //
 //   - reading and writing the config of automations, scripts and scenes made in
 //     the UI, so a renamed entity id can be replaced in them. (Dashboards go over
@@ -11,6 +11,7 @@
 //   - making and replacing the automation of a recipe (taxis_<recipe>_<area>), and
 //     the announce script (taxis_announce): the same config path as the first
 //     job, with an id Taxis chooses.
+//   - reading a bounded slice of state history for a motion group and its inputs.
 //
 // https://developers.home-assistant.io/docs/api/rest
 //
@@ -22,11 +23,13 @@
 //   POST       /config/config_entries/flow/<flow_id>
 //   POST       /config/config_entries/options/flow         handler: a config entry id
 //   POST       /config/config_entries/options/flow/<flow_id>
+//   GET        /history/period/<timestamp>                 scoped to the motion group and input IDs
 //
 // DELETE exists in Home Assistant's API (for configs, and to abandon a flow);
 // Taxis never sends it. No service is ever called.
 
 import { redact } from "../config.ts";
+import { boundedHistoryReply, isMotionHistoryPath } from "./motion-history.ts";
 
 export type ConfigKind = "automation" | "script" | "scene";
 export type HaConfig = Record<string, unknown>;
@@ -59,11 +62,14 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
     throw new Error(`Refusing to send ${method} to Home Assistant: Taxis only reads and replaces configs and steps through helper flows.`);
   }
   if (CONFIG_PATH.test(path)) return;
+  if (method === "GET" && body === undefined && isMotionHistoryPath(path)) return;
   if (method === "POST") {
     if (path === FLOW_START) {
       const handler = handlerOf(body);
       if (!(FLOW_HANDLERS as readonly unknown[]).includes(handler)) {
-        throw new Error(`Refusing to start a config flow for "${String(handler).slice(0, 40)}": Taxis only creates groups, min/max helpers, template sensors and derivative sensors.`);
+        throw new Error(
+          `Refusing to start a config flow for "${String(handler).slice(0, 40)}": Taxis only creates groups, min/max helpers, template sensors and derivative sensors.`,
+        );
       }
       return;
     }
@@ -74,7 +80,7 @@ export function assertRestRequest(method: string, path: string, body?: unknown):
     }
     if (FLOW_STEP.test(path) || OPTIONS_STEP.test(path)) return;
   }
-  throw new Error(`Refusing to send a request to "${path.slice(0, 80)}": it isn't an automation, script or scene config, or a step of a helper flow.`);
+  throw new Error(`Refusing to send a request to "${path.slice(0, 80)}": it isn't an allowed config, helper flow or motion history request.`);
 }
 
 export class HaRest implements RestApi {
@@ -89,11 +95,13 @@ export class HaRest implements RestApi {
   /** One request. `path` is relative to the API base, e.g. /config/script/config/movie_time. */
   async request(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
     assertRestRequest(method, path, body);
+    const history = path.startsWith("/history/period/");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const res = await this.fetchImpl(`${this.baseUrl.replace(/\/+$/, "")}${path}`, {
         method,
+        ...(history ? { redirect: "error" } : {}),
         signal: controller.signal,
         headers: {
           Authorization: `Bearer ${this.token}`,
@@ -101,6 +109,7 @@ export class HaRest implements RestApi {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      if (history) return await boundedHistoryReply(res);
       const parsed: unknown = await res.json().catch(() => null);
       return { status: res.status, body: parsed };
     } catch (e) {
@@ -113,7 +122,8 @@ export class HaRest implements RestApi {
   }
 
   private failure(what: string, status: number, body: unknown): Error {
-    const message = body && typeof body === "object" && typeof (body as { message?: unknown }).message === "string" ? `: ${(body as { message: string }).message}` : "";
+    const message =
+      body && typeof body === "object" && typeof (body as { message?: unknown }).message === "string" ? `: ${(body as { message: string }).message}` : "";
     return new Error(redact(`Home Assistant refused to ${what} (HTTP ${status}${message}).`, this.token));
   }
 

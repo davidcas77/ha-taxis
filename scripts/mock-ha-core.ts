@@ -25,6 +25,7 @@ type MockTrace = {
 // dashboards: what Taxis 0.4 reads (and rewrites) when it renames an entity.
 export type MockHome = RawRegistry & {
   diagnostics?: { traces: MockTrace[]; repairs: Config[] };
+  motionHistory?: Record<string, { at: number; state: "on" | "off" }[]>;
   // UI automations as in automations.yaml, by their id.
   automations: Record<string, Config>;
   // Automations from YAML packages, by attributes.id. They have states but the
@@ -1069,12 +1070,68 @@ const durationText = (d: string) => {
 
 export type MockRestReply = { status: number; body: unknown };
 
+export function withMotionObservationDemo(home: MockHome, now = Date.now()): MockHome {
+  const group = "binary_sensor.demo_motion_group";
+  const entry = "binary_sensor.demo_entry_motion";
+  const stairs = "binary_sensor.demo_stairs_motion";
+  for (const [id, name] of [
+    [group, "Demo motion group"],
+    [entry, "Demo entry motion"],
+    [stairs, "Demo stairs motion"],
+  ]) {
+    home.entities.push({ entity_id: id, platform: id === group ? "group" : "mqtt", area_id: "hallway", original_name: name });
+    home.states.push({
+      entity_id: id,
+      state: "off",
+      attributes: {
+        friendly_name: name,
+        device_class: "motion",
+        ...(id === group ? { entity_id: [entry, stairs] } : {}),
+      },
+    });
+  }
+  const states = (on: number, off: number) => [
+    { at: now - 60 * 60_000, state: "off" as const },
+    { at: now - on, state: "on" as const },
+    { at: now - off, state: "off" as const },
+  ];
+  home.motionHistory = {
+    [group]: states(1_199_800, 1_149_800),
+    [entry]: states(1_200_000, 1_160_000),
+    [stairs]: states(1_180_000, 1_150_000),
+  };
+  return home;
+}
+
+function mockMotionHistory(home: MockHome, method: string, url: URL): MockRestReply {
+  if (method !== "GET") return { status: 405, body: { message: "Method not allowed" } };
+  if (!home.motionHistory) return { status: 404, body: { message: "History unavailable" } };
+  const from = Date.parse(decodeURIComponent(url.pathname.split("/").at(-1) ?? ""));
+  const until = Date.parse(url.searchParams.get("end_time") ?? "");
+  const ids = url.searchParams.get("filter_entity_id")?.split(",") ?? [];
+  if (!(until > from) || ids.length === 0) return { status: 400, body: { message: "Invalid history request" } };
+  const body = ids.flatMap((id) => {
+    const history = Object.hasOwn(home.motionHistory!, id) ? home.motionHistory![id] : [];
+    const previous = history.findLast(({ at }) => at <= from);
+    const rows = [...(previous ? [{ at: from, state: previous.state }] : []), ...history.filter(({ at }) => at > from && at < until)];
+    if (!rows.length) return [];
+    return [
+      rows.map(({ at, state }, index) => {
+        const time = new Date(at).toISOString().replace("Z", "+00:00");
+        return { ...(index === 0 ? { entity_id: id, attributes: {}, last_updated: time } : {}), state, last_changed: time };
+      }),
+    ];
+  });
+  return { status: 200, body };
+}
+
 // HA's REST config API for automations, scripts and scenes. Posting an id that
 // has no automation yet makes one, like Home Assistant does; scripts and scenes
 // are simplified: only existing ids can be posted, and unknown ids answer 404,
 // except a script made from a blueprint (a body with use_blueprint), which is
 // created the way an automation is. YAML automations answer 404 to everything.
 export function handleMockRest(home: MockHome, method: string, path: string, body: unknown): MockRestReply {
+  if (path.startsWith("/api/history/period/")) return mockMotionHistory(home, method, new URL(path, "http://localhost"));
   const flow = handleMockFlow(home, method, path, body);
   if (flow) return flow;
   const m = /^\/api\/config\/(automation|script|scene)\/config\/([^/]+)$/.exec(path);

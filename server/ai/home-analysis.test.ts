@@ -5,7 +5,7 @@ import { DEFAULT_HEALTH_OPTIONS, type HealthFinding, type HealthReport } from ".
 import { buildHierarchy } from "../model/hierarchy.ts";
 import { settingsStore } from "../settings.ts";
 import { homeAnalysisRoutes } from "./home-analysis.ts";
-import type { AiAnswer, AiCall } from "./service.ts";
+import type { AiAnswer, AiCall, BackgroundAiResult } from "./service.ts";
 
 const stores: DatabaseSync[] = [];
 afterEach(() => {
@@ -26,6 +26,7 @@ function fixture() {
     prices: { [model]: { inputPerMTok: 3, outputPerMTok: 10 } },
   };
   settings.saveAi(config);
+  settings.saveAiKey("openai-compatible", "synthetic-credential");
   const finding = (entity: string): HealthFinding => ({
     id: `references:${entity}`,
     check: "references",
@@ -46,7 +47,10 @@ function fixture() {
   };
   const initialTime = Date.parse("2026-12-12T10:00:00.000Z");
   let time = initialTime;
-  const complete = vi.fn(async (_job: string, _call: AiCall): Promise<AiAnswer> => result);
+  const complete = vi.fn(async (_call: AiCall, onStart: () => void): Promise<BackgroundAiResult> => {
+    onStart();
+    return { status: "complete", answer: result };
+  });
   const spentThisMonth = vi.fn(() => 0);
   const h = buildHierarchy(
     {
@@ -71,7 +75,7 @@ function fixture() {
     byCheck: {} as HealthReport["byCheck"],
   };
   const read = vi.fn(async () => ({ report, h }));
-  const deps = { db, settings, ai: { complete }, aiLedger: { spentThisMonth }, clock: () => time };
+  const deps = { db, settings, ai: { completeBackground: complete }, aiLedger: { spentThisMonth }, clock: () => time };
   let app = homeAnalysisRoutes(deps, read);
   const req = async (path: string, method: string, body?: unknown) => (await app.request(path, { method, body: JSON.stringify(body) })).json();
   return {
@@ -108,8 +112,7 @@ describe("automatic home analysis", () => {
     await t.enable();
     expect(await t.analyze()).toMatchObject({ status: "ranked", order: [1, 0], cached: false, rankedAt: t.report.readAt });
     expect(t.complete).toHaveBeenCalledTimes(1);
-    const [job, call] = t.complete.mock.calls[0];
-    expect(job).toBe("planning");
+    const [call] = t.complete.mock.calls[0];
     expect(call.tools).toBeUndefined();
     expect(call.maxOutputTokens).toBeLessThanOrEqual(512);
     expect(JSON.parse(call.messages[0].content)).toEqual({
@@ -155,5 +158,38 @@ describe("automatic home analysis", () => {
     await t.enable(false);
     expect(await t.analyze()).toMatchObject({ status: "off" });
     expect(t.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses local order when another AI call is running or its usage is unknown", async () => {
+    const t = fixture();
+    await t.enable();
+    t.complete.mockResolvedValueOnce({ status: "busy" }).mockResolvedValueOnce({ status: "budget" });
+    expect(await t.analyze()).toMatchObject({ status: "limited" });
+    expect(await t.analyze()).toMatchObject({ status: "cap" });
+    expect(await t.analyze()).toMatchObject({ status: "ranked" });
+  });
+
+  it("discards a response if ranking was paused while the provider was working", async () => {
+    const t = fixture();
+    await t.enable();
+    let finish!: (value: BackgroundAiResult) => void;
+    let announce!: () => void;
+    const started = new Promise<void>((resolve) => {
+      announce = resolve;
+    });
+    t.complete.mockImplementationOnce(async (_call, onStart) => {
+      onStart();
+      return new Promise((resolve) => {
+        finish = resolve;
+        announce();
+      });
+    });
+    const pending = t.analyze();
+    await started;
+    await t.enable(false);
+    await t.enable(true);
+    finish({ status: "complete", answer: t.result });
+    expect(await pending).toMatchObject({ status: "off" });
+    expect(await t.analyze()).toMatchObject({ status: "unchanged" });
   });
 });

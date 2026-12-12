@@ -24,7 +24,7 @@ const SYSTEM =
 type Attempt = { hash: string; at: number; order: number[] | null; rankedAt?: string };
 type AnalysisRequest = { readAt: string; options: HealthOptions };
 type AnalysisContext = Pick<AppContext, "db" | "settings" | "clock"> & {
-  ai: Pick<AppContext["ai"], "complete">;
+  ai: Pick<AppContext["ai"], "completeBackground">;
   aiLedger: Pick<AppContext["aiLedger"], "spentThisMonth">;
 };
 type HealthReader = (options: HealthOptions) => Promise<{ report: HealthReport; h: Hierarchy } | null>;
@@ -75,7 +75,8 @@ export function homeAnalysisRoutes(ctx: AnalysisContext, read: HealthReader) {
       return null;
     }
   };
-  let pending: { hash: string; result: Promise<Attempt | null> } | null = null;
+  let pending: { hash: string; result: Promise<HomeAnalysisResponse> } | null = null;
+  let version = 0;
 
   app.get("/settings/home-analysis", (c) => {
     c.header("Cache-Control", "no-store");
@@ -86,6 +87,7 @@ export function homeAnalysisRoutes(ctx: AnalysisContext, read: HealthReader) {
     if (!body || typeof body !== "object" || !("enabled" in body) || typeof body.enabled !== "boolean") {
       return c.json<HomeAnalysisSettingsResponse>({ ok: false, error: "Choose whether to use automatic home analysis." }, 400);
     }
+    if (enabled() !== body.enabled) version += 1;
     put.run(ENABLED_KEY, String(body.enabled));
     return c.json<HomeAnalysisSettingsResponse>({ ok: true, enabled: enabled() });
   });
@@ -93,20 +95,36 @@ export function homeAnalysisRoutes(ctx: AnalysisContext, read: HealthReader) {
   app.post("/ai/home-analysis", async (c) => {
     c.header("Cache-Control", "no-store");
     if (!enabled()) return c.json<HomeAnalysisResponse>({ ok: true, status: "off" });
+    const requestVersion = version;
+    const consenting = () => enabled() && requestVersion === version;
     const request = requestOf(await c.req.json().catch(() => null));
     if (!request) return c.json<HomeAnalysisResponse>({ ok: false, error: "A current Health report is needed." }, 400);
-    const age = ctx.clock() - Date.parse(request.readAt);
-    if (age < 0 || age > HOME_ANALYSIS_FRESH_MS) return c.json<HomeAnalysisResponse>({ ok: true, status: "stale" });
+    const fresh = () => {
+      const age = ctx.clock() - Date.parse(request.readAt);
+      return age >= 0 && age <= HOME_ANALYSIS_FRESH_MS;
+    };
+    if (!fresh()) return c.json<HomeAnalysisResponse>({ ok: true, status: "stale" });
 
     const lease = await read(request.options).catch(() => null);
     if (!lease) return c.json<HomeAnalysisResponse>({ ok: true, status: "unavailable" });
-    if (lease.report.readAt !== request.readAt) return c.json<HomeAnalysisResponse>({ ok: true, status: "stale" });
-    if (!enabled()) return c.json<HomeAnalysisResponse>({ ok: true, status: "off" });
+    if (lease.report.readAt !== request.readAt || !fresh()) return c.json<HomeAnalysisResponse>({ ok: true, status: "stale" });
+    if (!consenting()) return c.json<HomeAnalysisResponse>({ ok: true, status: "off" });
     const ai = ctx.settings.ai();
     const model = ai.models.strong;
-    if (!ai.enabled || !model || (ai.provider === "anthropic" && !ctx.settings.aiKey(ai.provider))) {
+    const key = ctx.settings.aiKey(ai.provider);
+    if (!ai.enabled || !model || !key) {
       return c.json<HomeAnalysisResponse>({ ok: true, status: "setup" });
     }
+    const sameProvider = () => {
+      const current = ctx.settings.ai();
+      return (
+        current.enabled &&
+        current.provider === ai.provider &&
+        current.baseUrl === ai.baseUrl &&
+        current.models.strong === model &&
+        ctx.settings.aiKey(ai.provider) === key
+      );
+    };
     const candidates = groupHomeHealth(lease.report.findings).slice(0, HOME_ANALYSIS_CASES);
     if (new Set(candidates.map(({ severity }) => severity)).size >= candidates.length) {
       return c.json<HomeAnalysisResponse>({ ok: true, status: "insufficient" });
@@ -135,16 +153,14 @@ export function homeAnalysisRoutes(ctx: AnalysisContext, read: HealthReader) {
     if (!price) return c.json<HomeAnalysisResponse>({ ok: true, status: "unpriced" });
     const spent = ctx.aiLedger.spentThisMonth();
     const hash = createHash("sha256")
-      .update(JSON.stringify([SYSTEM, candidateIds, prompt, ai.provider, model]))
+      .update(JSON.stringify([SYSTEM, candidateIds, prompt, ai.provider, ai.baseUrl, model]))
       .digest("hex");
-    const resultFor = async (result: Promise<Attempt | null>) => {
-      const ranked = await result;
-      if (!enabled()) return c.json<HomeAnalysisResponse>({ ok: true, status: "off" });
-      return c.json<HomeAnalysisResponse>(
-        ranked?.order && ranked.rankedAt
-          ? { ok: true, status: "ranked", candidateIds, order: ranked.order, rankedAt: ranked.rankedAt, cached: false }
-          : { ok: true, status: "unavailable" },
-      );
+    const resultFor = async (result: Promise<HomeAnalysisResponse>) => {
+      const response = await result;
+      if (!consenting()) return c.json<HomeAnalysisResponse>({ ok: true, status: "off" });
+      if (!sameProvider()) return c.json<HomeAnalysisResponse>({ ok: true, status: "setup" });
+      if (!fresh()) return c.json<HomeAnalysisResponse>({ ok: true, status: "stale" });
+      return c.json(response);
     };
     if (pending?.hash === hash) return resultFor(pending.result);
     const previous = attempt();
@@ -164,21 +180,24 @@ export function homeAnalysisRoutes(ctx: AnalysisContext, read: HealthReader) {
     // Record the attempt before sending anything. The cooldown also survives a
     // restart, slow provider, invalid reply or lost response.
     const started: Attempt = { hash, at: now, order: null };
-    put.run(ATTEMPT_KEY, JSON.stringify(started));
     const result = ctx.ai
-      .complete("planning", {
-        system: SYSTEM,
-        messages: [{ role: "user", content: prompt }],
-        maxOutputTokens,
-      })
-      .then((answer) => {
-        const order = answer.stop === "end" && !answer.toolCalls.length ? orderOf(answer.text, candidates.length) : null;
-        if (!order) return null;
+      .completeBackground({ system: SYSTEM, messages: [{ role: "user", content: prompt }], maxOutputTokens }, () =>
+        put.run(ATTEMPT_KEY, JSON.stringify(started)),
+      )
+      .then<HomeAnalysisResponse>((completion) => {
+        if (completion.status !== "complete") {
+          const status = completion.status === "busy" ? "limited" : completion.status === "budget" ? "cap" : completion.status;
+          return { ok: true, status };
+        }
+        if (!consenting() || !sameProvider() || !fresh()) return { ok: true, status: "unavailable" };
+        const answer = completion.answer;
+        const order = answer.stop === "end" && !answer.toolCalls.length && answer.costUsd !== null ? orderOf(answer.text, candidates.length) : null;
+        if (!order) return { ok: true, status: "unavailable" };
         const ranked = { ...started, order, rankedAt: new Date(ctx.clock()).toISOString() };
         put.run(ATTEMPT_KEY, JSON.stringify(ranked));
-        return ranked;
+        return { ok: true, status: "ranked", candidateIds, order, rankedAt: ranked.rankedAt, cached: false };
       })
-      .catch(() => null)
+      .catch((): HomeAnalysisResponse => ({ ok: true, status: "unavailable" }))
       .finally(() => {
         pending = null;
       });

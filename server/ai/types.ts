@@ -42,11 +42,18 @@ export type CompleteResult = {
   text: string;
   toolCalls: ToolCall[];
   stop: StopReason;
-  // `missing`: the service didn't say, so the counts are zero and the call can't be priced.
+  // `missing`: the service omitted or misreported a count, so the call can't be priced.
   usage: { input: number; output: number; missing?: boolean };
   model: string;
   raw?: unknown;
 };
+
+export function tokenUsage(input: unknown, output: unknown): CompleteResult["usage"] {
+  const count = (value: unknown) => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null);
+  const inTokens = count(input);
+  const outTokens = count(output);
+  return inTokens === null || outTokens === null ? { input: inTokens ?? 0, output: outTokens ?? 0, missing: true } : { input: inTokens, output: outTokens };
+}
 
 export interface AiProvider {
   listModels(): Promise<ModelInfo[]>;

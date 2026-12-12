@@ -20,11 +20,13 @@ import {
   withButtonDemo,
   withDiagnosticsDemo,
   withIntegrationOutageDemo,
+  withMotionObservationDemo,
 } from "./mock-ha-core.ts";
 
 const PORT = Number(process.env.MOCK_HA_PORT ?? 8124);
 const TOKEN = "mock";
 const registry = withIntegrationOutageDemo(withDiagnosticsDemo(withButtonDemo(withSmartDemo(withHealthDemo(withRecipeDemo(buildMockRegistry()))))));
+if (process.env.MOCK_HA_MOTION_OBSERVATION === "1") withMotionObservationDemo(registry);
 
 // REST and WebSocket share one port, like HA.
 const server = createServer((req, res) => {
@@ -37,7 +39,8 @@ const server = createServer((req, res) => {
   req.on("data", (c: Buffer) => chunks.push(c));
   req.on("end", () => {
     const method = req.method ?? "GET";
-    const path = (req.url ?? "/").split("?")[0];
+    const url = req.url ?? "/";
+    const path = url.split("?")[0];
     const raw = Buffer.concat(chunks).toString("utf8");
     let body: unknown;
     try {
@@ -45,7 +48,7 @@ const server = createServer((req, res) => {
     } catch {
       body = undefined; // handleMockRest answers 400 for a body that isn't an object
     }
-    const reply = handleMockRest(registry, method, path, body);
+    const reply = handleMockRest(registry, method, path.startsWith("/api/history/period/") ? url : path, body);
     if (method !== "GET") console.log(`write ${method} ${path} -> ${reply.status} ${raw}`);
     send(reply.status, reply.body);
   });
@@ -87,4 +90,6 @@ wss.on("connection", (socket) => {
     );
   });
 });
-server.listen(PORT, () => console.log(`Mock Home Assistant on ws://localhost:${PORT}/api/websocket and http://localhost:${PORT}/api (token: ${TOKEN})`));
+server.listen({ port: PORT, host: process.env.MOCK_HA_HOST }, () =>
+  console.log(`Mock Home Assistant on ws://localhost:${PORT}/api/websocket and http://localhost:${PORT}/api (token: ${TOKEN})`),
+);

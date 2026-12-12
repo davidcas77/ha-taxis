@@ -43,7 +43,11 @@ describe("anthropicProvider.complete", () => {
 
   it("maps Quick, Balanced and Thorough to low, medium and high", async () => {
     expect(ANTHROPIC_EFFORT).toEqual({ quick: "low", balanced: "medium", thorough: "high" });
-    for (const [effort, level] of [["quick", "low"], ["balanced", "medium"], ["thorough", "high"]] as const) {
+    for (const [effort, level] of [
+      ["quick", "low"],
+      ["balanced", "medium"],
+      ["thorough", "high"],
+    ] as const) {
       const t = fakeFetch({ body: anthropicMessage() });
       await anthropicProvider({ key: TEST_KEY, fetch: t.fetch }).complete(req({ effort }));
       expect((t.calls[0].body as { output_config: unknown }).output_config).toEqual({ effort: level });
@@ -58,7 +62,9 @@ describe("anthropicProvider.complete", () => {
 
   it("retries once without effort when the service says it isn't accepted", async () => {
     const t = fakeFetch((_c, n) =>
-      n === 0 ? { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: "output_config.effort: not supported for this model" } } } : { body: anthropicMessage() },
+      n === 0
+        ? { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: "output_config.effort: not supported for this model" } } }
+        : { body: anthropicMessage() },
     );
     const out = await anthropicProvider({ key: TEST_KEY, fetch: t.fetch }).complete(req({ model: "claude-sonnet-9-9" }));
     expect(t.calls).toHaveLength(2);
@@ -97,6 +103,23 @@ describe("anthropicProvider.complete", () => {
     expect(out.usage.missing).toBe(true);
   });
 
+  it.each([
+    [{}, { input: 0, output: 0, missing: true }],
+    [{ input_tokens: 19 }, { input: 19, output: 0, missing: true }],
+    [
+      { input_tokens: 1.5, output_tokens: 3 },
+      { input: 0, output: 3, missing: true },
+    ],
+    [
+      { input_tokens: 0, output_tokens: 0 },
+      { input: 0, output: 0 },
+    ],
+  ])("prices only complete token usage %#", async (usage, expected) => {
+    const f = fakeFetch({ body: anthropicMessage({ usage }) });
+    const result = await anthropicProvider({ key: TEST_KEY, fetch: f.fetch }).complete(req());
+    expect(result.usage).toEqual(expected);
+  });
+
   it("refuses an answer that isn't a message", async () => {
     const t = fakeFetch({ body: { hello: "world" } });
     await expect(anthropicProvider({ key: TEST_KEY, fetch: t.fetch }).complete(req())).rejects.toBeInstanceOf(AiError);
@@ -105,10 +128,14 @@ describe("anthropicProvider.complete", () => {
   it("keeps the key out of every error", async () => {
     const down = fakeFetch(new Error(`connect failed for ${TEST_KEY}`));
     await expect(anthropicProvider({ key: TEST_KEY, fetch: down.fetch }).complete(req())).rejects.toThrow(/Couldn't reach Anthropic/);
-    await anthropicProvider({ key: TEST_KEY, fetch: down.fetch }).complete(req()).catch((e: Error) => expect(e.message).not.toContain(TEST_KEY));
+    await anthropicProvider({ key: TEST_KEY, fetch: down.fetch })
+      .complete(req())
+      .catch((e: Error) => expect(e.message).not.toContain(TEST_KEY));
 
     const echo = fakeFetch({ status: 401, body: { error: { message: `invalid x-api-key ${TEST_KEY}` } } });
-    const e = await anthropicProvider({ key: TEST_KEY, fetch: echo.fetch }).complete(req()).catch((x: Error) => x);
+    const e = await anthropicProvider({ key: TEST_KEY, fetch: echo.fetch })
+      .complete(req())
+      .catch((x: Error) => x);
     expect((e as Error).message).toContain("401");
     expect((e as Error).message).toContain("Check the API key");
     expect((e as Error).message).not.toContain(TEST_KEY);
@@ -180,19 +207,41 @@ describe("toWireMessages", () => {
   });
 
   it("replays an assistant turn exactly as it came when it has the raw blocks", () => {
-    const raw = [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: "ok" }];
+    const raw = [
+      { type: "thinking", thinking: "", signature: "s" },
+      { type: "text", text: "ok" },
+    ];
     expect(toWireMessages([{ role: "assistant", content: "ok", raw }])).toEqual([{ role: "assistant", content: raw }]);
   });
 });
 
 describe("anthropicSupportsEffort", () => {
   it("is true for the 5.x models and Opus and Sonnet 4.5/4.6 and later", () => {
-    for (const m of ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5", "claude-opus-5-5", "claude-fable-5-1", "claude-opus-4-8", "claude-opus-4-5-20251101", "claude-sonnet-4-6"]) {
+    for (const m of [
+      "claude-haiku-5-5",
+      "claude-sonnet-5-5",
+      "claude-sonnet-5",
+      "claude-opus-5-5",
+      "claude-fable-5-1",
+      "claude-opus-4-8",
+      "claude-opus-4-5-20251101",
+      "claude-sonnet-4-6",
+    ]) {
       expect(anthropicSupportsEffort(m), m).toBe(true);
     }
   });
   it("is false for Haiku 4.5 and older, and for names it doesn't know", () => {
-    for (const m of ["claude-haiku-4-5", "claude-haiku-4-5-20251001", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-3-haiku-20240307", "gpt-5", ""]) {
+    for (const m of [
+      "claude-haiku-4-5",
+      "claude-haiku-4-5-20251001",
+      "claude-sonnet-4-5",
+      "claude-sonnet-4-0",
+      "claude-opus-4-1-20250805",
+      "claude-opus-4-20250514",
+      "claude-3-haiku-20240307",
+      "gpt-5",
+      "",
+    ]) {
       expect(anthropicSupportsEffort(m), m).toBe(false);
     }
   });

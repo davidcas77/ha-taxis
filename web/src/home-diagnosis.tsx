@@ -7,6 +7,7 @@ import { homeAssistantFindingPath } from "./health-findings.ts";
 import { HealthRepairsPanel, useHealthRepairs } from "./health-repairs.tsx";
 import { SeverityBadge, useHealth } from "./health.tsx";
 import { homeAnalysisStatus, useHomeAnalysis } from "./home-analysis.tsx";
+import { HomeInvestigationCard } from "./home-investigation.tsx";
 import { HomeObserverStatus } from "./home-observer.tsx";
 import { IntegrationIncidentCard } from "./integration-incident.tsx";
 import { homeHealthWithoutIncidentDuplicates, integrationIncidents } from "./integration-incidents.ts";
@@ -87,6 +88,7 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
           )}
         </section>
       )}
+      <HomeInvestigationCard go={go} healthReadAt={healthReadAt} />
       {status && (
         <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <span>{status}</span>

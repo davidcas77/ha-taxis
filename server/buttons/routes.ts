@@ -28,7 +28,18 @@ export function buttonRoutes(deps: {
   app.get("/buttons", async (c) => {
     try {
       const r = await deps.read(c.req.query("refresh") === "1");
-      return c.json({ ok: true, inventory: r.inventory, fingerprint: buttonInventoryFingerprint(r.inventory) });
+      const controls = r.inventory.controls.map((control) =>
+        control.eventTypeIssues
+          ? {
+              ...control,
+              eventTypeIssues: control.eventTypeIssues.filter((issue) => {
+                const text = JSON.stringify(issue);
+                return deps.redact(text) === text;
+              }),
+            }
+          : control,
+      );
+      return c.json({ ok: true, inventory: { ...r.inventory, controls }, fingerprint: buttonInventoryFingerprint(r.inventory) });
     } catch {
       return c.json({ ok: false, error: "Could not read button metadata and automation configurations. Refresh to retry." }, 502);
     }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { HEALTH_CHECK_LABEL } from "../../shared/health.ts";
 import type { HomeObserverResponse, HomeObserverSettingsResponse } from "../../shared/home-observer.ts";
 import { api } from "./api.ts";
+import { HomeInvestigationSettingsPanel } from "./home-investigation.tsx";
 import { AI_SETTINGS, type Route } from "./route.ts";
 import { Button } from "./ui.tsx";
 
@@ -23,41 +24,44 @@ export function HomeObserverSettings() {
     setBusy(false);
   };
   return (
-    <section aria-labelledby="home-monitor-settings" className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3.5">
-      <h2 id="home-monitor-settings" className="text-sm font-semibold">
-        Local Home monitor
-      </h2>
-      <p className="max-w-[72ch] text-[13px] text-muted">
-        While the supervised Taxis app runs, check sensor reporting and helper membership about once an hour. Home shows what changed since the previous check.
-        This works without an AI provider and only reads from Home Assistant.
-      </p>
-      {settings?.ok && settings.available && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button tone={settings.enabled ? "plain" : "primary"} onClick={() => void set(!settings.enabled)} disabled={busy}>
-            {settings.enabled ? "Pause Home monitoring" : "Enable Home monitoring"}
-          </Button>
-          <span role="status" className="text-xs text-muted">
-            Monitoring is {settings.enabled ? "on" : "off"}.
-          </span>
-        </div>
-      )}
-      {!settings && (
-        <p role="status" className="text-xs text-muted">
-          Reading monitor preference…
+    <div className="flex flex-col gap-3">
+      <section aria-labelledby="home-monitor-settings" className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3.5">
+        <h2 id="home-monitor-settings" className="text-sm font-semibold">
+          Local Home monitor
+        </h2>
+        <p className="max-w-[72ch] text-[13px] text-muted">
+          While the supervised Taxis app runs, check sensor reporting and helper membership about once an hour. Home shows what changed since the previous
+          check. This works without an AI provider and only reads from Home Assistant.
         </p>
-      )}
-      {settings?.ok && !settings.available && <p className="text-xs text-muted">Available in the supervised Taxis app.</p>}
-      {settings?.ok === false && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span role="alert" className="text-xs text-danger">
-            {settings.error}
-          </span>
-          <Button onClick={() => void load()} disabled={busy}>
-            Reload monitor preference
-          </Button>
-        </div>
-      )}
-    </section>
+        {settings?.ok && settings.available && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button tone={settings.enabled ? "plain" : "primary"} onClick={() => void set(!settings.enabled)} disabled={busy}>
+              {settings.enabled ? "Pause Home monitoring" : "Enable Home monitoring"}
+            </Button>
+            <span role="status" className="text-xs text-muted">
+              Monitoring is {settings.enabled ? "on" : "off"}.
+            </span>
+          </div>
+        )}
+        {!settings && (
+          <p role="status" className="text-xs text-muted">
+            Reading monitor preference…
+          </p>
+        )}
+        {settings?.ok && !settings.available && <p className="text-xs text-muted">Available in the supervised Taxis app.</p>}
+        {settings?.ok === false && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span role="alert" className="text-xs text-danger">
+              {settings.error}
+            </span>
+            <Button onClick={() => void load()} disabled={busy}>
+              Reload monitor preference
+            </Button>
+          </div>
+        )}
+      </section>
+      <HomeInvestigationSettingsPanel monitorEnabled={settings?.ok ? settings.enabled : undefined} />
+    </div>
   );
 }
 

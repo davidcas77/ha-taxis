@@ -32,6 +32,7 @@ export function monthOf(now: Date): { label: string; from: string; to: string } 
 
 export function aiLedger(db: DatabaseSync, clock: () => Date = () => new Date()) {
   const insert = db.prepare("INSERT INTO ai_usage (at, job, provider, model, input_tokens, output_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const settle = db.prepare("UPDATE ai_usage SET input_tokens = ?, output_tokens = ?, cost_usd = ? WHERE rowid = ?");
   const prune = db.prepare("DELETE FROM ai_usage WHERE at < ?");
   const spent = db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM ai_usage WHERE at >= ? AND at < ?");
   const byModel = db.prepare(
@@ -40,11 +41,24 @@ export function aiLedger(db: DatabaseSync, clock: () => Date = () => new Date())
        FROM ai_usage WHERE at >= ? AND at < ? GROUP BY provider, model ORDER BY cost DESC, calls DESC`,
   );
 
+  const add = (row: LedgerRow) => {
+    const now = clock();
+    const result = insert.run(now.toISOString(), row.job, row.provider, row.model, row.inputTokens, row.outputTokens, row.costUsd);
+    prune.run(new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString());
+    return result.lastInsertRowid;
+  };
+
   return {
     record(row: LedgerRow): void {
-      const now = clock();
-      insert.run(now.toISOString(), row.job, row.provider, row.model, row.inputTokens, row.outputTokens, row.costUsd);
-      prune.run(new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString());
+      add(row);
+    },
+    // A provider can bill work before a timeout or process exit. Until its
+    // usage is known, this row pauses further unattended calls this month.
+    reserve(row: Pick<LedgerRow, "job" | "provider" | "model">) {
+      return add({ ...row, inputTokens: 0, outputTokens: 0, costUsd: null });
+    },
+    settle(rowId: number | bigint, row: Pick<LedgerRow, "inputTokens" | "outputTokens" | "costUsd">): void {
+      settle.run(row.inputTokens, row.outputTokens, row.costUsd, rowId);
     },
     // Dollars spent this month on calls that have a price.
     spentThisMonth(): number {
@@ -53,7 +67,15 @@ export function aiLedger(db: DatabaseSync, clock: () => Date = () => new Date())
     },
     monthToDate(capUsd: number): AiUsage {
       const { label, from, to } = monthOf(clock());
-      const rows = byModel.all(from, to) as { provider: AiProviderId; model: string; calls: number; unpriced: number; input: number; output: number; cost: number }[];
+      const rows = byModel.all(from, to) as {
+        provider: AiProviderId;
+        model: string;
+        calls: number;
+        unpriced: number;
+        input: number;
+        output: number;
+        cost: number;
+      }[];
       const models: AiModelUsage[] = rows.map((r) => ({
         provider: r.provider,
         model: r.model,

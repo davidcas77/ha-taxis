@@ -17,6 +17,7 @@ import type { RestApi } from "../ha/rest.ts";
 import { mapLimit } from "../references/snapshot.ts";
 import { aqaraH2LightInputs, aqaraH2RouterMatch, verifyAqaraH2Router } from "./aqara-h2-router.ts";
 import { mergeCompanionControls } from "./companion-controls.ts";
+import { collectButtonEventTypeIssues } from "./event-type-issues.ts";
 import { buttonConfig } from "./mapping.ts";
 import { BUTTON_MARKER, buttonHash, buttonAutomationId } from "./identity.ts";
 import { buttonTriggerFilter, devicesMentionedBy } from "./trigger-candidates.ts";
@@ -520,7 +521,10 @@ export async function discoverButtons(
     control.gestures.sort((a, b) => a.button.localeCompare(b.button, undefined, { numeric: true }) || a.gesture.localeCompare(b.gesture));
   }
 
-  if (!options.only) mergeCompanionControls(raw.devices, controls.all);
+  if (!options.only) {
+    mergeCompanionControls(raw.devices, controls.all);
+    collectButtonEventTypeIssues(controls.all.values(), raw.states, h, evidence, new Set(managed.map(({ id }) => id)));
+  }
   const notes: string[] = [];
   const { services, targetServices } = await readServices(ha, notes);
   const missing = evidence.filter((a) => !a.config).length;

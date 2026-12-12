@@ -167,6 +167,41 @@ class ButtonsRegression(fixture.GuideRegression):
         expect(self.page).to_have_url(fixture.BASE + '/#automations/buttons/device%3Ademo_wall_buttons')
         expect(self.tree()).to_be_visible()
 
+    def test_press_type_mismatch_starts_collapsed_and_links_to_the_automation(self):
+        control = next(c for c in self.inv['controls'] if c['id'] == 'device:demo_wall_buttons')
+        control['eventTypeIssues'] = [{
+            'sourceEntityId': 'event.fixture_press',
+            'automationEntityId': 'automation.fixture_press_filter',
+            'automationId': 'fixture_press_filter',
+            'advertised': ['single_press', 'multi_press', 'long_press_start'],
+            'triggerValues': [],
+            'conditionValues': ['Single press', 'Double press', 'Long press'],
+        }]
+        self.add_entity('automation.fixture_press_filter', 'automation', name='Fixture press filter')
+        self.open_control()
+        mismatch = self.page.locator('details').filter(has_text='Review press types · 1 mismatch')
+        link = mismatch.get_by_role('link', name='Fixture press filter')
+        expect(link).to_be_hidden()
+        mismatch.locator('summary').click()
+        expect(link).to_have_attribute('href', '/config/automation/edit/fixture_press_filter')
+        expect(mismatch).to_contain_text('event.fixture_press')
+        expect(mismatch).to_contain_text('State conditions use Single press, Double press, Long press.')
+        expect(mismatch).to_contain_text('The event source advertises single_press, multi_press, long_press_start.')
+        expect(mismatch).to_contain_text('how many events it produces')
+        mismatch.screenshot(path=str(fixture.screenshot_dir() / 'buttons-press-type-mismatch.png'))
+
+        control['eventTypeIssues'][0]['lastTypeConflicts'] = True
+        self.page.reload(wait_until='networkidle')
+        conflict = self.page.locator('details').filter(has_text='Review conflicting press type evidence')
+        explanation = conflict.get_by_text('Home Assistant’s last recorded event type differs from this list.', exact=False)
+        expect(explanation).to_be_hidden()
+        conflict.locator('summary').click()
+        expect(explanation).to_be_visible()
+        expect(conflict).to_contain_text('Verify a fresh press before changing a filter.')
+        conflict.screenshot(path=str(fixture.screenshot_dir() / 'buttons-press-type-conflict.png'))
+        self.assertEqual(self.queue_calls, [])
+        self.assertEqual(self.ai_calls, [])
+
     def test_buttons_direct_assignment_requires_exact_confirmation(self):
         self.page.route('**/api/settings/general', lambda route: route.fulfill(json={'ok': True, 'general': {'reviewChangesBeforeApplying': False}, 'revision': 'direct-revision'}))
         calls = []

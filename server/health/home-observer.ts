@@ -9,6 +9,8 @@ import {
   type HomeObserverSettingsResponse,
 } from "../../shared/home-observer.ts";
 import type { AppContext } from "../context.ts";
+import type { Read } from "../ha/reader.ts";
+import { homeInvestigationForContext, type homeInvestigation } from "./home-investigation.ts";
 import { readHealthReport } from "./read-report.ts";
 
 const HANDOFF_MS = 1000;
@@ -32,7 +34,8 @@ type Dependencies = {
   available: boolean;
   clock: () => number;
   readGuard: () => (() => boolean) | null;
-  read: () => Promise<HealthReport>;
+  read: () => Promise<HealthReport | { report: HealthReport; read: Read }>;
+  investigation?: ReturnType<typeof homeInvestigation>;
 };
 
 const EMPTY: Saved = { enabled: false, lastAttempt: null, failed: false, snapshot: null, cases: {}, capped: false };
@@ -114,12 +117,18 @@ export function homeObserverRoutes(deps: Dependencies) {
     running = true;
     try {
       save({ ...saved, lastAttempt: deps.clock(), failed: true });
-      const report = await deps.read();
+      const result = await deps.read();
+      const report = "report" in result ? result.report : result;
       // Pause invalidates a read already in flight. If a user started Apply
       // while reading, discard the check and try later without blocking Apply.
-      if (enabled() && version === preferenceVersion && guard()) save({ ...saved, ...observe(report, saved), failed: false });
+      const valid = () => enabled() && version === preferenceVersion && guard();
+      if (valid()) {
+        save({ ...saved, ...observe(report, saved), failed: false });
+        if ("read" in result) void deps.investigation?.check(result.read, report, valid);
+      }
     } catch {
       // Retain the last successful observation. No upstream text is stored or returned.
+      if (enabled() && version === preferenceVersion && guard()) deps.investigation?.readFailed();
     } finally {
       running = false;
       schedule(enabled() && version === preferenceVersion && !guard() ? BUSY_RETRY_MS : undefined);
@@ -139,6 +148,7 @@ export function homeObserverRoutes(deps: Dependencies) {
     if (saved.enabled !== body.enabled) {
       preferenceVersion += 1;
       save({ ...saved, enabled: body.enabled });
+      if (!body.enabled) deps.investigation?.monitorPaused();
       schedule();
     }
     return c.json<HomeObserverSettingsResponse>({ ok: true, available: deps.available, enabled: enabled() });
@@ -157,16 +167,23 @@ export function homeObserverRoutes(deps: Dependencies) {
       snapshot,
     });
   });
+  if (deps.investigation)
+    app.route(
+      "/",
+      deps.investigation.routes(enabled, () => schedule(HANDOFF_MS)),
+    );
   schedule();
   return app;
 }
 
 export function homeObserverForContext(ctx: AppContext) {
+  const available = ctx.mode === "app" && ctx.target.ok && ctx.target.target.mode === "app" && Boolean(ctx.ha && ctx.rest);
   return homeObserverRoutes({
     db: ctx.db,
-    available: ctx.mode === "app" && ctx.target.ok && ctx.target.target.mode === "app" && Boolean(ctx.ha && ctx.rest),
+    available,
     clock: ctx.clock,
     readGuard: () => ctx.reader.backgroundReadGuard(),
-    read: async () => (await readHealthReport(ctx, false, DEFAULT_HEALTH_OPTIONS, "reporting")).report,
+    read: () => readHealthReport(ctx, false, DEFAULT_HEALTH_OPTIONS, "reporting"),
+    investigation: homeInvestigationForContext(ctx, available),
   });
 }

@@ -13,6 +13,7 @@ import {
   type ButtonAnalysisAction,
   type ButtonAnalysisHandler,
   type ButtonControl,
+  type ButtonEventTypeIssue,
   type ButtonExisting,
   type ButtonGesture,
   type ButtonGestureAnalysis,
@@ -525,6 +526,7 @@ function ControlView({
           {n}
         </p>
       ))}
+      {!!control.eventTypeIssues?.length && <EventTypeIssues issues={control.eventTypeIssues} h={h} />}
       {!control.gestures.length && (
         <p className="text-sm text-muted">
           {control.maintenanceOnly
@@ -834,6 +836,48 @@ function GestureCell({
         {!empty && "Add"}
       </button>
     </div>
+  );
+}
+
+function EventTypeIssues({ issues, h }: { issues: ButtonEventTypeIssue[]; h: Hierarchy }) {
+  const values = (types: string[]) =>
+    types.map((type, index) => (
+      <span key={type}>
+        {index > 0 && ", "}
+        <code className="wrap-anywhere">{type}</code>
+      </span>
+    ));
+  return (
+    <details className="min-w-0 rounded-lg border border-line bg-surface p-3 text-xs">
+      <summary className="cursor-pointer text-sm font-medium text-warn">
+        {issues.some((issue) => issue.lastTypeConflicts)
+          ? "Review conflicting press type evidence"
+          : `Review press types · ${issues.length} ${issues.length === 1 ? "mismatch" : "mismatches"}`}
+      </summary>
+      <ul className="mt-2 grid gap-2">
+        {issues.map(({ sourceEntityId, automationEntityId, automationId, advertised, lastTypeConflicts, triggerValues, conditionValues }) => (
+          <li key={JSON.stringify([sourceEntityId, automationId])} className="grid min-w-0 gap-1 wrap-anywhere border-t border-line pt-2">
+            <p>
+              <a className="font-medium text-accent hover:underline" href={haAutomation(automationId)} target="_blank" rel="noreferrer">
+                {h.entities[automationEntityId]?.name ?? automationId}
+              </a>
+              {" · "}
+              <code>{sourceEntityId}</code>
+            </p>
+            {triggerValues.length > 0 && <p>Trigger filters use {values(triggerValues)}.</p>}
+            {conditionValues.length > 0 && <p>State conditions use {values(conditionValues)}.</p>}
+            <p>The event source advertises {values(advertised)}.</p>
+            {lastTypeConflicts && (
+              <p className="text-warn">Home Assistant’s last recorded event type differs from this list. Verify a fresh press before changing a filter.</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-muted">
+        Try each physical gesture separately in Home Assistant. Check the exact event type and how many events it produces, then check which branch the
+        automation trace took before editing a filter.
+      </p>
+    </details>
   );
 }
 

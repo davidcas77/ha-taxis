@@ -136,8 +136,8 @@ export class HaReader {
   private inFlight: Promise<Read> | null = null;
   private buttonCache: { at: number; value: ButtonsRead } | null = null;
   private buttonInFlight: { refresh: boolean; result: Promise<ButtonsRead> } | null = null;
-  private refsCache: { at: number; snap: Snapshot } | null = null;
-  private refsInFlight: Promise<Snapshot> | null = null;
+  private refsCache: { at: number; read: Read; snap: Snapshot } | null = null;
+  private refsInFlight: { read: Read; result: Promise<Snapshot> } | null = null;
   // The list of Taxis blueprints Home Assistant has, for the health checks, kept
   // as long as the read it came with.
   private blueprintCache: { at: number; read: Read; value: Record<string, number | null> | null } | null = null;
@@ -259,28 +259,36 @@ export class HaReader {
 
   // ---- what uses entity ids (automations, scripts, scenes, dashboards) -----
 
-  async references(read: Read, force: boolean): Promise<Snapshot> {
+  async references(read: Read, force: boolean, sameRead = false): Promise<Snapshot> {
     const ha = this.requireHa();
     if (!this.deps.rest) throw new Error(this.deps.notConfigured);
-    if (!force && this.refsCache && this.deps.clock() - this.refsCache.at < CACHE_MS) return this.refsCache.snap;
-    if (force) {
-      const prev = this.refsInFlight;
-      if (prev) await prev.catch(() => {});
-      if (this.refsInFlight === prev) this.refsInFlight = null;
+    const previous = this.refsInFlight;
+    if (previous && (force || (sameRead && previous.read !== read))) {
+      await previous.result.catch(() => {});
+      return this.references(read, force, sameRead);
     }
-    this.refsInFlight ??= (async () => {
+    if (!force && this.refsCache && (!sameRead || this.refsCache.read === read) && this.deps.clock() - this.refsCache.at < CACHE_MS) return this.refsCache.snap;
+    if (this.refsInFlight) return this.refsInFlight.result;
+    const result = (async () => {
       const started = this.deps.clock();
       const generation = this.generation;
       const snap = await snapshot({ ha, rest: this.configs.view(force) }, read.raw.states, read.raw.entities);
       this.deps.logger.info(
         `Read what uses entity ids in ${this.deps.clock() - started} ms: ${number(snap.items.length)} automations, scripts, scenes and dashboards${snap.notes.length ? `, ${number(snap.notes.length)} not readable` : ""}`,
       );
-      if (generation === this.generation) this.refsCache = { at: this.deps.clock(), snap };
+      if (generation === this.generation) this.refsCache = { at: this.deps.clock(), read, snap };
       return snap;
     })().finally(() => {
       this.refsInFlight = null;
     });
-    return this.refsInFlight;
+    this.refsInFlight = { read, result };
+    return result;
+  }
+
+  /** Read an already-cached evidence pair without scheduling any HA request. */
+  currentReferenceEvidence() {
+    if (this.applying || !this.cache || this.refsCache?.read !== this.cache.read) return null;
+    return { read: this.cache.read, snapshot: this.refsCache.snap };
   }
 
   // ---- the button inventory ------------------------------------------------

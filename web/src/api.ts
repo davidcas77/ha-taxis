@@ -10,6 +10,7 @@ import type { JevReviewInput, JevReviewResponse, JevSave, JevSettingsResponse, J
 import type { JevCheckAutoResponse, JevCheckSubject } from "../../shared/jev-checks.ts";
 import type { HealthOptions, HealthRepairsResponse, HealthReportResponse } from "../../shared/health.ts";
 import type { HomeAnalysisResponse, HomeAnalysisSettingsResponse } from "../../shared/home-analysis.ts";
+import type { HomeInvestigationMode, HomeInvestigationResponse, HomeInvestigationSettings } from "../../shared/home-investigation.ts";
 import type { HelperConsumersResponse } from "../../shared/helper-consumers.ts";
 import type { HomeObserverResponse, HomeObserverSettingsResponse } from "../../shared/home-observer.ts";
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
@@ -45,7 +46,7 @@ const revisions = new Map<string, string>();
 export const getSettingRevision = (kind: "inventory" | "parameters") => revisions.get(`api/settings/${kind}`);
 export const setSettingRevision = (kind: "inventory" | "parameters", revision: string) => revisions.set(`api/settings/${kind}`, revision);
 
-async function call<T extends { ok: boolean }>(path: string, init?: RequestInit): Promise<T> {
+export async function call<T extends { ok: boolean }>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -191,6 +192,10 @@ export const api = {
   roomLightControllers: (areaId: string) => call<RoomLightControllersResponse>(`api/health/room-light-controllers?area=${encodeURIComponent(areaId)}`),
   // The health checks. Read-only; refresh reads Home Assistant again.
   homeObserver: () => call<HomeObserverResponse>("api/health/home-observer"),
+  homeInvestigation: () => call<HomeInvestigationResponse>("api/health/home-investigation"),
+  homeInvestigationSettings: () => call<HomeInvestigationSettings>("api/settings/home-investigation"),
+  saveHomeInvestigationSettings: (mode: HomeInvestigationMode) =>
+    call<HomeInvestigationSettings>("api/settings/home-investigation", { method: "PUT", body: JSON.stringify({ mode }) }),
   homeObserverSettings: () => call<HomeObserverSettingsResponse>("api/settings/home-observer"),
   saveHomeObserverSettings: (enabled: boolean) =>
     call<HomeObserverSettingsResponse>("api/settings/home-observer", { method: "PUT", body: JSON.stringify({ enabled }) }),

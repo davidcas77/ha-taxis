@@ -42,6 +42,16 @@ export type ButtonExisting = {
   targets: string[];
   managed: boolean;
 };
+/** Local comparison between literal automation filters and an event entity's advertised event types. */
+export type ButtonEventTypeIssue = {
+  sourceEntityId: string;
+  automationEntityId: string;
+  automationId: string;
+  advertised: string[];
+  lastTypeConflicts?: true;
+  triggerValues: string[];
+  conditionValues: string[];
+};
 export type ButtonControl = {
   id: string;
   deviceId: string | null;
@@ -54,6 +64,7 @@ export type ButtonControl = {
   notes: string[];
   existing: Record<string, ButtonExisting[]>;
   related?: ButtonExisting[];
+  eventTypeIssues?: ButtonEventTypeIssue[];
   companionControl?: { id: string; name: string; areaId: string | null; integration: "aqara_lanlink" };
   maintenanceOnly?: boolean;
 };

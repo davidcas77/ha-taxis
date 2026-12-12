@@ -16,6 +16,7 @@ import { listHealthRepairs } from "../health/repairs.ts";
 import { homeObserverForContext } from "../health/home-observer.ts";
 import { readHealthReport } from "../health/read-report.ts";
 import { helperConsumersRoutes } from "./helper-consumers.ts";
+import { motionGroupObservationRoutes } from "./motion-group-observation.ts";
 
 export function healthRoutes(ctx: AppContext): Hono {
   const { reader, settings, ha, rest, target, mode, version } = ctx;
@@ -126,5 +127,6 @@ export function healthRoutes(ctx: AppContext): Hono {
 
   app.route("/", homeObserverForContext(ctx));
   app.route("/", helperConsumersRoutes(ctx));
+  app.route("/", motionGroupObservationRoutes(ctx));
   return app;
 }

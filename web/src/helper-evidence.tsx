@@ -1,9 +1,11 @@
 import { useMemo } from "react";
+import { isMotionGroup } from "../../shared/motion-group-observation.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import { HelperConsumers } from "./helper-consumers.tsx";
 import { helperEvidence } from "./helper-evidence-data.ts";
 import { OpenHomeAssistantHelpers } from "./helper-evidence-link.tsx";
+import { HelperEvidenceObservation } from "./helper-evidence-observation.tsx";
 import { HelperGroupRecovery } from "./helper-group-recovery.tsx";
 import { HelperTemplateInputs } from "./helper-template-inputs.tsx";
 import { useTaxis, type Route } from "./state.tsx";
@@ -17,6 +19,7 @@ export function HelperEvidence({ h, entity, go, registry = false }: { h: Hierarc
       (change.kind === "helper" && change.op === "create" && change.targetId === entity.entityId) ||
       (change.kind === "entity" && change.after.new_entity_id === entity.entityId),
   );
+  const membershipPending = changes.some((change) => change.kind === "helper" && change.targetId === entity.entityId && "entities" in change.after);
   const broken = members.filter(({ state }) => state === "Missing");
   const unready = members.filter(({ state }) => state !== "Reporting" && state !== "Missing");
   const inspect = (item: EntityItem) => go({ page: "organize", type: organizeEntityType(item), id: item.entityId });
@@ -95,6 +98,9 @@ export function HelperEvidence({ h, entity, go, registry = false }: { h: Hierarc
         </HelperGroupRecovery>
       ) : (
         ruleCheck
+      )}
+      {!previewOnly && !membershipPending && isMotionGroup(entity, h) && (
+        <HelperEvidenceObservation key={JSON.stringify([entity.entityId, entity.members])} h={h} group={entity} />
       )}
     </section>
   );

@@ -1,7 +1,7 @@
 import type { AiEffort, ModelInfo } from "../../shared/ai.ts";
 import { checkBaseUrl } from "../../shared/ai-url.ts";
 import { failure, httpJson, mentions, type FetchLike, type HttpResult } from "./http.ts";
-import { AiError, type AiProvider, type ChatMessage, type CompleteRequest, type CompleteResult, type StopReason, type ToolCall } from "./types.ts";
+import { AiError, tokenUsage, type AiProvider, type ChatMessage, type CompleteRequest, type CompleteResult, type StopReason, type ToolCall } from "./types.ts";
 
 // Any service that speaks the OpenAI chat API: OpenAI itself, OpenRouter, Ollama
 // (http://<host>:11434/v1), LM Studio and the like. Plain fetch, against the
@@ -21,7 +21,6 @@ export const forgetRejectedEffort = (): void => noEffort.clear();
 const NOT_CHAT = /(embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|rerank)/i;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
-const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 
 export function toWireMessages(system: string | undefined, messages: ChatMessage[]): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
@@ -71,8 +70,7 @@ export function parseChatCompletion(body: unknown): CompleteResult {
     text: typeof message.content === "string" ? message.content : "",
     toolCalls,
     stop: stopReason(choice.finish_reason, toolCalls.length > 0),
-    // Some local servers leave usage out; the call can't be priced then.
-    usage: usage ? { input: count(usage.prompt_tokens), output: count(usage.completion_tokens) } : { input: 0, output: 0, missing: true },
+    usage: tokenUsage(usage?.prompt_tokens, usage?.completion_tokens),
     model: isRecord(body) && typeof body.model === "string" ? body.model : "",
   };
 }
@@ -112,7 +110,8 @@ export function openAiProvider(cfg: { baseUrl: string; key?: string | null; fetc
         messages: toWireMessages(req.system, req.messages),
         [tokensField]: req.maxOutputTokens,
       };
-      if (req.tools?.length) body.tools = req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
+      if (req.tools?.length)
+        body.tools = req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
       if (!noEffort.has(memo)) body.reasoning_effort = OPENAI_EFFORT[req.effort];
 
       const send = (): Promise<HttpResult> => httpJson(f, `${base}/chat/completions`, { method: "POST", headers, body }, opts);
