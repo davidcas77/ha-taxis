@@ -56,7 +56,8 @@ export const RoomCard = memo(function RoomCard({ room }: { room: PanelRoom }) {
         </h3>
         <Readings summary={summary} />
       </div>
-      {(said.length > 0 || room.pause) && (
+      {/* The line is held while "Manual" is being looked into, so nothing below jumps when it arrives. */}
+      {(said.length > 0 || room.pause || (!nothing && room.unsure)) && (
         <div className="flex min-h-5 items-center gap-2">
           <p className="min-w-0 flex-1 text-[13px] leading-5 text-muted tabular-nums">
             {said.map((part, i) => (

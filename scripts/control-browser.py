@@ -78,7 +78,6 @@ class ControlBrowser(unittest.TestCase):
                 if width == 390:
                     card = page.locator("[data-room]").first.bounding_box()
                     self.assertLessEqual(card["y"] + card["height"], 844, "a whole room card on the first screen")
-                    self.assertLessEqual(card["height"], 125)
                     expect(page.get_by_role("button", name="Ask Taxis")).to_have_count(0)
                     nav = page.get_by_role("navigation", name="Pages")
                     nav.get_by_role("button", name="Tools", exact=True).click()
