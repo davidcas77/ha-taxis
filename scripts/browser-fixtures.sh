@@ -31,7 +31,7 @@ start_pair() {
 
   MOCK_HA_HOST=127.0.0.1 MOCK_HA_PORT="$mock_port" node --import tsx scripts/mock-ha.ts > "$logs/$name-mock.log" 2>&1 &
   mock_pid=$!
-  HOST=127.0.0.1 PORT="$app_port" TAXIS_DATA_DIR="$tmp/data" TAXIS_MOCK_WRITES=0 \
+  HOST=127.0.0.1 PORT="$app_port" TAXIS_DATA_DIR="$tmp/data" TAXIS_MOCK_WRITES="${writes:-0}" \
     HA_URL="http://127.0.0.1:$mock_port" HA_TOKEN=mock node dist/server.js > "$logs/$name-taxis.log" 2>&1 &
   app_pid=$!
 
@@ -70,6 +70,17 @@ stop_pair
 if start_pair queue 8126 8101 0; then
   export TAXIS_ALLOW_QUEUE_TEST=1
   run_case scripts/browser-regression.py DesktopRegression.test_area_types_queue_native_labels
+else
+  failures=1
+fi
+# The control panel presses controls, so this fake house takes writes.
+export MOCK_HA_CONTROL=1
+if writes=1 start_pair control 8127 8102 0; then
+  log="$logs/control-browser.py.log"
+  if ! python scripts/control-browser.py 2>&1 | tee "$log" || ! grep -qx 'OK' "$log"; then
+    printf 'Failed or skipped required case: control-browser\n' >&2
+    failures=1
+  fi
 else
   failures=1
 fi

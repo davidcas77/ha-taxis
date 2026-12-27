@@ -64,8 +64,8 @@ class HomeRegression(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def open_home(self):
-        self.page.goto(BASE + "/")
-        expect(self.page.get_by_role("heading", name="Home", exact=True)).to_be_visible()
+        self.page.goto(BASE + "/#guide")
+        expect(self.page.get_by_role("heading", name="Overview", exact=True)).to_be_visible()
 
     def report_with_shared_cause(self):
         body = copy.deepcopy(self.health)
@@ -195,7 +195,7 @@ class HomeRegression(unittest.TestCase):
         self.page.get_by_role("button", name="All rooms", exact=True).click()
         expect(self.page.get_by_role("textbox", name="Search rooms")).to_have_value("οροφοσ δοκιμησ δωματιο 29")
         self.page.get_by_role("button", name=re.compile(r"^Δωμάτιο 29")).click()
-        self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Home", exact=True).click()
+        self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Overview", exact=True).click()
         resume = self.page.get_by_role("region", name="Resume work")
         expect(resume.get_by_role("button", name="Resume Δωμάτιο 29")).to_be_visible()
         self.page.reload()

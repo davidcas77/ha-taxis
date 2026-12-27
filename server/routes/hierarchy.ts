@@ -19,7 +19,9 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
       // Refresh is the explicit "read it again" of the main page, so it is also
       // when a snapshot is kept.
       const { read, cached } = await reader.read(refresh, { snapshot: refresh });
-      return c.json<HierarchyResponse>({ ok: true, hierarchy: previewHierarchy(read, changes.list()), cached });
+      const pending = changes.list();
+      const hierarchy = previewHierarchy(read, pending);
+      return c.json<HierarchyResponse>({ ok: true, hierarchy, cached, ...(pending.length ? { live: read.live } : {}) });
     } catch (e) {
       const message = ctx.errorText(e);
       logger.error("Reading Home Assistant failed", message);

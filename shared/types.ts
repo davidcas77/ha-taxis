@@ -308,7 +308,9 @@ export type HealthResponse = {
   ha: { configured: boolean; reason?: string };
 };
 
-export type HierarchyResponse = { ok: true; hierarchy: Hierarchy; cached: boolean } | { ok: false; error: string };
+// `live` is the home as it is, sent only while `hierarchy` has pending changes
+// laid over it: the control panel acts on the real house.
+export type HierarchyResponse = { ok: true; hierarchy: Hierarchy; cached: boolean; live?: Hierarchy } | { ok: false; error: string };
 
 // `version` fingerprints the whole list (every change, before and after). Apply
 // sends back the version the user saw; any difference means they must look again.

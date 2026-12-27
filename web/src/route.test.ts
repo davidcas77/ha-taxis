@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeLegacyHash } from "../../shared/route-hash.ts";
-import { AI_SETTINGS, AREAS_HOME, BUTTONS, GUIDE, JEV_SETTINGS, RECIPES, ROOMS, SETTINGS, parseHash, toHash, type Route } from "./route.ts";
+import { AI_SETTINGS, AREAS_HOME, BUTTONS, CONTROL, GUIDE, JEV_SETTINGS, RECIPES, ROOMS, SETTINGS, parseHash, toHash, type Route } from "./route.ts";
 
 // The address bar is the app's router: every page must come back from its own hash.
 const ROUTES: Route[] = [
   GUIDE,
+  CONTROL,
+  { page: "control", areaId: "living room" },
   { page: "guide", areaId: "kitchen" },
   ROOMS,
   AREAS_HOME,
@@ -81,11 +83,11 @@ describe("old links", () => {
 
 describe("the home page", () => {
   it("is the Guide for an empty, bare or unknown hash", () => {
-    for (const hash of ["", "#", "#nothing-here", "#settingsx"]) expect(parseHash(hash), hash).toEqual(GUIDE);
+    for (const hash of ["", "#", "#nothing-here", "#settingsx"]) expect(parseHash(hash), hash).toEqual(CONTROL);
   });
 
   it("is the Guide for a mangled link", () => {
-    expect(parseHash("#area/%E0%A4%A")).toEqual(GUIDE);
+    expect(parseHash("#area/%E0%A4%A")).toEqual(CONTROL);
   });
 
   it("leaves #home for the whole house in Areas", () => {

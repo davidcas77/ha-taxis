@@ -63,7 +63,7 @@ export function HomeDashboard({
 
   return (
     <>
-      <PageHeader title="Home" icon={<House className="size-5 text-accent" aria-hidden />} description={h.home.name} />
+      <PageHeader title="Overview" icon={<House className="size-5 text-accent" aria-hidden />} description={h.home.name} />
       <HomeDiagnosis h={h} go={go} />
       {guideAlert}
       <div className="grid min-w-0 gap-3 md:grid-cols-2">

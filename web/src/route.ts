@@ -8,10 +8,10 @@ import { approveHash, confirmDraftNavigation, consumeApprovedHash } from "./draf
 // Old links are rewritten first (shared/route-hash.ts), so this file only knows
 // the current pages:
 //
-//   Home and guided rooms (Guide) · Rooms · Changes · Areas · Organize ·
+//   Control (the panel) · Overview and guided rooms (Guide) · Rooms · Changes · Areas · Organize ·
 //   Automations (Recipes, Buttons) · Parameters · Health · Settings (General, AI)
 //
-// The Guide is the home page: an empty or unknown hash opens it.
+// The control panel is the home page: an empty or unknown hash opens it.
 
 export const AREA_TABS = ["overview", "capabilities", DEVICES_ENTITIES, "naming", "labels", "health"] as const;
 export type AreaTab = (typeof AREA_TABS)[number];
@@ -66,6 +66,7 @@ export type Route =
   | { page: "parameters"; tab: ParameterTab }
   // `controlId` picks a control on the Buttons tab.
   | { page: "automations"; tab: AutomationTab; controlId: string | null }
+  | { page: "control"; areaId: string | null }
   | { page: "guide"; areaId: string | null }
   | { page: "rooms" }
   | { page: "health"; check?: HealthCheck }
@@ -76,6 +77,7 @@ export type Selection =
   { kind: "home" } | { kind: "floor"; id: string } | { kind: "area"; id: string } | { kind: "space"; id: string } | { kind: "unassigned" } | { kind: "loose" };
 
 // Shortcuts for the links the pages make to each other.
+export const CONTROL: Route = { page: "control", areaId: null };
 export const GUIDE: Route = { page: "guide", areaId: null };
 export const ROOMS: Route = { page: "rooms" };
 export const AREAS_HOME: Route = { page: "areas", sel: { kind: "home" }, tab: "overview" };
@@ -92,11 +94,13 @@ export function parseHash(hash: string): Route {
   try {
     dec = parts.map(decodeURIComponent);
   } catch {
-    return GUIDE; // a mangled link opens the home page
+    return CONTROL; // a mangled link opens the home page
   }
   const [head, a, b] = dec;
   const tab = (t: string | undefined): AreaTab => ((AREA_TABS as readonly string[]).includes(t ?? "") ? (t as AreaTab) : "overview");
   switch (head) {
+    case "control":
+      return { page: "control", areaId: a || null };
     case "guide":
       return { page: "guide", areaId: a || null };
     case "rooms":
@@ -138,13 +142,15 @@ export function parseHash(hash: string): Route {
     case "loose":
       return { page: "areas", sel: { kind: "loose" }, tab: "overview" };
     default:
-      return GUIDE;
+      return CONTROL;
   }
 }
 
 export function toHash(r: Route): string {
   const enc = encodeURIComponent;
   switch (r.page) {
+    case "control":
+      return r.areaId ? `#control/${enc(r.areaId)}` : "#control";
     case "guide":
       return r.areaId ? `#guide/${enc(r.areaId)}` : "#guide";
     case "automations":
@@ -176,7 +182,7 @@ export function useRoute(): [Route, (r: Route) => void] {
   useEffect(() => {
     const on = () => {
       if (window.location.hash !== previousHash.current && !consumeApprovedHash(window.location.hash) && !confirmDraftNavigation()) {
-        window.history.replaceState(null, "", previousHash.current || toHash(GUIDE));
+        window.history.replaceState(null, "", previousHash.current || toHash(CONTROL));
         return;
       }
       // An old link is shown as the new one in the address bar too.

@@ -81,7 +81,7 @@ const byName = (a: { name: string; entityId: string }, b: { name: string; entity
   a.name.localeCompare(b.name) || a.entityId.localeCompare(b.entityId);
 
 // "Kitchen ceiling" in Kitchen is "Ceiling"; "Kitchenette lamp" stays.
-function shortName(name: string, room: string): string {
+export function shortName(name: string, room: string): string {
   if (name.slice(0, room.length).toLowerCase() !== room.toLowerCase()) return name;
   const after = name.slice(room.length);
   const rest = after.replace(/^[\s_\-–—:]+/, "");

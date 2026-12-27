@@ -300,7 +300,7 @@ function OverviewGroups({
               const info = overview.get(room.id)!;
               const finding = outcome ? info.outcomes.get(outcome)! : info.next;
               return (
-                <li key={room.id}>
+                <li key={room.id} className="flex items-stretch">
                   <button
                     type="button"
                     onClick={() => open(room.id)}
@@ -315,6 +315,13 @@ function OverviewGroups({
                     </span>
                     <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden />
                   </button>
+                  <a
+                    href={`#control/${encodeURIComponent(room.id)}`}
+                    aria-label={`Control ${room.name}`}
+                    className="flex min-h-11 shrink-0 items-center border-l border-line px-3 text-xs font-medium text-accent hover:bg-accent-soft"
+                  >
+                    Control
+                  </a>
                 </li>
               );
             })}

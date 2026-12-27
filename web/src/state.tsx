@@ -34,6 +34,8 @@ export type Notice = { tone: "ok" | "error"; text: string } | null;
 
 export type DataState = {
   hierarchy: Hierarchy | null;
+  // The same without the pending changes: what Home Assistant has now.
+  liveHierarchy: Hierarchy | null;
   changes: Change[];
   // Fingerprint of the change list as shown; Apply sends it back.
   version: string;
@@ -135,6 +137,7 @@ function DataProvider({
   notify: (n: Notice) => void;
 }) {
   const [hierarchy, setHierarchy] = useState<Hierarchy | null>(null);
+  const [liveHierarchy, setLiveHierarchy] = useState<Hierarchy | null>(null);
   const [changes, setChanges] = useState<Change[]>([]);
   const [version, setVersion] = useState("");
   const [loading, setLoading] = useState(true);
@@ -243,6 +246,7 @@ function DataProvider({
           if (h.ok) {
             hierarchyLoaded = true;
             setHierarchy(h.hierarchy);
+            setLiveHierarchy(h.live ?? h.hierarchy);
             setError(null);
           } else setError(h.error);
           if (c.ok) {
@@ -493,6 +497,7 @@ function DataProvider({
   const value = useMemo<DataState>(
     () => ({
       hierarchy,
+      liveHierarchy,
       changes,
       version,
       loading,
@@ -515,6 +520,7 @@ function DataProvider({
     }),
     [
       hierarchy,
+      liveHierarchy,
       changes,
       version,
       loading,

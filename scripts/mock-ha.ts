@@ -19,6 +19,7 @@ import {
   withRecipeDemo,
   withSmartDemo,
   withButtonDemo,
+  withControlDemo,
   withDiagnosticsDemo,
   withIntegrationOutageDemo,
   withMotionObservationDemo,
@@ -28,6 +29,7 @@ const PORT = Number(process.env.MOCK_HA_PORT ?? 8124);
 const TOKEN = "mock";
 const registry = withIntegrationOutageDemo(withDiagnosticsDemo(withButtonDemo(withSmartDemo(withHealthDemo(withRecipeDemo(buildMockRegistry()))))));
 if (process.env.MOCK_HA_MOTION_OBSERVATION === "1") withMotionObservationDemo(registry);
+if (process.env.MOCK_HA_CONTROL === "1") withControlDemo(registry);
 
 // Every open subscribe_entities subscription, told after each command what changed.
 const subscriptions = new Set<() => void>();

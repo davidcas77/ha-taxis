@@ -19,7 +19,7 @@ from browser_common import BASE, launch
 VIEWPORTS = [(1280, 800), (375, 800)]
 
 # The pages of the navigation, in order, and what each tab strip offers.
-NAV = ["Home", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers", "Tools", "Settings"]
+NAV = ["Control", "Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers", "Tools", "Settings"]
 TOOLS = ["Areas", "Organize", "Recipes", "Parameters", "Health"]
 ORGANIZE_TYPES = ["spaces", "labels", "category-automation", "category-script", "category-scene", "category-helpers",
                   "zones", "automations", "blueprints", "devices", "entities", "helpers"]
@@ -258,6 +258,8 @@ class UiEngine(unittest.TestCase):
         self.open(page, "#guide")
         nav = page.get_by_role("navigation", name="Pages")
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+        # On a phone, Rooms is in the Tools menu.
+        nav.get_by_role("button", name="Tools", exact=True).click()
         nav.get_by_role("button", name="Rooms", exact=True).click()
         page.wait_for_url("**/#rooms")
         page.get_by_role("heading", name="Rooms", exact=True).wait_for()
@@ -265,7 +267,9 @@ class UiEngine(unittest.TestCase):
         page.get_by_label("Search rooms", exact=True).fill(room["name"])
         page.get_by_role("main").get_by_role("button", name=re.compile(r"^" + re.escape(room["name"]))).click()
         page.wait_for_url("**/#guide/living_room")
+        nav.get_by_role("button", name="Tools", exact=True).click()
         expect(nav.get_by_role("button", name="Rooms", exact=True)).to_have_attribute("aria-current", "page")
+        page.keyboard.press("Escape")
 
         tools = nav.get_by_role("button", name="Tools", exact=True)
         tools.focus()
@@ -289,7 +293,7 @@ class UiEngine(unittest.TestCase):
         page.wait_for_url("**/#changes")
         go_back.click()
         page.wait_for_url("**/#guide/living_room")
-        nav.get_by_role("button", name="Home", exact=True).click()
+        nav.get_by_role("button", name="Overview", exact=True).click()
         page.wait_for_url("**/#guide")
 
     def test_device_entity_and_button_navigation_stays_visible_at_phone_widths(self):
@@ -303,31 +307,45 @@ class UiEngine(unittest.TestCase):
 
                 devices = nav.get_by_role("button", name="Devices", exact=True)
                 entities = nav.get_by_role("button", name="Entities", exact=True)
+                # On a phone these are in the Tools menu.
+                tools = nav.get_by_role("button", name="Tools", exact=True)
+
+                def menu():
+                    if tools.get_attribute("aria-expanded") != "true":
+                        tools.click()
+
+                menu()
                 devices.click()
                 page.wait_for_url("**/#organize/devices")
+                menu()
                 expect(devices).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("region", name="Devices", exact=True)).to_be_visible()
 
                 device_id = next(iter(self.hierarchy["devices"]))
                 page.goto(BASE + "/#devices/" + device_id, wait_until="networkidle")
                 page.wait_for_url("**/#organize/devices/" + device_id)
+                menu()
                 expect(devices).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("region", name="Properties")).to_be_visible()
+                menu()
                 entities.click()
                 page.wait_for_url("**/#organize/entities")
+                menu()
                 expect(entities).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("table", name="Entities list", exact=True)).to_be_visible()
 
-                nav.get_by_role("button", name="Tools", exact=True).click()
-                expect(nav.locator("[aria-current='page']")).to_have_count(1)
+                menu()
+                expect(nav.locator("[aria-current='page']:visible")).to_have_count(1)
                 nav.get_by_role("button", name="Organize", exact=True).click()
                 page.wait_for_url("**/#organize/labels")
-                expect(nav.locator("[aria-current='page']")).not_to_be_visible()
+                expect(nav.locator("[aria-current='page']:visible")).to_have_count(0)
 
+                menu()
                 buttons = nav.get_by_role("button", name="Buttons", exact=True)
                 buttons.focus()
                 buttons.press("Enter")
                 page.wait_for_url("**/#automations/buttons")
+                menu()
                 expect(buttons).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("heading", name="Buttons", exact=True)).to_be_visible()
 
@@ -355,12 +373,12 @@ class UiEngine(unittest.TestCase):
 
     def test_an_empty_or_unknown_link_opens_home(self):
         page = self.new_page(1280, 800)
-        for route in ["", "#", "#nowhere", "#guide"]:
+        for route, current in [("", "Control"), ("#", "Control"), ("#nowhere", "Control"), ("#guide", "Overview")]:
             with self.subTest(route=route):
                 page.goto("about:blank")
                 page.goto(BASE + "/" + route, wait_until="networkidle")
                 nav = page.get_by_role("navigation", name="Pages")
-                expect(nav.get_by_role("button", name="Home", exact=True)).to_have_attribute("aria-current", "page")
+                expect(nav.get_by_role("button", name=current, exact=True)).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("main").get_by_role("heading", level=1)).to_be_visible()
 
 

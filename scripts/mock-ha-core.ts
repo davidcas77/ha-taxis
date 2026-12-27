@@ -699,14 +699,21 @@ const MOCK_SERVICES: Record<string, Change> = {
   ),
   "light.turn_on": (s, data) => {
     s.state = "on";
-    attrs(s, data);
+    // Like Home Assistant: asked in percent, reported out of 255.
+    attrs(s, typeof data.brightness_pct === "number" ? { ...data, brightness: Math.round(data.brightness_pct * 2.55) } : data);
   },
   "fan.set_percentage": (s, data) => {
     s.state = data.percentage === 0 ? "off" : "on";
     attrs(s, data);
   },
-  "cover.open_cover": set("open"),
-  "cover.close_cover": set("closed"),
+  "cover.open_cover": (s) => {
+    s.state = "open";
+    attrs(s, { current_position: 100 });
+  },
+  "cover.close_cover": (s) => {
+    s.state = "closed";
+    attrs(s, { current_position: 0 });
+  },
   "cover.stop_cover": set("open"),
   "cover.set_cover_position": (s, data) => {
     s.state = data.position === 0 ? "closed" : "open";
@@ -2401,4 +2408,52 @@ function withButtonMatchingDemo(reg: MockHome) {
     triggers: [{ trigger: "state", entity_id: "sensor.demo_door_switch_button_event_1", to: "Single press" }],
     actions: [{ action: "light.toggle", target: { entity_id: "light.living_lamp" } }],
   });
+}
+
+// What the control panel shows and the other demos don't: dimmable lights that
+// are on, thermostats, covers and players that say what they can do, a vacuum,
+// an alarm and a water leak. Behind MOCK_HA_CONTROL=1, so nothing else moves.
+export function withControlDemo(home: MockHome): MockHome {
+  const add = (entityId: string, area: string, name: string, state: string, attributes: Record<string, unknown> = {}) => {
+    home.entities.push({ entity_id: entityId, platform: "demo", area_id: area, original_name: name });
+    home.states.push({ entity_id: entityId, state, attributes: { friendly_name: name, ...attributes } } as RawState);
+  };
+  const set = (entityId: string, attributes: Record<string, unknown>, state?: string) => {
+    const found = home.states.find((s) => s.entity_id === entityId);
+    if (!found) return;
+    found.attributes = { ...found.attributes, ...attributes } as typeof found.attributes;
+    if (state !== undefined) found.state = state;
+  };
+
+  const on: Record<string, number> = { "light.living_spots": 200, "light.living_lamp": 90, "light.desk": 255, "light.bedside_left": 40 };
+  for (const s of home.states.filter((x) => x.entity_id.startsWith("light.") && x.state !== "unavailable")) {
+    const warm = /living|bedside/.test(s.entity_id);
+    const level = on[s.entity_id];
+    set(
+      s.entity_id,
+      {
+        supported_color_modes: [warm ? "color_temp" : "brightness"],
+        ...(warm ? { min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500, color_temp_kelvin: 2700 } : {}),
+        ...(level || s.state === "on" ? { brightness: level ?? 180 } : {}),
+      },
+      level ? "on" : undefined,
+    );
+  }
+  set("climate.living_valve", { supported_features: 1, current_temperature: 19.6, hvac_action: "heating", temperature: 21 }, "heat");
+  set("climate.kitchen_valve", { supported_features: 1, current_temperature: 22.4, hvac_action: "idle" });
+  set("climate.bedroom", { supported_features: 1, current_temperature: 19.8, hvac_action: "idle" });
+  set("climate.study_ac", { supported_features: 1, current_temperature: 24.6, hvac_action: "cooling" });
+  set("cover.bedroom_blind", { supported_features: 15, current_position: 70 });
+  set("cover.garage_door", { supported_features: 3, current_position: 0 });
+  set("fan.bathroom_extractor", { supported_features: 49, percentage: 0, percentage_step: 25 });
+  set("media_player.living_tv", { supported_features: 16821, volume_level: 0.3, media_title: "The evening news" });
+  set("media_player.kitchen_speaker", { supported_features: 16821, volume_level: 0.5 });
+  set("valve.main_water", { supported_features: 3 });
+  set("person.alex", { friendly_name: "Alex" });
+  add("vacuum.robby", "hallway", "Robby", "docked", { supported_features: 8220 });
+  add("binary_sensor.bathroom_leak", "bathroom", "Bathroom leak", "on", { device_class: "moisture" });
+  add("alarm_control_panel.home", "hallway", "House alarm", "disarmed");
+  add("sensor.bedroom_window_battery", "bedroom", "Bedroom window battery", "9", { device_class: "battery", unit_of_measurement: "%" });
+  set("lock.front_door", {}, "unlocked");
+  return home;
 }

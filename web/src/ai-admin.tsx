@@ -113,7 +113,7 @@ export function AiAdminPanel() {
         {
           key: "home-ranking",
           name: "Home ranking",
-          trigger: "Home is open with automatic analysis enabled, at most once per 24 hours",
+          trigger: "Overview is open with automatic analysis enabled, at most once per 24 hours",
           data: "Up to eight anonymous case numbers with issue types, severity, counts and coverage",
           authority: "Priority advice only",
         },

@@ -1,0 +1,169 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import { buildPanel, type Panel } from "../../shared/panel.ts";
+import type { Hierarchy } from "../../shared/types.ts";
+import { Favourites } from "./control/favourites.tsx";
+import { asking, createAct, favourites, message, PanelContext, useLiveStream, usePanel, useStatus } from "./control/hooks.ts";
+import { House } from "./control/house.tsx";
+import { Blocks, Press, tileGrid } from "./control/parts.tsx";
+import { RoomCard } from "./control/room-card.tsx";
+import { BackToControl, RoomPage } from "./control/room-page.tsx";
+import { ControlRow } from "./control/row.tsx";
+import { SearchBox, SearchResults } from "./control/search.tsx";
+import { useTaxis } from "./state.tsx";
+import { pageMainClass } from "./ui.tsx";
+
+// The control panel (docs/design/control-panel.md): the home, live, built from
+// what Taxis already knows. #control, and #control/<area> for one room.
+
+export function ControlPage({ h, areaId }: { h: Hierarchy; areaId: string | null }) {
+  const { inventory, inventoryLoaded, naming, namingLoaded, parameters, parametersLoaded } = useTaxis();
+  useLiveStream();
+  useEffect(() => void favourites.load(), []);
+  const starred = useSyncExternalStore(favourites.view.subscribe, favourites.view.get);
+  const ready = inventoryLoaded && namingLoaded && parametersLoaded;
+  const panel = useMemo(() => (ready ? buildPanel(h, inventory, naming, parameters, starred ?? []) : null), [ready, h, inventory, naming, parameters, starred]);
+  const context = useMemo(() => ({ h, inventory, act: createAct(h) }), [h, inventory]);
+  const room = areaId === null ? null : panel?.rooms.find((r) => r.areaId === areaId);
+  return (
+    <main className={pageMainClass}>
+      <PanelContext.Provider value={context}>
+        {/* The space below keeps Ask Taxis off the last card's controls. */}
+        <div className="mx-auto flex min-w-0 max-w-7xl flex-col gap-3 sm:gap-5 sm:pb-20">
+          {!panel ? (
+            <p role="status" className="text-muted">
+              Loading your rooms…
+            </p>
+          ) : areaId === null ? (
+            <Home panel={panel} />
+          ) : room ? (
+            <RoomPage key={room.areaId} room={room} />
+          ) : (
+            <div className="flex flex-col gap-2">
+              <h1 className="text-xl font-semibold tracking-tight">No such room</h1>
+              <p className="text-muted">There is nothing to control here. The room may have been removed or renamed.</p>
+              <BackToControl />
+            </div>
+          )}
+        </div>
+        <Question />
+        <Message />
+      </PanelContext.Provider>
+    </main>
+  );
+}
+
+function Home({ panel }: { panel: Panel }) {
+  const { h } = usePanel();
+  const status = useStatus();
+  const [query, setQuery] = useState("");
+  const [unplaced, setUnplaced] = useState(false);
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="text-xl font-semibold tracking-tight">{h.home.name}</h1>
+        <p role="status" className="order-last w-full text-sm text-muted empty:hidden sm:order-none sm:w-auto">
+          {status.state === "stale" && status.since !== null
+            ? `Reconnecting. What you see is from ${new Date(status.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+            : !status.loaded
+              ? "Connecting…"
+              : ""}
+        </p>
+        <SearchBox panel={panel} query={query} setQuery={setQuery} />
+      </div>
+      {query.trim() ? (
+        <SearchResults panel={panel} query={query} />
+      ) : (
+        <>
+          <House panel={panel} />
+          <Favourites panel={panel} />
+          <Blocks
+            blocks={panel.floors.map((floor) => {
+              const rooms = panel.rooms.filter((r) => r.floorId === floor.id);
+              return {
+                key: floor.id ?? "",
+                count: rooms.length,
+                node: (
+                  <section aria-label={floor.name} className="flex flex-col gap-2">
+                    {panel.floors.length > 1 && <h2 className="text-sm font-semibold text-muted">{floor.name}</h2>}
+                    <ul className={tileGrid}>
+                      {rooms.map((r) => (
+                        <RoomCard key={r.areaId} room={r} />
+                      ))}
+                    </ul>
+                  </section>
+                ),
+              };
+            })}
+          />
+          {panel.unplaced.length > 0 && (
+            <details onToggle={(e) => setUnplaced(e.currentTarget.open)}>
+              <summary className="min-h-11 cursor-pointer py-3 font-medium">Not in a room ({panel.unplaced.length})</summary>
+              {unplaced && (
+                <ul className={tileGrid}>
+                  {panel.unplaced.map((control) => (
+                    <ControlRow key={control.entityId} control={control} star />
+                  ))}
+                </ul>
+              )}
+            </details>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** Before something opens or unlocks. A native dialog: Escape says no, and focus returns. */
+function Question() {
+  const pending = useSyncExternalStore(asking.subscribe, asking.get);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (pending && !dialog.current?.open) dialog.current?.showModal();
+    if (!pending) dialog.current?.close();
+  }, [pending]);
+  // Leaving the page is a no.
+  useEffect(() => () => asking.get()?.answer(false), []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="panel-question"
+      onCancel={(e) => {
+        e.preventDefault();
+        pending?.answer(false);
+      }}
+      className="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-4 text-fg backdrop:bg-black/40"
+    >
+      <p id="panel-question" className="text-base font-medium">
+        {pending?.question}
+      </p>
+      <div className="mt-4 flex justify-end gap-2">
+        <Press autoFocus onClick={() => pending?.answer(false)}>
+          Cancel
+        </Press>
+        <Press className="!border-transparent !bg-accent !text-[var(--on-accent)]" onClick={() => pending?.answer(true)}>
+          Yes
+        </Press>
+      </div>
+    </dialog>
+  );
+}
+
+/** What a press came to, said politely and shown for a while. */
+function Message() {
+  const current = useSyncExternalStore(message.subscribe, message.get);
+  useEffect(() => {
+    if (!current) return;
+    const timer = setTimeout(() => message.set(null), 6000);
+    return () => clearTimeout(timer);
+  }, [current]);
+  return (
+    <div role="status" aria-live="polite" className="pointer-events-none fixed right-20 bottom-5 left-4 z-30 flex justify-start">
+      {current && (
+        <p key={current.n} className="max-w-md rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium">
+          {current.text}
+        </p>
+      )}
+    </div>
+  );
+}
