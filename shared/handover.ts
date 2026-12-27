@@ -149,6 +149,22 @@ function foreignItems(c: Ctx): HealthItem[] {
   return [...c.items.filter((i) => i.kind === "automation" && !i.id.startsWith("taxis_")), ...unlisted];
 }
 
+const PANEL_DOMAINS: ReadonlySet<string> = new Set(["light", "cover", "climate", "fan", "switch", "media_player"]);
+
+// For the control panel: what each automation Taxis didn't make controls. One
+// whose config or targets can't be read is absent, and so is one that only a
+// button or remote starts, which puts no room in charge.
+export function automationControls(input: Omit<HandoverInput, "related" | "unanswered" | "records">): Record<string, string[]> {
+  const c = context(input);
+  const out: Record<string, string[]> = {};
+  for (const f of foreignItems(c).map((item) => describe(c, item))) {
+    if (!f.item.entityId || pressOnly(f)) continue;
+    const ids = [...f.controls].filter((id) => PANEL_DOMAINS.has(id.split(".")[0]) && c.exists(id));
+    if (ids.length) out[f.item.entityId] = ids;
+  }
+  return out;
+}
+
 // What search/related has to be asked about: nothing when Taxis can see every target.
 export function searchTargets(input: Omit<HandoverInput, "related" | "unanswered" | "records">): string[] {
   const c = context(input);

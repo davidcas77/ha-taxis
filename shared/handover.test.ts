@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildHierarchy, type RawRegistry } from "../server/model/hierarchy.ts";
 import { healthSnapshot } from "../server/health/assemble.ts";
 import { blueprintForRecipe, RECIPE_KEYS } from "./blueprints.ts";
-import { HANDOVER_OUTPUTS, handoverRows, searchTargets, type HandoverRecord } from "./handover.ts";
+import { automationControls, HANDOVER_OUTPUTS, handoverRows, searchTargets, type HandoverRecord } from "./handover.ts";
 import { DEFAULT_NAMING } from "./naming.ts";
 import { EMPTY_INVENTORY } from "./inventory.ts";
 import { EMPTY_PARAMETERS } from "./parameters.ts";
@@ -283,5 +283,42 @@ describe("HANDOVER_OUTPUTS", () => {
   it("names only inputs the recipe's blueprint has", () => {
     for (const recipe of RECIPE_KEYS)
       for (const key of HANDOVER_OUTPUTS[recipe]) expect(Object.keys(blueprintForRecipe(recipe).inputs), `${recipe}.${key}`).toContain(key);
+  });
+});
+
+describe("automationControls", () => {
+  const motion = [on("binary_sensor.study_motion")];
+
+  it("gives a single lamp, also through a scene, and nothing that isn't a thing to control", () => {
+    const input = home(
+      {
+        [TAXIS]: taxis(),
+        single: { triggers: motion, actions: [call("light.turn_on", "light.study_strip"), call("input_boolean.turn_on", "input_boolean.guest_mode")] },
+        scened: { triggers: motion, actions: [{ action: "scene.turn_on", target: { entity_id: "scene.evening" } }] },
+        unread: null,
+      },
+      {},
+      [],
+      ["scene.evening"],
+    );
+    input.snapshot.items.push({
+      kind: "scene",
+      id: "s",
+      entityId: "scene.evening",
+      name: "Evening",
+      yaml: false,
+      config: { entities: { "light.study_lamp": {} } },
+    });
+    expect(automationControls(input)).toEqual({ "automation.single": ["light.study_strip"], "automation.scened": ["light.study_lamp"] });
+  });
+
+  it("follows a blueprint's target area", () => {
+    const blueprint = { use_blueprint: { path: "x/motion.yaml", input: { light_target: { area_id: "study" } } } };
+    expect(automationControls(home({ blueprint }, {}, ["light.study_lamp"]))).toEqual({ "automation.blueprint": ["light.study_lamp"] });
+  });
+
+  it("leaves out what only a button starts", () => {
+    const button = { triggers: [on("event.study_button")], actions: [call("light.toggle", "light.study_strip")] };
+    expect(automationControls(home({ button }))).toEqual({});
   });
 });

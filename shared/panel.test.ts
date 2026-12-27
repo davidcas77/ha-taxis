@@ -27,6 +27,7 @@ function home(specs: Record<string, Spec>) {
       { area_id: "kitchen", name: "Kitchen", floor_id: "ground" },
       { area_id: "hall", name: "Hall" },
       { area_id: "empty", name: "Empty" },
+      { area_id: "study", name: "Study" },
     ],
     devices: [],
     entities: Object.entries(specs).map(([entity_id, s]) => ({
@@ -193,17 +194,34 @@ describe("light groups with lamps that aren't listed", () => {
 });
 
 describe("the user's own automations without a room", () => {
-  it("count where they use the room's light group or thermostat", () => {
-    const h = home({
-      ...SPECS,
-      "automation.hand_made": { state: "on" },
-      "automation.renamed_by_me": { id: "taxis_motion_lights_kitchen", state: "off" },
-      "automation.mine": { area: k, state: "off" },
+  const lamp = (area: string) => ({ area });
+  const h = home({
+    "light.kitchen_lamp": lamp(k),
+    "light.hall_lamp": lamp("hall"),
+    "automation.hand_made": { state: "on" },
+  });
+  const build = (controls: Parameters<typeof buildPanel>[5]) => buildPanel(h, EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, [], controls).rooms;
+
+  it("run the rooms whose things they control, and are unknown until that is read", () => {
+    expect(build(null)[0].unsure).toBe(true);
+    const [kitchen, hall] = build({ "automation.hand_made": ["light.kitchen_lamp"] });
+    expect(kitchen.unsure).toBe(false);
+    expect(roomSummary(kitchen, { "automation.hand_made": { s: "on", a: {}, c: 0 } }).automation).toBe("your-own");
+    expect(hall.automations).toEqual([]);
+  });
+
+  it("belong to no room when they control more than 3", () => {
+    const areas = ["kitchen", "hall", "empty"];
+    const wide = home({ ...Object.fromEntries(areas.map((a) => [`light.${a}_lamp`, lamp(a)])), "automation.all_off": { state: "on" } });
+    const all = { "automation.all_off": areas.map((a) => `light.${a}_lamp`) };
+    const three = buildPanel(wide, EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, [], all).rooms;
+    expect(three.map((r) => r.automations.length)).toEqual([1, 1, 1]);
+    const four = home({
+      ...Object.fromEntries(areas.map((a) => [`light.${a}_lamp`, lamp(a)])),
+      "light.study_lamp": lamp("study"),
+      "automation.all_off": { state: "on" },
     });
-    const build = (controllers: Parameters<typeof buildPanel>[5]) => buildPanel(h, EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, [], controllers).rooms[0];
-    expect(build(null).unsure).toBe(true);
-    const room = build({ "light.kitchen_all": [{ entityId: "automation.hand_made" }] });
-    expect(room.unsure).toBe(false);
-    expect(roomSummary(room, { "automation.hand_made": { s: "on", a: {}, c: 0 } }).automation).toBe("your-own");
+    const more = { "automation.all_off": [...all["automation.all_off"], "light.study_lamp"] };
+    expect(buildPanel(four, EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, [], more).rooms.flatMap((r) => r.automations)).toEqual([]);
   });
 });

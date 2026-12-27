@@ -1,11 +1,14 @@
 import { Hono } from "hono";
 
+import { automationControls } from "../../shared/handover.ts";
 import { areaThermostats, canonicalLightGroups, type RecipesResponse } from "../../shared/recipes.ts";
 import type { HierarchyResponse } from "../../shared/types.ts";
 import { readBlueprintInventory } from "../blueprints.ts";
 import { previewHierarchy } from "../changes/preview.ts";
 import { readInstalled } from "../changes/recipes.ts";
 import type { AppContext } from "../context.ts";
+import { healthSnapshot } from "../health/assemble.ts";
+import { snapshot } from "../references/snapshot.ts";
 
 // Read-only views of Home Assistant: the hierarchy (with the change list laid
 // over it), the blueprint inventory, and what the recipes installed.
@@ -48,7 +51,23 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
         canonicalLightGroups(read.live, settings.naming()),
         areaThermostats(read.live),
       );
-      return c.json<RecipesResponse>({ ok: true, installed, fetchedAt: read.live.fetchedAt });
+      // For the control panel. Failing here leaves the recipes' answer as it is.
+      let controls: Record<string, string[]> | undefined;
+      try {
+        // Configs only: no dashboard is asked for. What other pages read is reused.
+        const snap = await snapshot({ ha: { command: async <T>() => null as T }, rest: reader.configs.view(refresh) }, read.raw.states, read.raw.entities);
+        controls = automationControls({
+          snapshot: healthSnapshot(read.raw, read.live, snap, null),
+          inventory: settings.inventory(),
+          naming: settings.naming(),
+          parameters: settings.parameters(),
+          changes: [],
+          now: ctx.clock(),
+        });
+      } catch (e) {
+        logger.warn(`Working out what the automations control failed: ${ctx.errorText(e)}`);
+      }
+      return c.json<RecipesResponse>({ ok: true, installed, controls, fetchedAt: read.live.fetchedAt });
     } catch (e) {
       const message = ctx.errorText(e);
       logger.error("Reading what the recipes installed failed", message);

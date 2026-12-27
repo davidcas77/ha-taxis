@@ -139,9 +139,9 @@ export function buildPanel(
   naming: NamingSettings,
   parameters: ParameterSettings,
   favourites: readonly string[],
-  // Which automations use each light group and thermostat (the Recipes page's
-  // controlledBy); null while that is being looked up.
-  controllers: Readonly<Record<string, readonly { entityId: string }[]>> | null = {},
+  // What each of the user's automations controls (automationControls); null while
+  // that is being looked up.
+  controls: Readonly<Record<string, readonly string[]>> | null = {},
 ): Panel {
   const codes = areaCodes(h, naming);
   const exclusions = helperExclusions(h, naming);
@@ -184,7 +184,7 @@ export function buildPanel(
       icon: area.icon,
       lights: [],
       targets: [],
-      unsure: controllers === null,
+      unsure: controls === null,
       lightGroup: null,
       climate: [],
       covers: [],
@@ -232,12 +232,10 @@ export function buildPanel(
 
     // A Taxis automation is told by its config id; it needs no area of its own.
     const native = new Set<string>(RECIPES.map((r) => automationIdFor(r.key, code)));
-    const things = [out.lightGroup, ...out.climate.map((c) => c.entityId)];
-    const running = new Set(things.flatMap((id) => (id ? (controllers?.[id] ?? []).map((c) => c.entityId) : [])));
     for (const e of Object.values(h.entities)) {
       if (e.domain !== "automation" || !shown(e)) continue;
       const taxis = Boolean(code) && native.has(e.automationId ?? "");
-      if (taxis || e.areaId === area.id || running.has(e.entityId)) out.automations.push({ entityId: e.entityId, name: shortName(e.name, area.name), taxis });
+      if (taxis || e.areaId === area.id) out.automations.push({ entityId: e.entityId, name: shortName(e.name, area.name), taxis });
     }
     out.automations.sort(byName);
 
@@ -245,6 +243,23 @@ export function buildPanel(
     const sections = [out.lights, out.climate, out.covers, out.media, out.switches, out.locks, out.vacuums, out.scenes, out.automations];
     const nothing = [...sections, ...Object.values(readings)].every((list) => !list.length);
     return nothing && !occupied && !out.lightGroup && !out.pause && !out.override ? null : out;
+  }
+
+  // An automation also runs the rooms whose things it controls, unless those are
+  // more than 3: then it is the whole house's, and no room's.
+  for (const [id, controlled] of Object.entries(controls ?? {})) {
+    const e = Object.hasOwn(h.entities, id) ? h.entities[id] : undefined;
+    if (!shown(e)) continue;
+    const set = new Set(controlled);
+    const run = rooms.filter((r) =>
+      [...r.targets, ...[r.lights, r.climate, r.covers, r.media, r.switches].flat().map((c) => c.entityId)].some((t) => set.has(t)),
+    );
+    if (run.length > 3) continue;
+    for (const r of run) {
+      if (r.automations.some((a) => a.entityId === id)) continue;
+      r.automations.push({ entityId: id, name: shortName(e.name, r.name), taxis: false });
+      r.automations.sort(byName);
+    }
   }
 
   const floors: Panel["floors"] = h.floors.filter((f) => rooms.some((r) => r.floorId === f.id)).map((f) => ({ id: f.id, name: f.name }));
