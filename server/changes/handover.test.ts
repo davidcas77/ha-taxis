@@ -185,7 +185,7 @@ describe("handing back one that is no longer there", () => {
     const t = fake({ one: "off", taxis_x: "on" });
     t.records = [record("taxis_x", ["renamed", "one"])];
     const result = await handBack(t.io, entry("taxis_x"), t.records[0]);
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("switch it on yourself") });
+    expect(result).toMatchObject({ ok: false, done: true, error: expect.stringContaining("switch it on yourself") });
     expect(result.steps[1]).toMatchObject({ id: "renamed", ok: false });
     expect(t.states).toEqual({ one: "on", taxis_x: "off" });
     expect(t.records).toEqual([]);

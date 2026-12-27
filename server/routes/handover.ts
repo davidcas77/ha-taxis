@@ -42,6 +42,9 @@ export function handoverRoutes(ctx: AppContext): Hono {
   const { reader, settings, changes, ha, rest, target } = ctx;
   const app = new Hono();
 
+  // search/related answers, kept as long as the read they were asked about.
+  const answers = new WeakMap<object, { related: Record<string, string[]>; failed: boolean }>();
+
   // `known`: configs already read, when nothing since can have changed them.
   async function gather(refresh: boolean, known?: Awaited<ReturnType<typeof reader.references>>) {
     const { read } = await reader.read(refresh);
@@ -54,12 +57,23 @@ export function handoverRoutes(ctx: AppContext): Hono {
       changes: changes.list(),
       now: ctx.clock(),
     };
-    const related: Record<string, string[]> = {};
-    await mapLimit(searchTargets(input), 6, async (id) => {
-      const found = await searchRelated(ha!, id);
-      related[id] = [...(found.automation ?? []), ...(found.script ?? []), ...(found.scene ?? [])];
+    const kept = answers.get(read) ?? { related: {}, failed: false };
+    answers.set(read, kept);
+    const { related } = kept;
+    // A failed one is not kept, so the next read of the rows asks again.
+    const unanswered: string[] = [];
+    const unasked = searchTargets(input).filter((id) => !Object.hasOwn(related, id));
+    await mapLimit(unasked, 6, async (id) => {
+      try {
+        const found = await searchRelated(ha!, id);
+        related[id] = [...(found.automation ?? []), ...(found.script ?? []), ...(found.scene ?? [])];
+      } catch (e) {
+        unanswered.push(id);
+        if (!kept.failed) ctx.logger.warn(`Asking Home Assistant what uses ${id} failed: ${ctx.errorText(e)}`);
+        kept.failed = true;
+      }
     });
-    return { rows: handoverRows({ ...input, records: settings.handovers(), related }), fetchedAt: read.live.fetchedAt, references };
+    return { rows: handoverRows({ ...input, records: settings.handovers(), related, unanswered }), fetchedAt: read.live.fetchedAt, references };
   }
 
   app.get("/handover", async (c) => {
@@ -137,7 +151,7 @@ export function handoverRoutes(ctx: AppContext): Hono {
       }
       return result.ok
         ? c.json<HandoverActionResponse>({ ok: true, steps: result.steps, row: after })
-        : c.json<HandoverActionResponse>({ ok: false, error: result.error!, steps: result.steps }, 502);
+        : c.json<HandoverActionResponse>({ ok: false, error: result.error!, steps: result.steps, done: result.done }, 502);
     } catch (e) {
       ctx.logger.error("The hand-over failed", ctx.errorText(e));
       if (wrote) reader.invalidate();

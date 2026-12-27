@@ -9,7 +9,7 @@ export type HandoverIO = SwitchIO & {
   records: { all(): HandoverRecord[]; save(records: HandoverRecord[]): void };
 };
 
-export type HandoverResult = { ok: boolean; error?: string; steps: HandoverStep[] };
+export type HandoverResult = { ok: boolean; error?: string; done?: true; steps: HandoverStep[] };
 
 const SLOW = "Home Assistant was slow, so this may still change. Check it in a minute, and use Hand back if something is wrong.";
 
@@ -128,5 +128,5 @@ export async function handBack(io: HandoverIO, taxis: HandoverEntry, record: Han
   }
   const bad = steps.find((s) => !s.ok && s.message !== missing);
   if (bad) return { ok: false, error: `Handing back didn't finish. ${late ? SLOW : bad.message}`, steps };
-  return missing ? { ok: false, error: `Handed back, but check this. ${missing}`, steps } : { ok: true, steps };
+  return missing ? { ok: false, done: true, error: `Handed back, but check this. ${missing}`, steps } : { ok: true, steps };
 }

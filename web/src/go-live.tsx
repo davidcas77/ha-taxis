@@ -4,7 +4,21 @@ import { handoverKey, type HandoverActionResponse, type HandoverRow } from "../.
 import { recipeChangeInputs, RECIPE_LABEL } from "../../shared/recipes.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
-import { bothOn, defaultStandDown, factLine, groupRows, installable, installFact, jobName, nameList, offered, roomName, sameJobOn } from "./go-live-data.ts";
+import {
+  answerLost,
+  bothOn,
+  defaultStandDown,
+  factLine,
+  groupRows,
+  installable,
+  installFact,
+  jobName,
+  LOST,
+  nameList,
+  offered,
+  roomName,
+  sameJobOn,
+} from "./go-live-data.ts";
 import { useRecipeCells } from "./recipes.tsx";
 import { RECIPES, type Route } from "./route.ts";
 import { useTaxis } from "./state.tsx";
@@ -31,9 +45,12 @@ export function GoLivePanel({ h, go }: { h: Hierarchy; go: (r: Route) => void })
   // A newer choice makes an answer that is still on its way stale.
   const turn = useRef(0);
   const busy = panel?.view === "working";
+  // While a switch is under way the rows stay as they were, so the open panel stays put.
+  const switching = useRef(false);
 
   const load = useCallback(async (refresh = false) => {
     const response = await api.handover(refresh);
+    if (switching.current) return response;
     if (response.ok) setRows(response.rows);
     setError(response.ok ? null : response.error);
     return response;
@@ -53,17 +70,22 @@ export function GoLivePanel({ h, go }: { h: Hierarchy; go: (r: Route) => void })
   };
 
   const finish = async (id: string, action: Action, result: HandoverActionResponse) => {
-    setPanel({ id, action, view: "result", result });
-    await load();
+    const lost = answerLost(result);
+    setPanel({ id, action, view: "result", result: lost ? { ok: false, error: LOST } : result });
+    // Give a switch that is still going on a moment before reading again.
+    if (lost) setTimeout(() => void load(true), 5000);
+    else await load();
   };
 
   const switchOver = async (row: HandoverRow, picked: string[]) => {
     const id = row.automationId;
     turn.current++;
     setPanel({ id, action: "go-live", view: "working", picked });
+    switching.current = true;
     const result = await api.goLive(id, picked, row.token);
+    switching.current = false;
     // Refused before anything was switched: read again and show what is true now.
-    if (!result.ok && !result.steps?.length) return review(id, result.error);
+    if (!result.ok && !result.steps?.length && !answerLost(result)) return review(id, result.error);
     await finish(id, "go-live", result);
   };
 
@@ -71,7 +93,10 @@ export function GoLivePanel({ h, go }: { h: Hierarchy; go: (r: Route) => void })
     const id = row.automationId;
     turn.current++;
     setPanel({ id, action: "hand-back", view: "working", picked: [] });
-    await finish(id, "hand-back", await api.handBack(id));
+    switching.current = true;
+    const result = await api.handBack(id);
+    switching.current = false;
+    await finish(id, "hand-back", result);
   };
 
   const ask = (id: string) => {
@@ -209,6 +234,12 @@ export function GoLivePanel({ h, go }: { h: Hierarchy; go: (r: Route) => void })
   );
 }
 
+function resultTitle(room: string, action: Action, result: HandoverActionResponse): string {
+  if (result.ok) return action === "go-live" ? `${room} is live` : `${room} is handed back`;
+  if (result.done) return `${room} is handed back, but check this`;
+  return result.error === LOST ? `${room}: check this` : `${room}: that didn't work`;
+}
+
 function panelTitle(panel: Panel, row?: HandoverRow): string {
   const room = row ? roomName(row) : "This room";
   return {
@@ -217,8 +248,7 @@ function panelTitle(panel: Panel, row?: HandoverRow): string {
     review: row && bothOn(row) ? `${room}: Taxis is already on` : `Switch ${room} over`,
     working: panel.action === "go-live" ? `Switching ${room} over…` : `Handing ${room} back…`,
     confirm: `Hand back ${room}?`,
-    result:
-      panel.view === "result" && panel.result.ok ? (panel.action === "go-live" ? `${room} is live` : `${room} is handed back`) : `${room}: that didn't work`,
+    result: panel.view === "result" ? resultTitle(room, panel.action, panel.result) : "",
   }[panel.view];
 }
 
@@ -336,7 +366,7 @@ function Review({
             Stays on: {o.name} (a button or remote)
           </p>
         ))}
-        {row.others.length === 0 && <p className="text-muted">Nothing of yours needs switching off.</p>}
+        {row.others.length === 0 && <p className="text-muted">{row.warnings.length ? "Check the notes below." : "Nothing of yours needs switching off."}</p>}
       </Part>
       <Part title="What will be different">
         {unused.length > 0 && <p>Yours also looks at: {nameList(unused)}. Taxis doesn't.</p>}

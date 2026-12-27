@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import type { HandoverOther, HandoverRow } from "../../shared/handover.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { HandoverActionResponse, HandoverOther, HandoverRow } from "../../shared/handover.ts";
 import type { RecipeCell } from "../../shared/recipes.ts";
-import { ago, bothOn, defaultStandDown, factLine, groupRows, installable, installFact, liveSummary } from "./go-live-data.ts";
+import { call } from "./api.ts";
+import { ago, answerLost, bothOn, defaultStandDown, factLine, groupRows, installable, installFact, liveSummary, nameList } from "./go-live-data.ts";
 
 const other = (patch: Partial<HandoverOther>): HandoverOther => ({
   id: "1",
@@ -61,7 +62,31 @@ describe("go live", () => {
     const taken = cell("Attic", [{ entityId: "automation.mine", name: "Mine" }]);
     const fit = installable([taken, cell("Study"), cell("Hall")]);
     expect(fit.map((c) => c.areaName)).toEqual(["Hall", "Study", "Attic"]);
-    expect(installFact(taken)).toBe("Yours now: Mine. Both will be on after installing. Then press Resolve here.");
+    expect(installFact(taken)).toBe("Yours now: Mine. Both will be on after installing. Then review it here.");
+  });
+
+  it("prints at most five names", () => {
+    const items = [..."abcdefg"].map((name) => ({ name }));
+    expect(nameList(items.slice(0, 5))).toBe("a, b, c, d, e");
+    expect(nameList(items)).toBe("a, b, c, d, e and 2 more");
+  });
+
+  it("does not claim nothing else controls them when there are warnings", () => {
+    const warnings = ["Taxis can't see what “X” controls. Check it yourself."];
+    expect(factLine(row({ warnings }))).toBe("Check the notes in the review");
+    expect(factLine(row({ warnings, others: [other({ match: "button" })] }))).toBe("Check the notes in the review");
+  });
+
+  it("tells a lost answer from a refusal, as api.ts words them", async () => {
+    const answer = async (fetch: () => Promise<Response>) => {
+      vi.stubGlobal("fetch", fetch);
+      const result = await call<HandoverActionResponse>("api/handover", { method: "POST" });
+      vi.unstubAllGlobals();
+      return answerLost(result);
+    };
+    expect(await answer(() => Promise.reject(new TypeError("network")))).toBe(true);
+    expect(await answer(async () => new Response("<html>", { status: 504 }))).toBe(true);
+    expect(await answer(async () => Response.json({ ok: false, error: "Refused." }, { status: 409 }))).toBe(false);
   });
 
   it("says the most useful fact in words", () => {

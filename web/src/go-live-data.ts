@@ -1,11 +1,19 @@
 // What the "Go live" page and the Home card work out from the hand-over rows. Pure.
 import { isHouseRecipe } from "../../shared/blueprints.ts";
-import { handoverKey, type HandoverOther, type HandoverRow } from "../../shared/handover.ts";
+import { handoverKey, type HandoverActionResponse, type HandoverOther, type HandoverRow } from "../../shared/handover.ts";
 import { RECIPE_LABEL, type RecipeCell } from "../../shared/recipes.ts";
 
 export const roomName = (row: HandoverRow) => row.areaName ?? "Whole house";
 export const jobName = (row: HandoverRow) => (row.recipe ? RECIPE_LABEL[row.recipe] : row.name);
-export const nameList = (items: readonly { name: string }[]) => items.map((item) => item.name).join(", ");
+export const nameList = (items: readonly { name: string }[]) => {
+  const shown = items.slice(0, 5).map((item) => item.name);
+  return `${shown.join(", ")}${items.length > 5 ? ` and ${items.length - 5} more` : ""}`;
+};
+
+export const LOST = "Taxis lost the connection while switching. It may still be going on.";
+// api.call's two answers that are not the server's own: nothing arrived, or nothing readable.
+export const answerLost = (result: HandoverActionResponse) =>
+  !result.ok && /^(Couldn't reach the Taxis server\.|The Taxis server answered with HTTP )/.test(result.error);
 
 export const sameJobOn = (row: HandoverRow) => row.others.filter((o) => o.match === "same-job" && o.state === "on");
 
@@ -57,6 +65,7 @@ export function factLine(row: HandoverRow, now: number = Date.now()): string {
   const things = row.recipe === "motion_lights" || row.recipe === "exterior_lights" || row.recipe === "goodbye" ? "these lights" : "these things";
   const unsure = offered(row);
   if (unsure.length) return `Check first: ${nameList(unsure)} may also control ${things}`;
+  if (row.warnings.length) return "Check the notes in the review";
   if (row.others.some((o) => o.match === "button" && o.state === "on")) return `Only your buttons and remotes also control ${things}`;
   return `Nothing else controls ${things}`;
 }
@@ -70,5 +79,5 @@ export const installable = (cells: readonly RecipeCell[]) =>
 // A recipe is installed switched on, so it then runs beside whatever already controls the same things.
 export const installFact = (cell: Pick<RecipeCell, "controlledBy">) =>
   cell.controlledBy.length
-    ? `Yours now: ${nameList(cell.controlledBy)}. Both will be on after installing. Then press Resolve here.`
+    ? `Yours now: ${nameList(cell.controlledBy)}. Both will be on after installing. Then review it here.`
     : "Everything it needs is in the room.";

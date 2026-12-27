@@ -194,6 +194,30 @@ describe("what Taxis can and can't see", () => {
     expect(without.others).toMatchObject([{ id: "stock", match: "unsure" }]);
   });
 
+  it("resolves plain selector values, and warns about a blueprint in the room that reaches nothing", () => {
+    const [plain] = rowsFor(home({ [TAXIS]: taxis(), stock: stock({ rooms: ["study"] }) }, {}, lights));
+    expect(ids(plain.others[0].shares)).toEqual(["light.study_lamp", "light.study_strip"]);
+    const [blind] = rowsFor(home({ [TAXIS]: taxis(), stock: stock({ room: "somewhere" }) }, {}, ["automation.stock"]));
+    expect(blind.others).toEqual([]);
+    expect(blind.warnings).toEqual(["Taxis can't see what “Stock” controls. Check it yourself."]);
+  });
+
+  it('counts "all" as every entity of the domain', () => {
+    const off = { alias: "All off", triggers: [on("binary_sensor.study_motion", "off")], actions: [call("light.turn_off", "all")] };
+    const [row] = rowsFor(home({ [TAXIS]: taxis(), off }));
+    expect(row.others).toMatchObject([{ id: "off", match: "unsure" }]);
+    expect(ids(row.others[0].alsoControls)).toEqual(["light.hall"]);
+    const [pressed] = rowsFor(home({ [TAXIS]: taxis(), off: { ...off, triggers: [on("event.study_button")] } }));
+    expect(pressed.others).toMatchObject([{ id: "off", match: "button" }]);
+  });
+
+  it("says on the row when Home Assistant did not answer about one of its outputs", () => {
+    const input = home({ [TAXIS]: taxis(), yaml_one: null });
+    const warnings = (...unanswered: string[]) => handoverRows({ ...input, records: [], related: {}, unanswered })[0].warnings;
+    expect(warnings("light.study_strip")).toEqual(["Home Assistant didn't answer when Taxis asked what else uses these. Refresh to ask again."]);
+    expect(warnings("light.hall")).toEqual([]);
+  });
+
   const mood = { alias: "Mood", triggers: [on("binary_sensor.study_motion")], actions: [{ action: "scene.turn_on", target: { entity_id: "scene.mood" } }] };
   const templated = { alias: "Templated", triggers: [on("binary_sensor.study_motion")], actions: [call("light.turn_on", "{{ states.sensor | list }}")] };
 
@@ -228,6 +252,11 @@ describe("what Taxis can and can't see", () => {
     ["unsure", { trigger: "mqtt", topic: "home/state" }],
     ["same-job", { trigger: "time", at: "07:00:00" }],
     ["same-job", { trigger: "numeric_state", entity_id: "sensor.study_lux", above: 1 }],
+    ["unsure", { trigger: "state", entity_id: "switch.wall" }],
+    ["unsure", { trigger: "state", entity_id: "input_boolean.away_mode" }],
+    ["unsure", { trigger: "state", entity_id: "binary_sensor.wall" }],
+    ["unsure", { trigger: "state", entity_id: "sensor.wall_click" }],
+    ["same-job", { trigger: "state", entity_id: "binary_sensor.study_motion" }],
   ])("for a recipe not about lights: %s from %j", (match, trigger) => {
     const [row] = rowsFor(
       home(
@@ -237,7 +266,7 @@ describe("what Taxis can and can't see", () => {
         },
         {},
         [],
-        ["fan.study", "sensor.remote_action"],
+        ["fan.study", "sensor.remote_action", "switch.wall", "binary_sensor.wall", "sensor.wall_click"],
       ),
     );
     expect(row.others.map((o) => o.match)).toEqual([match]);

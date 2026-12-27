@@ -81,17 +81,24 @@ automation (its blueprint inputs that are controlled, not read).
 For recipes that are not about lights, a non-button automation that shares an
 output is `same-job` when a state, numeric state, time, sun, template, motion or
 timer trigger starts it: a thermostat schedule and Area climate do the same job.
+A state trigger on something a person presses does not count (a `binary_sensor`
+without a device class, an `input_boolean`, `input_button`, `button`, `switch`, or
+a `sensor` ending in `_click` or `_button`): that match is `unsure`.
+`entity_id: all` controls every entity of the domain. Such an automation is
+`unsure` whatever starts it, unless only presses do: then `button`.
 Buttons include MQTT `.../action` topics, `event.*` and `sensor.*_action`
 entities, and device events such as `zha_event`.
 
 Someone else's blueprint is judged by its inputs, targets (area, device, floor,
-label) included. It is `unsure`, or `same-job` for a light recipe when it is
-given a motion or presence sensor.
+label) included, also when a plain input value is exactly such an id. It is
+`unsure`, or `same-job` for a light recipe when it is given a motion or presence
+sensor.
 
 Where Taxis can't see a target (an unreadable automation, script or scene, or a
 template), it asks Home Assistant what uses the outputs, and also counts an
 unreadable script or scene in the same room. Those are `unsure`. Automations in
-the room that stay invisible are named in a warning.
+the room that stay invisible are named in a warning, and so is someone else's
+blueprint there that is on and reaches none of the outputs.
 
 A disabled step or trigger counts for nothing. An automation that is already off
 is listed as already off and is not touched.

@@ -46,6 +46,11 @@ function setup() {
     applying: false,
     // How often the automation configs were read.
     configReads: 0,
+    // search/related: how often asked, whether it fails; and whether reads are cached like the real reader's.
+    searches: 0,
+    searchFails: false,
+    keepRead: false,
+    warnings: [] as string[],
     settings,
   };
   const raw = (): RawRegistry => {
@@ -66,10 +71,12 @@ function setup() {
       states,
     } as unknown as RawRegistry;
   };
+  let kept: { raw: RawRegistry; live: ReturnType<typeof buildHierarchy> } | null = null;
   const reader = {
-    read: async () => {
+    read: async (force?: boolean) => {
+      if (!force && t.keepRead && kept) return { read: kept, cached: true };
       const r = raw();
-      return { read: { raw: r, live: buildHierarchy(r, "now") }, cached: false };
+      return { read: (kept = { raw: r, live: buildHierarchy(r, "now") }), cached: false };
     },
     references: async () => ({
       reads: t.configReads++,
@@ -98,7 +105,11 @@ function setup() {
     changes: { list: () => [] },
     ha: {
       // search/related: the YAML automation, when there is one, uses the light.
-      command: async () => ({ automation: t.states.yaml_one ? ["automation.yaml_one"] : [] }),
+      command: async () => {
+        t.searches++;
+        if (t.searchFails) throw new Error("search failed");
+        return { automation: t.states.yaml_one ? ["automation.yaml_one"] : [] };
+      },
       act: async ({ service, entityIds }: ControlAction) => {
         const id = entityIds[0].slice("automation.".length);
         t.calls.push(`${id} ${service}`);
@@ -114,7 +125,7 @@ function setup() {
     },
     target: { ok: true },
     clock: () => Date.parse("2026-03-01T00:00:00Z"),
-    logger: { info() {}, warn() {}, error() {} },
+    logger: { info() {}, warn: (m: string) => t.warnings.push(m), error() {} },
     errorText: (e: unknown) => (e as Error).message,
     notConfigured: "Home Assistant is not configured.",
   } as unknown as AppContext);
@@ -227,6 +238,26 @@ describe("POST /handover", () => {
     expect((await goLive(["automation.yaml_one"])).body.ok).toBe(true);
     expect(t.calls).toEqual(["yaml_one turn_off", `${TAXIS} turn_on`]);
     expect(t.settings.handovers()[0].stoodDown).toEqual([{ id: "automation.yaml_one", name: "automation.yaml_one" }]);
+  });
+
+  it("says when a search failed, asks that one again, and keeps the answers it got", async () => {
+    const { t, rows } = setup();
+    t.states.yaml_one = "on";
+    t.configs[TAXIS].use_blueprint = {
+      path: "taxis/motion_lights.yaml",
+      input: { occupied_entity: "binary_sensor.study_motion", light_target: ["light.study", "light.other"] },
+    };
+    t.searchFails = true;
+    t.keepRead = true;
+    const unanswered = expect.stringContaining("didn't answer");
+    expect((await rows())[0].warnings).toContainEqual(unanswered);
+    expect((await rows())[0].warnings).toContainEqual(unanswered);
+    expect(t.searches).toBe(4);
+    expect(t.warnings).toHaveLength(1);
+    t.searchFails = false;
+    expect((await rows())[0].warnings).not.toContainEqual(unanswered);
+    await rows();
+    expect(t.searches).toBe(6);
   });
 
   it("switches one whose YAML id has spaces", async () => {
