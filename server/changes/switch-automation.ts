@@ -1,5 +1,5 @@
 import { READS, type FreshRead } from "../ha/registry.ts";
-import type { HaSocket } from "../ha/socket.ts";
+import { SlowService, type HaSocket } from "../ha/socket.ts";
 
 // Switching one automation on or off: automation.turn_on / turn_off, then waiting
 // for the state to say so. Its config is not touched.
@@ -22,6 +22,8 @@ export type Switched = {
   wrote: boolean;
   // The state afterwards, as far as it could be read.
   state: AutomationState;
+  // The call got no answer: it may still happen after this.
+  late?: boolean;
   message: string;
 };
 
@@ -54,10 +56,13 @@ export async function switchAutomation(io: SwitchIO, key: string, name: string, 
   if (state === "unavailable" && !on) return { ok: true, wrote: false, state, message: `“${name}” can't run (it is unavailable), so it was left as it is.` };
 
   let sendError: string | null = null;
+  let unanswered = false;
   try {
     await io.ha.act({ domain: "automation", service: `turn_${want}`, entityIds: [entityId], ...(on ? {} : { data: { stop_actions: true } }) });
   } catch (e) {
     sendError = why(e); // It may have happened all the same: the state says.
+    // `sent`: the connection closed with the call on its way (socket.ts).
+    unanswered = e instanceof SlowService || (e as { sent?: unknown }).sent === true;
   }
   state = await readState();
   for (let attempt = 1; attempt < ATTEMPTS && state !== want; attempt++) {
@@ -66,5 +71,5 @@ export async function switchAutomation(io: SwitchIO, key: string, name: string, 
   }
   if (state === want) return { ok: true, wrote: true, state, message: `Switched ${want}.` };
   const message = sendError === null ? `“${name}” did not switch ${want} in time.` : `Taxis couldn't switch “${name}” ${want} (${sendError}).`;
-  return { ok: false, wrote: true, state, message };
+  return { ok: false, wrote: true, state, message, ...(unanswered ? { late: true } : {}) };
 }

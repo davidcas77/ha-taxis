@@ -20,6 +20,7 @@ import {
   Sparkles,
   Wrench,
   Workflow,
+  Rocket,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -27,7 +28,7 @@ import { AskTaxis } from "./assistant-launcher.tsx";
 import { deferredView } from "./deferred-view.tsx";
 import { HealthProvider, useHealthCounts } from "./health-provider.tsx";
 import { rememberHomeRoom } from "./home-room-memory.ts";
-import { AREAS_HOME, BUTTONS, CONTROL, GUIDE, RECIPES, ROOMS, SETTINGS, toHash } from "./route.ts";
+import { AREAS_HOME, BUTTONS, CONTROL, GO_LIVE, GUIDE, RECIPES, ROOMS, SETTINGS, toHash } from "./route.ts";
 import type { Filters } from "./spaces.tsx";
 import { useStoredFlag } from "./storage.ts";
 import { TaxisProvider, useNotices, useRoute, useTaxis, type Route, type Selection } from "./state.tsx";
@@ -338,6 +339,7 @@ const TOOLS = [
   { label: "Areas", icon: MapPin, route: AREAS_HOME },
   { label: "Organize", icon: FolderTree, route: { page: "organize", type: "labels", id: null } },
   { label: "Recipes", icon: Workflow, route: RECIPES },
+  { label: "Go live", icon: Rocket, route: GO_LIVE },
   { label: "Parameters", icon: SlidersHorizontal, route: { page: "parameters", tab: "capabilities" } },
   { label: "Health", icon: HeartPulse, route: { page: "health" } },
 ] satisfies { label: string; icon: typeof MapPin; route: Route }[];

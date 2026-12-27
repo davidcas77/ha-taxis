@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { HandoverRecord } from "../../shared/handover.ts";
+import { SlowService } from "../ha/socket.ts";
 import type { RawRegistry } from "../model/hierarchy.ts";
 import { goLive, handBack, type HandoverIO } from "./handover.ts";
 
@@ -9,6 +10,7 @@ function fake(states: Record<string, "on" | "off">) {
     states: { ...states } as Record<string, "on" | "off">,
     log: [] as string[],
     broken: new Set<string>(), // "<id>:on" or "<id>:off" that Home Assistant refuses
+    slow: new Set<string>(), // the same, unanswered: the test applies the change later
     records: [] as HandoverRecord[],
     io: {} as HandoverIO,
   };
@@ -30,6 +32,7 @@ function fake(states: Record<string, "on" | "off">) {
         const id = entityIds[0].slice("automation.".length);
         const to = service === "turn_on" ? "on" : "off";
         if (t.broken.has(`${id}:${to}`)) throw new Error("refused");
+        if (t.slow.has(`${id}:${to}`)) throw new SlowService(`automation.${service}`);
         t.states[id] = to;
         t.log.push(`${id} ${to}`);
       },
@@ -136,5 +139,55 @@ describe("handBack", () => {
     const t = fake({ one: "on", taxis_x: "on" });
     expect((await handBack(t.io, { id: "taxis_x", name: "x" }, null)).ok).toBe(true);
     expect(t.log).toEqual(["taxis_x off"]);
+  });
+});
+
+describe("a call that got no answer", () => {
+  const all = [{ id: "one" }, { id: "two" }];
+  const back = async (t: ReturnType<typeof fake>) => {
+    t.slow.clear();
+    expect((await handBack(t.io, entry("taxis_x"), t.records[0])).ok).toBe(true);
+    expect(t.states).toEqual({ one: "on", two: "on", taxis_x: "off" });
+    expect(t.records).toEqual([]);
+  };
+
+  it("keeps the whole record when switching one off is late", async () => {
+    const t = fake({ one: "on", two: "on", taxis_x: "off" });
+    t.slow.add("two:off");
+    expect((await goLive(t.io, plan)).error).toContain("may still change");
+    expect(t.records).toMatchObject([{ state: "switching", stoodDown: all }]);
+    t.states.two = "off";
+    await back(t);
+  });
+
+  it("leaves the others off when switching Taxis on is late", async () => {
+    const t = fake({ one: "on", two: "on", taxis_x: "off" });
+    t.slow.add("taxis_x:on");
+    expect((await goLive(t.io, plan)).error).toContain("may still change");
+    expect(t.states).toMatchObject({ one: "off", two: "off" });
+    expect(t.records).toMatchObject([{ state: "switching", stoodDown: all }]);
+    t.states.taxis_x = "on";
+    await back(t);
+  });
+
+  it("keeps the whole record when switching one back is late", async () => {
+    const t = fake({ one: "on", two: "on", taxis_x: "off" });
+    t.broken.add("two:off");
+    t.slow.add("one:on");
+    expect((await goLive(t.io, plan)).error).toContain("may still change");
+    expect(t.records).toMatchObject([{ state: "switching", stoodDown: all }]);
+    await back(t);
+  });
+});
+
+describe("handing back one that is no longer there", () => {
+  it("says so, finishes and drops the record", async () => {
+    const t = fake({ one: "off", taxis_x: "on" });
+    t.records = [record("taxis_x", ["renamed", "one"])];
+    const result = await handBack(t.io, entry("taxis_x"), t.records[0]);
+    expect(result).toMatchObject({ ok: false, done: true, error: expect.stringContaining("switch it on yourself") });
+    expect(result.steps[1]).toMatchObject({ id: "renamed", ok: false });
+    expect(t.states).toEqual({ one: "on", taxis_x: "off" });
+    expect(t.records).toEqual([]);
   });
 });

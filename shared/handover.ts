@@ -4,7 +4,7 @@
 
 import { blueprintByPath, inputEntityIds, isHouseRecipe, RECIPE_KEYS, type RecipeKey } from "./blueprints.ts";
 import { entityIdsIn, serviceCalls } from "./health-scan.ts";
-import { context, isTaxisItem, reached, type Ctx } from "./health/context.ts";
+import { context, isTaxisItem, names, reached, type Ctx } from "./health/context.ts";
 import { actionSteps, triggerKinds } from "./health/room-light-behavior.ts";
 import type { HealthInput, HealthItem } from "./health/types.ts";
 import { automationIdFor, pendingAutomation } from "./recipes.ts";
@@ -43,7 +43,9 @@ export type HandoverRow = {
 };
 export type HandoverResponse = { ok: true; rows: HandoverRow[]; fetchedAt: string } | { ok: false; error: string };
 export type HandoverStep = { id: string; name: string; to: "on" | "off"; ok: boolean; message: string };
-export type HandoverActionResponse = { ok: true; steps: HandoverStep[]; row: HandoverRow | null } | { ok: false; error: string; steps?: HandoverStep[] };
+// `done`: it did what was asked, but something in `error` needs checking.
+export type HandoverActionResponse =
+  { ok: true; steps: HandoverStep[]; row: HandoverRow | null } | { ok: false; error: string; steps?: HandoverStep[]; done?: true };
 
 // What Taxis keeps of one hand-over. An entry's id is the automation's config id,
 // or its entity id when it has none (handoverKey).
@@ -74,13 +76,21 @@ export const HANDOVER_OUTPUTS: Record<RecipeKey, readonly string[]> = {
 
 const LIGHT_RECIPES: ReadonlySet<RecipeKey> = new Set(["motion_lights", "exterior_lights", "goodbye"]);
 // Calls that name entities without controlling them.
-const NOT_CONTROL = /^(logbook|notify|persistent_notification|system_log|recorder)\.|^homeassistant\.update_entity$/;
+const NOT_CONTROL = /^(logbook|notify|persistent_notification|system_log|recorder)\.|^homeassistant\.update_entity$|\.reload$/;
+// What a press arrives as, beyond what triggerKinds knows: bridge and hub events, and
+// the entities that report presses.
+const PRESS_EVENT = /^(zha_event|deconz_event|hue_event|shelly\.click|xiaomi_aqara\.click|lutron_caseta_button_event|zwave_js_value_notification)$/;
+const PRESS_ENTITY = /^(event\.|sensor\.[a-z0-9_]+_action$)/;
+// The trigger platforms that say an automation does a job by itself.
+const JOB_PLATFORMS: ReadonlySet<unknown> = new Set(["state", "numeric_state", "time", "sun", "template"]);
 
 export type HandoverInput = Omit<HealthInput, "options"> & {
   records: readonly HandoverRecord[];
-  // Entity id -> the automations Home Assistant says use it (search/related), for
-  // the ones whose config can't be read. Ask searchTargets() which to look up.
+  // Entity id -> the automations, scripts and scenes Home Assistant says use it
+  // (search/related), for what Taxis can't read. Ask searchTargets() which to look up.
   related: Readonly<Record<string, readonly string[]>>;
+  // The ones of those that Home Assistant gave no answer for.
+  unanswered?: readonly string[];
 };
 
 type Obj = Record<string, unknown>;
@@ -139,10 +149,10 @@ function foreignItems(c: Ctx): HealthItem[] {
   return [...c.items.filter((i) => i.kind === "automation" && !i.id.startsWith("taxis_")), ...unlisted];
 }
 
-// What search/related has to be asked about: nothing when every automation can be read.
-export function searchTargets(input: Omit<HandoverInput, "related" | "records">): string[] {
+// What search/related has to be asked about: nothing when Taxis can see every target.
+export function searchTargets(input: Omit<HandoverInput, "related" | "unanswered" | "records">): string[] {
   const c = context(input);
-  if (!foreignItems(c).some((i) => i.config === null)) return [];
+  if (!foreignItems(c).some((i) => unseenInto(describe(c, i)))) return [];
   return [...expand(c, taxisItems(c).flatMap(outputsOf))];
 }
 
@@ -156,7 +166,9 @@ const live = (v: unknown): unknown =>
         : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, live(x)]))
       : v;
 
-type Behaviour = { controls: Set<string>; looksAt: unknown[]; dynamic: boolean };
+// `blind`: scripts and scenes it runs that can't be read. `hidden`: a target that is only a template.
+// `all`: it controls a whole domain.
+type Behaviour = { controls: Set<string>; looksAt: unknown[]; dynamic: boolean; blind: Set<string>; hidden: boolean; all: boolean };
 
 const targetFields = (v: unknown) => {
   const from = isObject(v) ? v : {};
@@ -168,7 +180,8 @@ const targetFields = (v: unknown) => {
 function walk(c: Ctx, value: unknown, out: Behaviour, seen: Set<string>): void {
   const follow = (id: string) => {
     const item = c.byEntity.get(id);
-    if (!item || !isObject(item.config) || seen.has(id) || seen.size > 20) return;
+    if (!item || !isObject(item.config)) return void out.blind.add(id);
+    if (seen.has(id) || seen.size > 20) return;
     seen.add(id);
     if (item.kind === "script") walk(c, item.config.sequence, out, seen);
     if (item.kind === "scene" && isObject(item.config.entities)) for (const e of Object.keys(item.config.entities)) out.controls.add(e);
@@ -183,11 +196,18 @@ function walk(c: Ctx, value: unknown, out: Behaviour, seen: Set<string>): void {
     const action = step.action ?? step.service ?? step.perform_action ?? step.service_template;
     const flat = { action, ...targetFields(step), target: targetFields(step.target), data: targetFields(step.data) };
     const written = [flat.entity_id, flat.target.entity_id, flat.data.entity_id];
+    // `entity_id: all` is no template: it is every entity of the domain.
+    const all = written.flatMap(list).includes("all");
     const [call] = serviceCalls(flat);
+    const templated = () => {
+      out.dynamic = true;
+      const ids = entityIdsIn(written, c.domains);
+      if (ids.size === 0) out.hidden = true;
+      for (const id of ids) out.controls.add(id);
+    };
     if (!call) {
       if (typeof action === "string" && /\{[{%]/.test(action)) {
-        out.dynamic = true;
-        for (const id of entityIdsIn(written, c.domains)) out.controls.add(id);
+        templated();
       } else if (typeof step.device_id === "string" && typeof step.domain === "string" && typeof step.type === "string") {
         // A device action. Its entity may be written as a registry id: then the device's.
         const domain = step.domain;
@@ -198,10 +218,7 @@ function walk(c: Ctx, value: unknown, out: Behaviour, seen: Set<string>): void {
       continue;
     }
     if (NOT_CONTROL.test(call.service)) continue;
-    if (call.dynamic) {
-      out.dynamic = true;
-      for (const id of entityIdsIn(written, c.domains)) out.controls.add(id);
-    }
+    if (call.dynamic && !all) templated();
     const domain = call.service.split(".")[0];
     if (domain === "scene") {
       for (const id of reached(c, call, "scene")) follow(id);
@@ -209,44 +226,132 @@ function walk(c: Ctx, value: unknown, out: Behaviour, seen: Set<string>): void {
     } else if (domain === "script") {
       for (const id of /^script\.(turn_on|turn_off|toggle)$/.test(call.service) ? reached(c, call, "script") : [call.service]) follow(id);
     } else {
-      for (const d of domain === "homeassistant" ? c.domains : [domain]) for (const id of reached(c, call, d)) out.controls.add(id);
+      const domains = domain === "homeassistant" ? c.domains : new Set([domain]);
+      for (const d of domains) for (const id of reached(c, call, d)) out.controls.add(id);
       for (const id of call.entityIds) out.controls.add(id);
+      out.all ||= all;
+      if (all) for (const e of Object.values(c.h.entities)) if (domains.has(e.domain)) out.controls.add(e.entityId);
     }
   }
 }
 
+type Kind = "button" | "motion" | "timer" | "job" | "unknown";
+
+// A state change here is usually a person pressing something, so it says nothing
+// about the job: a wall switch that toggles a fan must not be ticked to go off.
+function pressable(c: Ctx, id: string): boolean {
+  const domain = id.split(".")[0];
+  if (domain === "binary_sensor") return !c.h.entities[id]?.deviceClass;
+  if (domain === "sensor") return /_(click|button)$/.test(id);
+  return ["input_boolean", "input_button", "button", "switch"].includes(domain);
+}
+
+// What one trigger says: a press, motion, a timer, another job, or nothing Taxis knows.
+function kindsOf(c: Ctx, t: unknown, controls: ReadonlySet<string>): Kind[] {
+  if (!isObject(t)) return ["unknown"];
+  const platform = t.trigger ?? t.platform;
+  const sources = strings(platform === "event.received" ? (isObject(t.target) ? t.target.entity_id : undefined) : t.entity_id).flatMap((id) =>
+    id.split(",").map((x) => x.trim()),
+  );
+  // A periodic check, or "on for this long" on what it controls, is a timer too.
+  if (platform === "time_pattern" || (t.for !== undefined && sources.some((id) => controls.has(id)))) return ["timer"];
+  if (platform === "mqtt" && typeof t.topic === "string" && t.topic.endsWith("/action")) return ["button"];
+  if (platform === "event" && strings(t.event_type).some((type) => PRESS_EVENT.test(type))) return ["button"];
+  if (platform === "device" && t.type === "action") return ["button"];
+  if (platform === "event.received" && sources.length && sources.every((id) => PRESS_ENTITY.test(id))) return ["button"];
+  const read = (value: Obj): Kind[] =>
+    triggerKinds(c, value).map((k) => {
+      if (k === "button" || k === "motion" || k === "timer") return k;
+      return JOB_PLATFORMS.has(platform) && !(platform === "state" && strings(value.entity_id).some((id) => pressable(c, id))) ? "job" : "unknown";
+    });
+  return platform === "state" && sources.length
+    ? sources.flatMap((id) => (PRESS_ENTITY.test(id) ? ["button" as const] : read({ ...t, entity_id: id })))
+    : read(t);
+}
+
 // One of the user's automations: what it controls, looks at and is started by.
-type Foreign = { item: HealthItem; controls: Set<string>; uses: string[]; kinds: string[]; unreadable: boolean; dynamic: boolean };
+type Foreign = {
+  item: HealthItem;
+  controls: Set<string>;
+  uses: string[];
+  kinds: Kind[];
+  unreadable: boolean;
+  dynamic: boolean;
+  blind: Set<string>;
+  hidden: boolean;
+  all: boolean;
+  // Someone else's blueprint that is given a motion or presence sensor.
+  motion: boolean;
+};
+
+// Something it controls can't be seen from here.
+const unseenInto = (f: Foreign) => f.item.config === null || f.hidden || f.blind.size > 0;
+
+// What a selector's plain value names, when it is exactly the id of an area, device, floor or label.
+function namedBy(c: Ctx, id: string): Obj | null {
+  const target = {
+    area_id: Object.hasOwn(c.h.areas, id) ? id : undefined,
+    device_id: Object.hasOwn(c.h.devices, id) ? id : undefined,
+    floor_id: c.h.floors.some((f) => f.id === id) ? id : undefined,
+    label_id: Object.hasOwn(c.h.labels, id) ? id : undefined,
+  };
+  return Object.values(target).some(Boolean) ? target : null;
+}
+
+// Every target written anywhere in a blueprint's inputs (an area, a device, a label...), as entities.
+function targetsIn(c: Ctx, value: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) for (const v of value) targetsIn(c, v, out);
+  else {
+    const target = isObject(value) ? targetFields(value) : typeof value === "string" ? namedBy(c, value) : null;
+    if (target) {
+      const [call] = serviceCalls({ action: "homeassistant.turn_on", target });
+      for (const domain of c.domains) for (const id of reached(c, call, domain)) out.add(id);
+    }
+    if (isObject(value)) for (const v of Object.values(value)) targetsIn(c, v, out);
+  }
+  return out;
+}
 
 function describe(c: Ctx, item: HealthItem): Foreign {
-  const none: Foreign = { item, controls: new Set(), uses: [], kinds: [], unreadable: true, dynamic: false };
+  const none: Foreign = {
+    item,
+    controls: new Set(),
+    uses: [],
+    kinds: [],
+    unreadable: true,
+    dynamic: false,
+    blind: new Set(),
+    hidden: false,
+    all: false,
+    motion: false,
+  };
   if (!isObject(item.config)) return none;
   const config = item.config;
   if (isObject(config.use_blueprint)) {
     // Taxis can't see what someone else's blueprint does with its inputs.
     const ids = entityIdsIn(config.use_blueprint.input, c.domains);
-    return { ...none, controls: expand(c, ids), uses: [...ids] };
+    const motion = [...ids].some((id) => id.startsWith("binary_sensor.") && ["motion", "presence"].includes(c.h.entities[id]?.role ?? ""));
+    return { ...none, controls: expand(c, [...ids, ...targetsIn(c, config.use_blueprint.input)]), uses: [...ids], motion };
   }
-  const out: Behaviour = { controls: new Set(), looksAt: [], dynamic: false };
+  const out: Behaviour = { controls: new Set(), looksAt: [], dynamic: false, blind: new Set(), hidden: false, all: false };
   walk(c, config.actions ?? config.action, out, new Set());
   const controls = expand(c, out.controls);
   const triggers = list(config.triggers ?? config.trigger).filter((t) => !(isObject(t) && t.enabled === false));
-  const kinds = triggers.flatMap((t) => {
-    // A periodic check, or "on for this long" on what it controls, is a timer too.
-    const platform = isObject(t) ? (t.trigger ?? t.platform) : undefined;
-    const held = isObject(t) && t.for !== undefined && strings(t.entity_id).some((id) => controls.has(id));
-    return platform === "time_pattern" || held ? ["timer"] : triggerKinds(c, t);
-  });
+  const kinds = triggers.flatMap((t) => kindsOf(c, t, controls));
   const uses = entityIdsIn(live([triggers, config.conditions ?? config.condition, out.looksAt]), c.domains);
-  return { item, controls, uses: [...uses].filter(c.exists), kinds, unreadable: false, dynamic: out.dynamic };
+  const { dynamic, blind, hidden, all } = out;
+  return { ...none, controls, uses: [...uses].filter(c.exists), kinds, unreadable: false, dynamic, blind, hidden, all };
 }
 
+const pressOnly = (f: Foreign) => f.kinds.length > 0 && f.kinds.every((k) => k === "button");
+
 function matchOf(f: Foreign, recipe: RecipeKey): HandoverMatch {
-  if (f.unreadable) return "unsure";
-  if (f.kinds.length > 0 && f.kinds.every((k) => k === "button")) return "button";
-  if (f.dynamic) return "unsure";
-  if (!LIGHT_RECIPES.has(recipe)) return "same-job";
-  return f.kinds.includes("motion") || f.kinds.includes("timer") ? "same-job" : "unsure";
+  const light = LIGHT_RECIPES.has(recipe);
+  if (f.unreadable) return f.motion && light ? "same-job" : "unsure";
+  if (pressOnly(f)) return "button";
+  // Switching off one that controls a whole domain would stop it for every other room.
+  if (f.dynamic || f.all) return "unsure";
+  return f.kinds.some((k) => k === "motion" || k === "timer" || (k === "job" && !light)) ? "same-job" : "unsure";
 }
 
 // JSON with the keys in order, so that the same content always gives the same token.
@@ -293,10 +398,14 @@ export function handoverRows(input: HandoverInput): HandoverRow[] {
     for (const f of foreign) {
       if (!recipe || outputs.length === 0) break;
       const other = f.item.entityId ?? "";
-      let shared = [...f.controls].filter((id) => controlled.has(id));
-      // For one Taxis can't read, Home Assistant only says that it uses them.
-      if (f.unreadable) shared = [...new Set([...shared, ...[...controlled].filter((id) => input.related[id]?.includes(other))])];
-      if (shared.length === 0) continue;
+      const seen = [...f.controls].filter((id) => controlled.has(id));
+      let shared = seen;
+      // For what Taxis can't read, Home Assistant only says what uses the outputs.
+      if (f.unreadable || unseenInto(f))
+        shared = [...new Set([...seen, ...[...controlled].filter((id) => [other, ...f.blind].some((user) => input.related[id]?.includes(user)))])];
+      // A script or scene in this room that can't be read may well drive them.
+      const inRoom = area !== undefined && [...f.blind].some((id) => c.h.entities[id]?.areaId === area.id);
+      if (shared.length === 0 && !inRoom) continue;
       // Name the group, not also its members.
       const outer = shared.filter((id) => !shared.some((g) => g !== id && expand(c, [g]).has(id) && !expand(c, [id]).has(g)));
       // A group partly outside is named by what is outside it.
@@ -307,7 +416,7 @@ export function handoverRows(input: HandoverInput): HandoverRow[] {
         name: f.item.name,
         state: stateOfAutomation(c, other),
         editable: Boolean(f.item.id) && f.item.config !== null,
-        match: matchOf(f, recipe),
+        match: seen.length > 0 || f.unreadable ? matchOf(f, recipe) : pressOnly(f) ? "button" : "unsure",
         shares: refs(c, outer),
         alsoUses: refs(
           c,
@@ -352,6 +461,26 @@ export function handoverRows(input: HandoverInput): HandoverRow[] {
           : `${doubled.join(", ")} also control ${what} right now; they and this automation are all on.`,
       );
     }
+    const unseen =
+      area && outputs.length > 0
+        ? foreign
+            .filter((f) => {
+              const id = f.item.entityId ?? "";
+              // Unreadable covers someone else's blueprint: what it does with its inputs is not visible.
+              return (
+                (f.unreadable || unseenInto(f)) &&
+                c.h.entities[id]?.areaId === area.id &&
+                stateOfAutomation(c, id) === "on" &&
+                !others.some((o) => o.entityId === id)
+              );
+            })
+            .map((f) => `“${f.item.name}”`)
+            .sort()
+        : [];
+    if (unseen.length > 0)
+      warnings.push(`Taxis can't see what ${names(unseen, 3)} ${unseen.length === 1 ? "controls. Check it" : "control. Check them"} yourself.`);
+    if (input.unanswered?.some((id) => controlled.has(id)))
+      warnings.push("Home Assistant didn't answer when Taxis asked what else uses these. Refresh to ask again.");
     if (pendingAutomation(input.changes, item.id)) warnings.push("A change to this automation is waiting in Changes.");
     if (record?.state === "live" && state !== "on")
       warnings.push("This automation is not running, and the ones it replaced are still off. Hand back to switch them on again.");
@@ -371,7 +500,16 @@ export function handoverRows(input: HandoverInput): HandoverRow[] {
       warnings,
       handedOver: handedOver(record),
       token: hash(
-        stable([item.id, item.config, state, outputs, blockers, record ?? null, others.map((o) => [o.entityId, o.id, o.state, o.match, configOf(o.entityId)])]),
+        stable([
+          item.id,
+          item.config,
+          state,
+          outputs,
+          blockers,
+          record ?? null,
+          // Also what the review showed, which a script, scene or group can change.
+          others.map((o) => [o.entityId, o.id, o.state, o.match, o.shares, o.alsoUses, o.alsoControls, configOf(o.entityId)]),
+        ]),
       ),
     };
   });

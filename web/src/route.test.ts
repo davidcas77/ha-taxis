@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeLegacyHash } from "../../shared/route-hash.ts";
-import { AI_SETTINGS, AREAS_HOME, BUTTONS, CONTROL, GUIDE, JEV_SETTINGS, RECIPES, ROOMS, SETTINGS, parseHash, toHash, type Route } from "./route.ts";
+import { AI_SETTINGS, AREAS_HOME, BUTTONS, CONTROL, GO_LIVE, GUIDE, JEV_SETTINGS, RECIPES, ROOMS, SETTINGS, parseHash, toHash, type Route } from "./route.ts";
 
 // The address bar is the app's router: every page must come back from its own hash.
 const ROUTES: Route[] = [
   GUIDE,
   CONTROL,
+  GO_LIVE,
   { page: "control", areaId: "living room" },
   { page: "guide", areaId: "kitchen" },
   ROOMS,

@@ -11,12 +11,14 @@ import {
 } from "../../shared/control.ts";
 import type { AppContext } from "../context.ts";
 import type { Read } from "../ha/reader.ts";
+import { SlowService } from "../ha/socket.ts";
 
 // POST /api/control   { intent, entityIds, value?, confirmed? }
 //
 // Someone pressed a control. The intent is turned into a service call from the
-// server's own read of each entity (shared/control.ts). No Apply lock: a light
-// must not wait for an Apply. The read cache is kept; the live stream shows states.
+// server's own read of each entity (shared/control.ts). No Apply lock and no wait
+// for a full read: the last one will do, however old, and only when it refuses is
+// a fresh one made. Opening a cover is the exception (see below). The read cache is kept; the live stream shows states.
 
 const MAX_ENTITIES = 500;
 const MAX_IN_FLIGHT = 20;
@@ -78,11 +80,19 @@ export function controlRoutes(ctx: AppContext): Hono {
       const body = readBody(await c.req.json().catch(() => null));
       if (!body) return no("The request wasn't readable.", 400);
 
-      let { read } = await reader.read(false);
-      // Something new since the cached read: look once more.
-      if (!body.entityIds.every((id) => Object.hasOwn(read.live.entities, id))) read = (await reader.read(true)).read;
-      const entities = lookUp(read, body.entityIds);
-      const plan = controlCalls(body, entities);
+      const planWith = (read: Read) => {
+        const entities = lookUp(read, body.entityIds);
+        return { entities, plan: controlCalls(body, entities) };
+      };
+      // Opening a cover asks first only if it is a garage, gate or door, so that
+      // is never judged from an old read: at most the cache's age, or none.
+      const opensCover = (body.intent === "open" || body.intent === "position") && body.entityIds.some((id) => id.startsWith("cover."));
+      const recent = opensCover ? await reader.read(false) : null;
+      const known = recent ? recent.read : reader.lastRead();
+      let made = known && planWith(known);
+      // Nothing read yet, or an earlier read says no: look once, then decide.
+      if (!made || (!made.plan.ok && recent?.cached !== false)) made = planWith((await reader.read(true)).read);
+      const { entities, plan } = made;
       if (!plan.ok) return no(plan.error, 400);
       if (!body.confirmed && body.entityIds.some((id) => needsConfirm(body.intent, entities[id], body.value)))
         return no("This unlocks or opens something. Confirm to go ahead.", 409, true);
@@ -91,14 +101,22 @@ export function controlRoutes(ctx: AppContext): Hono {
       ctx.logger.info(`Control: ${body.intent}, ${body.entityIds.length} entities (${domains})`);
       const results = await Promise.allSettled(plan.calls.map((call) => act(call)));
       let failed = 0;
+      let slow = 0;
       let reason = "";
       results.forEach((result, i) => {
         if (result.status !== "rejected") return;
-        failed += plan.calls[i].entityIds.length;
-        reason ||= ctx.errorText(result.reason);
+        if (result.reason instanceof SlowService) slow += plan.calls[i].entityIds.length;
+        else {
+          failed += plan.calls[i].entityIds.length;
+          reason ||= ctx.errorText(result.reason);
+        }
       });
-      if (failed) {
-        const error = `${failed} of ${body.entityIds.length} devices didn't respond. Home Assistant said: ${reason}`;
+      if (failed || slow) {
+        const of = (n: number) => `${n} of ${body.entityIds.length} devices`;
+        const error = [
+          ...(failed ? [`${of(failed)} didn't respond. Home Assistant said: ${reason}`] : []),
+          ...(slow ? [`${of(slow)} are taking long. It may still happen.`] : []),
+        ].join(" ");
         ctx.logger.error("A control failed", error);
         return no(error, 502);
       }

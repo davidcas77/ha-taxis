@@ -350,6 +350,30 @@ describe("HaSocket", () => {
     await expect(client.command("get_states")).rejects.toThrow(/did not answer "get_states"/);
   });
 
+  it("keeps the connection when a service is slow, and ignores its late answer", async () => {
+    let late = 0;
+    let answerLate = () => {};
+    const ha = fakeHa();
+    const factory = () => {
+      const sock = ha.factory();
+      const send = sock.send.bind(sock);
+      sock.send = (data) => {
+        const msg = JSON.parse(data) as { id: number; type: string };
+        if (msg.type !== "call_service") return send(data);
+        late = msg.id;
+        answerLate = () => sock.onmessage?.({ data: JSON.stringify({ type: "result", id: late, success: true, result: {} }) });
+      };
+      return sock;
+    };
+    const client = new HaSocket("ws://x", "good", factory, 50);
+    await expect(client.act({ domain: "light", service: "turn_on", entityIds: ["light.a"] })).rejects.toThrow(
+      "light.turn_on is taking long. It may still happen.",
+    );
+    answerLate();
+    await expect(client.command("get_states")).resolves.toEqual([]);
+    expect(ha.opened()).toBe(1);
+  });
+
   it("a late close from an old socket doesn't fail commands on the new one", async () => {
     // Socket 1 never finishes the handshake; its close arrives after socket 2 is up.
     const sockets: SocketLike[] = [];
@@ -673,5 +697,19 @@ describe("subscriptions", () => {
       ),
     ).rejects.toThrow(/closed/);
     expect(other).toBe(0);
+  });
+});
+
+describe("a connection that closes with a call on its way", () => {
+  it("says the call was sent", async () => {
+    let socket: SocketLike;
+    const ha = fakeHa();
+    const client = new HaSocket("ws://ha.test", "good", () => {
+      socket = ha.factory();
+      const send = socket.send.bind(socket);
+      socket.send = (data) => (data.includes("call_service") ? socket.onclose?.({}) : send(data));
+      return socket;
+    });
+    await expect(client.act({ domain: "automation", service: "turn_on", entityIds: ["automation.a"] })).rejects.toMatchObject({ sent: true });
   });
 });

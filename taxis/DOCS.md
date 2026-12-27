@@ -640,17 +640,21 @@ sets. Go live moves the room from yours to the Taxis one in one step:
    ticks the ones that control the same things and are started by motion, presence
    or a timer. It leaves the ones it can't be sure of unticked. Buttons and remotes
    are never switched off, so your manual controls keep working.
-3. Read **What changes**. It names what your automations look at and the Taxis one
+3. Read **What will be different**. It names what your automations look at and the Taxis one
    doesn't, such as a guest mode or a light level, and what they control that it
    won't. If one of those matters to you, set it under Parameters first.
-4. Press **Go live**.
+4. Press **Switch over**.
+
+If a Taxis automation and yours are both on, for example right after installing a
+recipe, the room is listed under **Both are on**. **Resolve** opens the same review.
 
 Your automations are switched off, not deleted, and their configuration stays as it
 is. **Hand back** switches the Taxis automation off and switches on exactly the ones
 that going live switched off.
 
 If a step fails, Taxis switches back what it had already switched and tells you what
-happened to each automation. If the app stops half-way, the page shows the hand-over
+happened to each automation. If the Taxis one can't be switched off again, yours stay
+off so the two never run together, and the page says so. If the app stops half-way, the page shows the hand-over
 as interrupted and offers **Hand back**.
 
 A room is **Blocked** when Home Assistant can't load the automation, or when

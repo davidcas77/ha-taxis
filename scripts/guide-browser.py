@@ -147,6 +147,9 @@ class GuideFixture(unittest.TestCase):
     def add_entity(self, entity_id, role, dc=None, platform="demo", members=None, name=None, area="living_room"):
         h = self.body["hierarchy"]
         h["entities"][entity_id] = {**copy.deepcopy(self.entity_base), "entityId": entity_id, "name": name or entity_id, "domain": entity_id.split(".")[0], "role": role, "deviceClass": dc, "deviceClassOverride": None, "platform": platform, "members": members or [], "areaId": area, "ownAreaId": area, "deviceId": None, "configEntryId": "fixture", "state": "off", "disabled": False, "hidden": False, "maintenance": False, "labels": [], "inRegistry": True}
+        # Taxis finds its automations by config id, which the server reads for each one.
+        if entity_id.startswith("automation."):
+            h["entities"][entity_id]["automationId"] = entity_id.split(".", 1)[1]
         if area:
             h["areas"][area]["entityIds"].append(entity_id)
 

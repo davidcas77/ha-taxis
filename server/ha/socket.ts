@@ -250,6 +250,13 @@ export function assertSubscribeCommand(type: string, payload: Record<string, unk
     throw new Error(`Refusing to send "${type}" with anything but a list of entity ids.`);
 }
 
+/** A service still running when the wait ran out. */
+export class SlowService extends Error {
+  constructor(service: string) {
+    super(`${service} is taking long. It may still happen.`);
+  }
+}
+
 // The subset of the WebSocket API this client uses, so tests can pass a fake.
 export interface SocketLike {
   readyState: number;
@@ -391,7 +398,8 @@ export class HaSocket {
         this.dropSubscriptions(conn);
         for (const p of conn.pending.values()) {
           clearTimeout(p.timer);
-          p.reject(new Error("The connection to Home Assistant closed."));
+          // `sent`: what was asked may still happen.
+          p.reject(Object.assign(new Error("The connection to Home Assistant closed."), { sent: true }));
         }
         conn.pending.clear();
       };
@@ -425,7 +433,11 @@ export class HaSocket {
     return this.send<T>(type, payload);
   }
 
-  /** Calls one of CONTROL_SERVICES. Only for a control the user pressed. */
+  /**
+   * Calls one of CONTROL_SERVICES. Only for a control the user pressed. Home
+   * Assistant answers when the service has finished, so a late answer rejects
+   * with SlowService and leaves the connection open.
+   */
   async act(action: ControlAction): Promise<void> {
     assertControlAction(action);
     const { domain, service, entityIds, data } = action;
@@ -464,6 +476,8 @@ export class HaSocket {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         conn.pending.delete(id);
+        // A slow service is not a dead connection: don't cut everything else.
+        if (type === "call_service") return reject(new SlowService(`${payload.domain}.${payload.service}`));
         conn.subs.delete(id);
         reject(new Error(`Home Assistant did not answer "${type}" within ${this.timeoutMs / 1000}s.`));
         // A connection that stops answering may be half-open: drop it so the

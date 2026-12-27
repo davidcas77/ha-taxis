@@ -26,7 +26,7 @@ import { RECIPE_AVAILABILITY, recipeHelperSpecs, recipeHouseEntities } from "./r
 import { useTaxis } from "./state.tsx";
 import { AreaRecipeConfiguration, RecipeAreaNavigation, RecipeAreaStatus } from "./recipe-wanted.tsx";
 import { PARAMETER_TAB } from "./recipe-parameter-tab.ts";
-import { RECIPE_STATUS } from "./recipe-status.ts";
+import { recipeStatusLabel } from "./recipe-status.ts";
 import { TvOccupancyApplicability } from "./tv-occupancy-applicability.tsx";
 import { RecipeHelpers } from "./recipe-helpers.tsx";
 
@@ -137,7 +137,7 @@ export function RecipeAvailability({ recipe, chosen, onChoose, chosenScope, onCh
           </button>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold">{house ? "All areas (legacy)" : area!.name}</h3>
-            {house && selected && selected.status !== "missing" && <span className="text-xs font-medium">{RECIPE_STATUS[selected.status]}</span>}
+            {house && selected && selected.status !== "missing" && <span className="text-xs font-medium">{recipeStatusLabel(selected)}</span>}
           </div>
           {!house && area && !isHouseRecipe(recipe) && <RecipeAreaStatus areaId={area.id} recipe={recipe} cell={selected} />}
           <AreaRecipeConfiguration areaId={house ? null : area!.id} recipe={isHouseRecipe(recipe) ? null : recipe}>

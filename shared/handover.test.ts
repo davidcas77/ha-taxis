@@ -14,7 +14,7 @@ const on = (entity_id: string, to = "on") => ({ trigger: "state", entity_id, to 
 const is = (entity_id: string, value: string) => ({ condition: "state", entity_id, state: value });
 const call = (action: string, entity_id: string) => ({ action, target: { entity_id } });
 
-function home(automations: Record<string, Record<string, unknown> | null>, over: Record<string, string> = {}) {
+function home(automations: Record<string, Record<string, unknown> | null>, over: Record<string, string> = {}, inRoom: string[] = [], extra: string[] = []) {
   const states = [
     state("light.study_strip", "off"),
     state("light.study_lamp", "off"),
@@ -28,6 +28,7 @@ function home(automations: Record<string, Record<string, unknown> | null>, over:
     state("input_boolean.guest_mode", "off"),
     state("input_boolean.study_pause", "off"),
     state("sensor.study_lux", "10"),
+    ...extra.map((id) => state(id, "off")),
     ...Object.entries(automations).map(([id, config]) =>
       state(`automation.${id}`, over[id] ?? (id === TAXIS ? "off" : "on"), { id, friendly_name: (config?.alias as string) ?? id }),
     ),
@@ -37,7 +38,7 @@ function home(automations: Record<string, Record<string, unknown> | null>, over:
     floors: [],
     areas: [{ area_id: "study", name: "Study" }],
     devices: [],
-    entities: states.map((s) => ({ entity_id: s.entity_id, platform: "demo" })),
+    entities: states.map((s) => ({ entity_id: s.entity_id, platform: "demo", ...(inRoom.includes(s.entity_id) ? { area_id: "study" } : {}) })),
     labels: [],
     categories: { automation: [], script: [], scene: [], helpers: [] },
     states,
@@ -177,6 +178,104 @@ describe("handoverRows", () => {
     expect(token(home(mine))).toBe(token(home(mine, { "sensor.study_lux": "900" })));
     expect(token(home(mine))).not.toBe(token(home(mine, { lights_on: "off" })));
     expect(token(home(mine))).not.toBe(token(home({ ...mine, lights_on: { ...mine.lights_on, conditions: [] } })));
+  });
+});
+
+describe("what Taxis can and can't see", () => {
+  const lights = ["light.study_strip", "light.study_lamp"];
+  const stock = (input: Record<string, unknown>) => ({ alias: "Stock", use_blueprint: { path: "homeassistant/motion_light.yaml", input } });
+
+  it("resolves the targets of someone else's blueprint", () => {
+    const input = { motion_entity: "binary_sensor.study_motion", light_target: { area_id: "study" }, no_motion_wait: 120 };
+    const [row] = rowsFor(home({ [TAXIS]: taxis(), stock: stock(input) }, {}, lights));
+    expect(row.others).toMatchObject([{ id: "stock", match: "same-job" }]);
+    expect(ids(row.others[0].shares)).toEqual(["light.study_lamp", "light.study_strip"]);
+    const [without] = rowsFor(home({ [TAXIS]: taxis(), stock: stock({ light_target: { entity_id: "light.study_strip" } }) }));
+    expect(without.others).toMatchObject([{ id: "stock", match: "unsure" }]);
+  });
+
+  it("resolves plain selector values, and warns about a blueprint in the room that reaches nothing", () => {
+    const [plain] = rowsFor(home({ [TAXIS]: taxis(), stock: stock({ rooms: ["study"] }) }, {}, lights));
+    expect(ids(plain.others[0].shares)).toEqual(["light.study_lamp", "light.study_strip"]);
+    const [blind] = rowsFor(home({ [TAXIS]: taxis(), stock: stock({ room: "somewhere" }) }, {}, ["automation.stock"]));
+    expect(blind.others).toEqual([]);
+    expect(blind.warnings).toEqual(["Taxis can't see what “Stock” controls. Check it yourself."]);
+  });
+
+  it('counts "all" as every entity of the domain', () => {
+    const off = { alias: "All off", triggers: [on("binary_sensor.study_motion", "off")], actions: [call("light.turn_off", "all")] };
+    const [row] = rowsFor(home({ [TAXIS]: taxis(), off }));
+    expect(row.others).toMatchObject([{ id: "off", match: "unsure" }]);
+    expect(ids(row.others[0].alsoControls)).toEqual(["light.hall"]);
+    const [pressed] = rowsFor(home({ [TAXIS]: taxis(), off: { ...off, triggers: [on("event.study_button")] } }));
+    expect(pressed.others).toMatchObject([{ id: "off", match: "button" }]);
+  });
+
+  it("says on the row when Home Assistant did not answer about one of its outputs", () => {
+    const input = home({ [TAXIS]: taxis(), yaml_one: null });
+    const warnings = (...unanswered: string[]) => handoverRows({ ...input, records: [], related: {}, unanswered })[0].warnings;
+    expect(warnings("light.study_strip")).toEqual(["Home Assistant didn't answer when Taxis asked what else uses these. Refresh to ask again."]);
+    expect(warnings("light.hall")).toEqual([]);
+  });
+
+  const mood = { alias: "Mood", triggers: [on("binary_sensor.study_motion")], actions: [{ action: "scene.turn_on", target: { entity_id: "scene.mood" } }] };
+  const templated = { alias: "Templated", triggers: [on("binary_sensor.study_motion")], actions: [call("light.turn_on", "{{ states.sensor | list }}")] };
+
+  it("asks Home Assistant about a scene it can't read, and counts one in the room", () => {
+    const input = home({ [TAXIS]: taxis(), mood }, {}, [], ["scene.mood"]);
+    expect(searchTargets(input)).toContain("light.study_strip");
+    expect(rowsFor(input)[0].others).toEqual([]);
+    const [asked] = rowsFor(input, [], { "light.study_strip": ["scene.mood"] });
+    expect(asked.others).toMatchObject([{ id: "mood", match: "unsure", shares: [{ entityId: "light.study_strip" }] }]);
+    const [near] = rowsFor(home({ [TAXIS]: taxis(), mood }, {}, ["scene.mood"], ["scene.mood"]));
+    expect(near.others).toMatchObject([{ id: "mood", match: "unsure", shares: [] }]);
+  });
+
+  it("names the automations in the room that stay invisible", () => {
+    const automations = Object.fromEntries([1, 2, 3, 4].map((n) => [`t${n}`, { ...templated, alias: `T${n}` }]));
+    const rooms = Object.keys(automations).map((id) => `automation.${id}`);
+    const [row] = rowsFor(home({ [TAXIS]: taxis(), ...automations }, {}, rooms));
+    expect(row.others).toEqual([]);
+    expect(row.warnings).toEqual(["Taxis can't see what “T1”, “T2”, “T3” and 1 more control. Check them yourself."]);
+    expect(rowsFor(home({ [TAXIS]: taxis(), ...automations }))[0].warnings).toEqual([]);
+  });
+
+  const FAN = "taxis_bathroom_fan_study";
+  it.each([
+    ["button", { trigger: "mqtt", topic: "zigbee2mqtt/remote/action" }],
+    ["button", { trigger: "state", entity_id: "event.study_button" }],
+    ["button", { trigger: "state", entity_id: "sensor.remote_action" }],
+    ["button", { trigger: "event.received", target: { entity_id: "event.study_button" } }],
+    ["button", { trigger: "event", event_type: "zha_event" }],
+    ["button", { trigger: "event", event_type: "hue_event" }],
+    ["unsure", { trigger: "webhook", webhook_id: "x" }],
+    ["unsure", { trigger: "mqtt", topic: "home/state" }],
+    ["same-job", { trigger: "time", at: "07:00:00" }],
+    ["same-job", { trigger: "numeric_state", entity_id: "sensor.study_lux", above: 1 }],
+    ["unsure", { trigger: "state", entity_id: "switch.wall" }],
+    ["unsure", { trigger: "state", entity_id: "input_boolean.away_mode" }],
+    ["unsure", { trigger: "state", entity_id: "binary_sensor.wall" }],
+    ["unsure", { trigger: "state", entity_id: "sensor.wall_click" }],
+    ["same-job", { trigger: "state", entity_id: "binary_sensor.study_motion" }],
+  ])("for a recipe not about lights: %s from %j", (match, trigger) => {
+    const [row] = rowsFor(
+      home(
+        {
+          [FAN]: { use_blueprint: { path: "taxis/bathroom_fan.yaml", input: { fan_entities: ["fan.study"] } } },
+          other: { triggers: [trigger], actions: [call("fan.turn_on", "fan.study")] },
+        },
+        {},
+        [],
+        ["fan.study", "sensor.remote_action", "switch.wall", "binary_sensor.wall", "sensor.wall_click"],
+      ),
+    );
+    expect(row.others.map((o) => o.match)).toEqual([match]);
+  });
+
+  it("changes the token when what the review showed changes", () => {
+    const input = home({ [TAXIS]: taxis(), yaml_one: null });
+    const token = (...used: string[]) => rowsFor(input, [], Object.fromEntries(used.map((id) => [id, ["automation.yaml_one"]])))[0].token;
+    expect(token("light.study_strip")).not.toBe(token("light.study_strip", "light.study_lamp"));
   });
 });
 

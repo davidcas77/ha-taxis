@@ -20,7 +20,7 @@ VIEWPORTS = [(1280, 800), (375, 800)]
 
 # The pages of the navigation, in order, and what each tab strip offers.
 NAV = ["Control", "Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers", "Tools", "Settings"]
-TOOLS = ["Areas", "Organize", "Recipes", "Parameters", "Health"]
+TOOLS = ["Areas", "Organize", "Recipes", "Go live", "Parameters", "Health"]
 ORGANIZE_TYPES = ["spaces", "labels", "category-automation", "category-script", "category-scene", "category-helpers",
                   "zones", "automations", "blueprints", "devices", "entities", "helpers"]
 PARAMETER_TABS = ["capabilities", "helpers", "area-codes", "house", "occupancy", "lighting", "media", "climate", "fan", "exterior", "covers", "safety"]

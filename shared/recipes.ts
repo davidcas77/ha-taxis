@@ -8,7 +8,7 @@ import { areaCodes, type NamingSettings } from "./naming.ts";
 import { entryLights, roleLights, resolve, resolveAll, resolveIn, withSeconds, type ParameterSettings } from "./parameters.ts";
 import { canonicalPeriods, DEFAULT_COMFORT_PERIODS } from "./periods.ts";
 import { planHouseModes, recipeHouseModes } from "./house-modes.ts";
-import type { Change, ChangeInput, Hierarchy } from "./types.ts";
+import type { Change, ChangeInput, EntityItem, Hierarchy } from "./types.ts";
 
 // Recipes: for each area, whether Taxis can install a recipe (an automation made
 // from a Taxis blueprint, with the helpers it needs), what is missing when it
@@ -47,7 +47,17 @@ export const ANNOUNCE_ALIAS = "Announce (Taxis)";
 export const automationIdFor = (recipe: RecipeKey, code: string) => `taxis_${recipe}_${code}`;
 
 // The entity of the automation with this config id, whatever it is called.
-export const automationEntity = (h: Hierarchy, id: string) => Object.values(h.entities).find((e) => e.automationId === id);
+// Indexed once per hierarchy: it is asked for every room and recipe.
+const byConfigId = new WeakMap<Hierarchy, Map<string, EntityItem>>();
+export function automationEntity(h: Hierarchy, id: string): EntityItem | undefined {
+  let index = byConfigId.get(h);
+  if (!index) {
+    index = new Map();
+    for (const e of Object.values(h.entities)) if (e.automationId && !index.has(e.automationId)) index.set(e.automationId, e);
+    byConfigId.set(h, index);
+  }
+  return index.get(id);
+}
 
 export const automationAlias = (areaName: string, recipe: RecipeKey) =>
   `${areaName} – ${recipe === "bathroom_fan" ? "Bathroom fan" : RECIPE_LABEL[recipe]} (Taxis)`;
