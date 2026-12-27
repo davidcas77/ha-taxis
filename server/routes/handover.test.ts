@@ -44,6 +44,8 @@ function setup() {
     stuck: new Set<string>(),
     refuse: new Set<string>(),
     applying: false,
+    // How often the automation configs were read.
+    configReads: 0,
     settings,
   };
   const raw = (): RawRegistry => {
@@ -70,6 +72,7 @@ function setup() {
       return { read: { raw: r, live: buildHierarchy(r, "now") }, cached: false };
     },
     references: async () => ({
+      reads: t.configReads++,
       notes: [],
       items: Object.entries(t.configs).map(([id, config]) => ({
         kind: "automation",
@@ -224,6 +227,23 @@ describe("POST /handover", () => {
     expect((await goLive(["automation.yaml_one"])).body.ok).toBe(true);
     expect(t.calls).toEqual(["yaml_one turn_off", `${TAXIS} turn_on`]);
     expect(t.settings.handovers()[0].stoodDown).toEqual([{ id: "automation.yaml_one", name: "automation.yaml_one" }]);
+  });
+
+  it("switches one whose YAML id has spaces", async () => {
+    const { t, goLive } = setup();
+    t.configs["study lamp"] = { ...t.configs.on_motion, id: "study lamp", alias: "D spaced" };
+    t.states["study lamp"] = "on";
+    expect((await goLive(["study lamp"])).body.ok).toBe(true);
+    expect(t.calls).toEqual(["study lamp turn_off", `${TAXIS} turn_on`]);
+  });
+
+  it("reads the configs once to go live, not again afterwards", async () => {
+    const { t, rows, post } = setup();
+    const { token } = (await rows())[0];
+    t.configReads = 0;
+    const res = await post({ action: "go-live", automationId: TAXIS, standDown: ["on_motion"], token });
+    expect(res.body).toMatchObject({ ok: true, row: { status: "live" } });
+    expect(t.configReads).toBe(1);
   });
 
   it("refuses a button, itself, an unlisted automation and an unreadable body", async () => {

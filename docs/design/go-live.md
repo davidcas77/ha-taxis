@@ -79,7 +79,19 @@ automation (its blueprint inputs that are controlled, not read).
 | `unsure`   | shares an output, started by anything else               | off      |
 
 For recipes that are not about lights, a non-button automation that shares an
-output is `same-job`: a thermostat schedule and Area climate do the same job.
+output is `same-job` when a state, numeric state, time, sun, template, motion or
+timer trigger starts it: a thermostat schedule and Area climate do the same job.
+Buttons include MQTT `.../action` topics, `event.*` and `sensor.*_action`
+entities, and device events such as `zha_event`.
+
+Someone else's blueprint is judged by its inputs, targets (area, device, floor,
+label) included. It is `unsure`, or `same-job` for a light recipe when it is
+given a motion or presence sensor.
+
+Where Taxis can't see a target (an unreadable automation, script or scene, or a
+template), it asks Home Assistant what uses the outputs, and also counts an
+unreadable script or scene in the same room. Those are `unsure`. Automations in
+the room that stay invisible are named in a warning.
 
 A disabled step or trigger counts for nothing. An automation that is already off
 is listed as already off and is not touched.

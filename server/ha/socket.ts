@@ -376,7 +376,8 @@ export class HaSocket {
         this.forget(conn);
         for (const p of conn.pending.values()) {
           clearTimeout(p.timer);
-          p.reject(new Error("The connection to Home Assistant closed."));
+          // `sent`: what was asked may still happen.
+          p.reject(Object.assign(new Error("The connection to Home Assistant closed."), { sent: true }));
         }
         conn.pending.clear();
       };

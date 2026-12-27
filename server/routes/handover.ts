@@ -32,8 +32,9 @@ function readBody(input: unknown): Body | null {
   const { standDown, token } = b;
   if (typeof token !== "string" || token.length === 0 || token.length > 64) return null;
   if (!Array.isArray(standDown) || standDown.length > MAX_STAND_DOWN || new Set(standDown).size !== standDown.length) return null;
-  // A config id, or the entity id of an automation that has none.
-  if (!standDown.every((id): id is string => typeof id === "string" && /^(automation\.[a-z0-9_]{1,255}|[A-Za-z0-9_-]{1,255})$/.test(id))) return null;
+  // A config id (in YAML it can be any text), or the entity id of an automation that has none.
+  // Whether it is one the row lists is the real check.
+  if (!standDown.every((id): id is string => typeof id === "string" && /^[^\x00-\x1f\x7f]{1,255}$/.test(id))) return null;
   return { action: "go-live", automationId: b.automationId, standDown, token };
 }
 
@@ -41,9 +42,10 @@ export function handoverRoutes(ctx: AppContext): Hono {
   const { reader, settings, changes, ha, rest, target } = ctx;
   const app = new Hono();
 
-  async function gather(refresh: boolean) {
+  // `known`: configs already read, when nothing since can have changed them.
+  async function gather(refresh: boolean, known?: Awaited<ReturnType<typeof reader.references>>) {
     const { read } = await reader.read(refresh);
-    const references = await reader.references(read, refresh);
+    const references = known ?? (await reader.references(read, refresh));
     const input = {
       snapshot: healthSnapshot(read.raw, read.live, references, null),
       inventory: settings.inventory(),
@@ -54,9 +56,10 @@ export function handoverRoutes(ctx: AppContext): Hono {
     };
     const related: Record<string, string[]> = {};
     await mapLimit(searchTargets(input), 6, async (id) => {
-      related[id] = (await searchRelated(ha!, id)).automation ?? [];
+      const found = await searchRelated(ha!, id);
+      related[id] = [...(found.automation ?? []), ...(found.script ?? []), ...(found.scene ?? [])];
     });
-    return { rows: handoverRows({ ...input, records: settings.handovers(), related }), fetchedAt: read.live.fetchedAt };
+    return { rows: handoverRows({ ...input, records: settings.handovers(), related }), fetchedAt: read.live.fetchedAt, references };
   }
 
   app.get("/handover", async (c) => {
@@ -86,7 +89,7 @@ export function handoverRoutes(ctx: AppContext): Hono {
     };
     let wrote = false;
     try {
-      const { rows } = await gather(true);
+      const { rows, references } = await gather(true);
       const row = rows.find((r) => r.automationId === body.automationId);
       if (!row) return no("Taxis has no automation with that id any more. Reload the page.", 404);
       const record = settings.handovers().find((r) => r.automationId === row.automationId) ?? null;
@@ -124,11 +127,12 @@ export function handoverRoutes(ctx: AppContext): Hono {
 
       let after: HandoverRow | null = null;
       wrote = false;
-      reader.invalidate();
       try {
-        await reader.readAfterApply();
-        after = (await gather(false)).rows.find((r) => r.automationId === row.automationId) ?? null;
+        // Switching changes no config: read the registries and states again, and keep the configs.
+        await reader.read(true);
+        after = (await gather(false, references)).rows.find((r) => r.automationId === row.automationId) ?? null;
       } catch (e) {
+        reader.invalidate();
         ctx.logger.warn(`Reading Home Assistant after the hand-over failed: ${ctx.errorText(e)}`);
       }
       return result.ok

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { ControlAction } from "../ha/socket.ts";
+import { SlowService, type ControlAction } from "../ha/socket.ts";
 import type { RawRegistry } from "../model/hierarchy.ts";
 import { switchAutomation, type SwitchIO } from "./switch-automation.ts";
 
@@ -39,6 +39,16 @@ describe("switchAutomation", () => {
     const t = fake("on", false);
     expect(await switchAutomation(t.io, "17", "A", false)).toMatchObject({ ok: false, wrote: true, state: "on" });
     expect(t.sleeps).toBe(9);
+  });
+
+  it("marks a call that may still happen", async () => {
+    const t = fake("on", false);
+    for (const error of [new SlowService("automation.turn_off"), Object.assign(new Error("closed"), { sent: true })]) {
+      t.act.mockRejectedValueOnce(error);
+      expect(await switchAutomation(t.io, "17", "A", false)).toMatchObject({ ok: false, late: true });
+    }
+    t.act.mockRejectedValueOnce(new Error("refused"));
+    expect((await switchAutomation(t.io, "17", "A", false)).late).toBeUndefined();
   });
 
   it("goes by the state when the call itself fails", async () => {

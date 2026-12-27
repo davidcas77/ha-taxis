@@ -570,3 +570,17 @@ describe("the control table", () => {
     expect(() => assertControlAction(call(name, data))).toThrow(/Refusing/);
   });
 });
+
+describe("a connection that closes with a call on its way", () => {
+  it("says the call was sent", async () => {
+    let socket: SocketLike;
+    const ha = fakeHa();
+    const client = new HaSocket("ws://ha.test", "good", () => {
+      socket = ha.factory();
+      const send = socket.send.bind(socket);
+      socket.send = (data) => (data.includes("call_service") ? socket.onclose?.({}) : send(data));
+      return socket;
+    });
+    await expect(client.act({ domain: "automation", service: "turn_on", entityIds: ["automation.a"] })).rejects.toMatchObject({ sent: true });
+  });
+});
