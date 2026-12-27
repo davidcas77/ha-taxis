@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { suggestAreaPlacement, suggestEntityArea } from "./area-suggestion.ts";
+import { suggestAreaPlacement, suggestedThings, suggestEntityArea } from "./area-suggestion.ts";
+import type { Hierarchy } from "./types.ts";
 
 const areas = [
   { id: "bed", name: "Bedroom" },
@@ -63,5 +64,38 @@ describe("area placement evidence", () => {
     const greek = [{ id: "bibliothiki", name: "Βιβλιοθήκη" }];
     expect(suggestAreaPlacement({ entityId: "light.bibliothiki_rack" }, greek)).toMatchObject({ kind: "suggestion", areaId: "bibliothiki" });
     expect(suggestAreaPlacement({ deviceName: "Library desk" }, greek)).toEqual({ kind: "none" });
+  });
+});
+
+describe("counting what can be suggested", () => {
+  const entity = (entityId: string, name: string, extra = {}) => ({ entityId, name, deviceId: null, inRegistry: true, needsOwnName: false, ...extra });
+  // Named by its device: only the Devices tab can place it.
+  const part = (entityId: string, deviceId: string) => entity(entityId, "Channel", { deviceId, needsOwnName: true });
+  const h = {
+    areas: { hall: { id: "hall", name: "Hall" } },
+    devices: {
+      named: { id: "named", name: "Hall relay", areaId: null, disabled: false },
+      plain: { id: "plain", name: "Relay", areaId: null, disabled: false },
+    },
+    entities: {
+      "light.a": part("light.a", "named"),
+      "light.b": part("light.b", "named"),
+      "light.c": part("light.c", "plain"),
+      "light.d": entity("light.d", "Hall lamp"),
+      "light.e": entity("light.e", "Hall strip"),
+      // Neither tab can.
+      "light.f": entity("light.f", "Hall spot", { inRegistry: false }),
+    },
+  } as unknown as Hierarchy;
+
+  it("counts each device once, and each entity without one", () => {
+    expect(suggestedThings(h, ["light.a", "light.b", "light.c", "light.d", "light.f", "light.gone"])).toMatchObject({ total: 4, suggested: 2 });
+  });
+
+  it("opens the tab that offers most, else the one with something in it", () => {
+    expect(suggestedThings(h, ["light.a", "light.d"]).tab).toBe("devices");
+    expect(suggestedThings(h, ["light.a", "light.d", "light.e"]).tab).toBe("entities");
+    expect(suggestedThings(h, ["light.c"])).toEqual({ total: 1, suggested: 0, tab: "devices" });
+    expect(suggestedThings(h, ["light.f"])).toEqual({ total: 1, suggested: 0, tab: "entities" });
   });
 });

@@ -13,7 +13,7 @@ import {
   type InventorySettings,
 } from "./inventory.ts";
 import { roleLights, type ParameterSettings, type resolveAll } from "./parameters.ts";
-import { automationIdFor, pendingAutomation, type RecipeCell, type RecipeInstalled } from "./recipes.ts";
+import { automationEntity, automationIdFor, pendingAutomation, type RecipeCell, type RecipeInstalled } from "./recipes.ts";
 import type { AreaNode, Change, EntityItem, Hierarchy } from "./types.ts";
 
 export const ROOM_AUTOMATIONS = [
@@ -300,7 +300,7 @@ export function assessRoomAutomations(context: Assessment): RoomAutomation[] {
     choice?.goals.includes("exterior") ||
     Boolean(tests?.exterior_lights) ||
     Boolean(installationOf("exterior_lights")) ||
-    (installed === null && Object.hasOwn(h.entities, `automation.${exteriorId}`)) ||
+    (installed === null && automationEntity(h, exteriorId) !== undefined) ||
     pendingAutomation(context.changes, exteriorId) ||
     context.changes.some((change) => change.kind === "automation" && change.after.area_id === area.id && change.after.recipe === "exterior_lights");
   const applicable = ROOM_AUTOMATIONS.filter(({ key }) => key !== "exterior_lights" || showExterior);
@@ -316,7 +316,7 @@ export function assessRoomAutomations(context: Assessment): RoomAutomation[] {
     const recipeKeys: AreaRecipeKey[] = occupancy && key !== "occupancy" ? ["occupancy", key] : [key];
     const nativeId = automationIdFor(key, code);
     const native = installationOf(key);
-    const live = h.entities[`automation.${nativeId}`];
+    const live = automationEntity(h, nativeId);
     const runtime =
       live?.disabled || live?.state === "off"
         ? "disabled"
@@ -326,7 +326,7 @@ export function assessRoomAutomations(context: Assessment): RoomAutomation[] {
             ? "unavailable"
             : "unknown";
     const recipes = recipeKeys.map((recipe): GuideRecipe => {
-      const entity = h.entities[`automation.${automationIdFor(recipe, code)}`];
+      const entity = automationEntity(h, automationIdFor(recipe, code));
       return { key: recipe, cell: cells.get(recipe) ?? null, enabled: entity?.state === "on" && !entity.disabled };
     });
     const inactiveRecipes = recipes

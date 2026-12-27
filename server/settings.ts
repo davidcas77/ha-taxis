@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_GENERAL, validateGeneral, type GeneralSettings } from "../shared/general-settings.ts";
 import { RECIPE_KEYS, isHouseRecipe, type AreaRecipeKey } from "../shared/blueprints.ts";
+import type { HandoverEntry, HandoverRecord } from "../shared/handover.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { EMPTY_GUIDE, validateGuide, type GuideSettings } from "../shared/guide.ts";
 import { DEFAULT_JEV, isJevKey, validateJev, type JevSettings, type JevView } from "../shared/jev.ts";
@@ -68,6 +69,7 @@ import {
   type NamingSettings,
 } from "../shared/naming.ts";
 import type { Hierarchy } from "../shared/types.ts";
+import { MAX_FAVOURITES, type PanelSettings } from "../shared/panel.ts";
 
 // App settings, one JSON value per key in SQLite: naming, the naming
 // suggestions the user ignored, groups, the capability inventory, the recipe parameters and the optional AI.
@@ -117,6 +119,20 @@ export function settingsStore(db: DatabaseSync) {
     },
     saveNamingIgnores(s: NamingIgnores): void {
       put.run("namingIgnores", JSON.stringify(s));
+    },
+    panel(): PanelSettings {
+      const row = get.get("panel") as { value: string } | undefined;
+      if (!row) return { favourites: [] };
+      try {
+        // Same as groups: validate again in case the row was edited by hand.
+        const checked = validatePanel(JSON.parse(row.value));
+        return checked.ok ? checked.value : { favourites: [] };
+      } catch {
+        return { favourites: [] };
+      }
+    },
+    savePanel(s: PanelSettings): void {
+      put.run("panel", JSON.stringify(s));
     },
     groups(): GroupSettings {
       const row = get.get("groups") as { value: string } | undefined;
@@ -172,6 +188,18 @@ export function settingsStore(db: DatabaseSync) {
     },
     saveGuide(s: GuideSettings): void {
       put.run("guide", JSON.stringify(s));
+    },
+    // What "Go live" switched, to switch it back (shared/handover.ts).
+    handovers(): HandoverRecord[] {
+      const row = get.get("handovers") as { value: string } | undefined;
+      try {
+        return readHandovers(row ? JSON.parse(row.value) : []);
+      } catch {
+        return [];
+      }
+    },
+    saveHandovers(records: HandoverRecord[]): void {
+      put.run("handovers", JSON.stringify(records));
     },
     jev(): JevSettings {
       const row = get.get("jev") as { value: string } | undefined;
@@ -262,6 +290,21 @@ export function settingsStore(db: DatabaseSync) {
 
 // Null when the settings are usable; otherwise what's wrong, in words.
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+// The hand-over records as stored. One that isn't readable is left out; the others stay.
+export function readHandovers(input: unknown): HandoverRecord[] {
+  const entry = (v: unknown): v is HandoverEntry => isRecord(v) && typeof v.id === "string" && typeof v.name === "string";
+  return (Array.isArray(input) ? input : []).filter(
+    (r): r is HandoverRecord =>
+      isRecord(r) &&
+      typeof r.automationId === "string" &&
+      typeof r.name === "string" &&
+      (r.state === "switching" || r.state === "live") &&
+      typeof r.at === "string" &&
+      Array.isArray(r.stoodDown) &&
+      r.stoodDown.every(entry),
+  );
+}
 
 // areaIds: the areas Home Assistant has; codes for any other id are dropped.
 export function validateNaming(
@@ -662,4 +705,15 @@ export function validateAi(input: unknown): { ok: true; value: AiSettings; key?:
     prices: Object.fromEntries(priceEntries),
   };
   return key === undefined ? { ok: true, value } : { ok: true, value, key };
+}
+
+// The control panel's favourites: entity ids in the user's order. Ids Home
+// Assistant no longer has are kept; the panel skips them.
+export function validatePanel(input: unknown): { ok: true; value: PanelSettings } | { ok: false; error: string } {
+  const favourites = input && typeof input === "object" ? (input as { favourites?: unknown }).favourites : undefined;
+  if (!Array.isArray(favourites) || !favourites.every((id) => typeof id === "string" && id.length <= 255 && INVENTORY_ENTITY_ID.test(id)))
+    return { ok: false, error: "The favourites weren't readable." };
+  const unique = [...new Set(favourites as string[])];
+  if (unique.length > MAX_FAVOURITES) return { ok: false, error: `There is room for ${MAX_FAVOURITES} favourites.` };
+  return { ok: true, value: { favourites: unique } };
 }

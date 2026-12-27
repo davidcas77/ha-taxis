@@ -199,7 +199,7 @@ class MotionLightBrowser(unittest.TestCase):
 
         self.page.route("**/api/health/home-motion-light", monitor_status)
         self.page.clock.install()
-        self.page.goto(f"{BASE}/")
+        self.page.goto(f"{BASE}/#guide")
         health = self.page.get_by_role("region", name="What needs attention")
         error = health.get_by_text("Could not read the motion and light monitor. Retrying in 30 seconds.", exact=True)
         expect(error).to_be_visible()
@@ -255,7 +255,7 @@ class MotionLightBrowser(unittest.TestCase):
                   "until": END, "from": "2026-03-07T10:00:00.000Z", "observation": observation(pattern=False),
                   "rotation": {**found["rotation"], "pairPosition": 2}}
         status.update(snapshot=latest, finding=found, lastAttemptAt="2026-03-08T10:00:00.000Z")
-        self.page.goto(f"{BASE}/")
+        self.page.goto(f"{BASE}/#guide")
         health = self.page.get_by_role("region", name="What needs attention")
         health.get_by_text("Motion and light monitor", exact=True).click()
         monitor = health.locator("details").filter(has=self.page.get_by_text("Motion and light monitor", exact=True))

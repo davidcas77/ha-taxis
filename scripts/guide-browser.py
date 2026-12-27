@@ -147,6 +147,9 @@ class GuideFixture(unittest.TestCase):
     def add_entity(self, entity_id, role, dc=None, platform="demo", members=None, name=None, area="living_room"):
         h = self.body["hierarchy"]
         h["entities"][entity_id] = {**copy.deepcopy(self.entity_base), "entityId": entity_id, "name": name or entity_id, "domain": entity_id.split(".")[0], "role": role, "deviceClass": dc, "deviceClassOverride": None, "platform": platform, "members": members or [], "areaId": area, "ownAreaId": area, "deviceId": None, "configEntryId": "fixture", "state": "off", "disabled": False, "hidden": False, "maintenance": False, "labels": [], "inRegistry": True}
+        # Taxis finds its automations by config id, which the server reads for each one.
+        if entity_id.startswith("automation."):
+            h["entities"][entity_id]["automationId"] = entity_id.split(".", 1)[1]
         if area:
             h["areas"][area]["entityIds"].append(entity_id)
 
@@ -287,7 +290,7 @@ class GuideRegression(GuideFixture):
         equipment.get_by_text("Room type and saved outcomes", exact=True).click()
         equipment.get_by_role("button", name="Organize equipment only", exact=True).click()
         expect(equipment.get_by_text("Equipment organized", exact=True)).to_be_visible()
-        self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Home", exact=True).click()
+        self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Overview", exact=True).click()
         self.page.get_by_role("button", name=re.compile(r"^Resume Living room$", re.I)).click()
         expect(equipment.get_by_text("Equipment organized", exact=True)).to_be_visible()
         self.assertEqual(self.prefs["areas"]["living_room"]["goals"], [])
@@ -484,7 +487,7 @@ class GuideRegression(GuideFixture):
         checks.get_by_role("button", name="Save room test record", exact=True).click()
         expect(checks.get_by_text("Tested by you for the current configuration.", exact=True)).to_be_visible()
         self.assertIn("motion_lights", self.prefs["automationTests"]["living_room"])
-        self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Home", exact=True).click()
+        self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Overview", exact=True).click()
         self.page.get_by_role("button", name=re.compile(r"^Resume Living room$", re.I)).click()
         expect(checks.get_by_text("Tested by you for the current configuration.", exact=True)).to_be_visible()
         checks.get_by_role("button", name="Adjust lights or duration", exact=True).click()

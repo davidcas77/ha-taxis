@@ -2,7 +2,7 @@ import { recipeWanted } from "./inventory.ts";
 import { helperExclusions, hasPendingChange, planHelpers, type HelperKey, type HelperRow } from "./helpers.ts";
 import { areaInventory, areaChoice, defaultCapability, INVENTORY_AREA_ID, type Capability, type InventorySettings } from "./inventory.ts";
 import { areaCodes, type NamingSettings } from "./naming.ts";
-import { automationIdFor, planRecipes, type RecipeCell, type RecipeInstalled } from "./recipes.ts";
+import { automationEntity, automationIdFor, planRecipes, type RecipeCell, type RecipeInstalled } from "./recipes.ts";
 import { blueprintForRecipe, type AreaRecipeKey } from "./blueprints.ts";
 import { resolveAll, roleLights, type ParameterSettings } from "./parameters.ts";
 import type { Change, Hierarchy } from "./types.ts";
@@ -466,8 +466,8 @@ export function assessHouse(
           key,
           cell: cells.get(key) ?? null,
           enabled:
-            h.entities[`automation.${automationIdFor(key, codes[area.id].code)}`]?.state === "on" &&
-            !h.entities[`automation.${automationIdFor(key, codes[area.id].code)}`]?.disabled,
+            automationEntity(h, automationIdFor(key, codes[area.id].code))?.state === "on" &&
+            !automationEntity(h, automationIdFor(key, codes[area.id].code))?.disabled,
         }));
       let stage: GuideStage = "test";
       if (!choice) stage = "choose";

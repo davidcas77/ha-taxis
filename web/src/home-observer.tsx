@@ -31,7 +31,7 @@ export function HomeObserverSettings({ jevVersion }: { jevVersion: number }) {
           Local Home monitor
         </h2>
         <p className="max-w-[72ch] text-[13px] text-muted">
-          While the supervised Taxis app runs, check sensor reporting and helper membership about once an hour. Home shows what changed since the previous
+          While the supervised Taxis app runs, check sensor reporting and helper membership about once an hour. Overview shows what changed since the previous
           check. This works without an AI provider and only reads from Home Assistant.
         </p>
         {settings?.ok && settings.available && (

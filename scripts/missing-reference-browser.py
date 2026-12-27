@@ -139,7 +139,7 @@ class MissingReferenceBrowser(unittest.TestCase):
 
     def test_home_and_health_explain_offline_contact_and_find_both_rules(self):
         self.install_fixture()
-        self.page.goto(BASE + "/", wait_until="domcontentloaded")
+        self.page.goto(BASE + "/#guide", wait_until="domcontentloaded")
         health = self.page.get_by_role("region", name="What needs attention")
         expect(health.get_by_role("heading", name=re.compile("Workshop.*missing"))).to_have_count(1)
         health.get_by_text("Compare replacement options", exact=True).click()

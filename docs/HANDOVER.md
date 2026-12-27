@@ -28,7 +28,9 @@ give advice; neither can change anything.
 
 Hard rules that hold everywhere:
 
-- Taxis **never calls a service itself**, **never deletes a device or an entity**,
+- Taxis **calls a service only when a user presses a control**, through `act()` and its own
+  fixed list ([design/control-panel.md](design/control-panel.md); David, 2026-12-27; before
+  that it never called one). It **never deletes a device or an entity**,
   and deletes floors, areas, labels and categories **only when the user asks,
   through the change list**. The WebSocket and REST commands it may send are an
   allowlist (`server/ha/socket.ts`, `server/ha/rest.ts`); tests fail if one is
@@ -44,7 +46,9 @@ Hard rules that hold everywhere:
   (no health check, no watchdog). Dev mode accepts any peer.
 - Everything it creates is an ordinary HA object (helper, group, blueprint,
   automation). If Taxis is stopped or removed the house behaves the same.
-- Every write goes through the **change list**, after confirmation; Taxis does not make a backup.
+- Every write goes through the **change list** or a direct edit, after confirmation; Taxis does not make a backup.
+  The one other write is **Go live / Hand back** ([design/go-live.md](design/go-live.md)): after its own review it
+  switches the user's automations off and the Taxis one on, or back.
 - **No secrets in the browser, the repo, logs or responses.** The AI key, the Jev
   key and the HA token stay server-side and every outbound error goes through a
   redactor. A saved AI key is never carried to a different address: changing the
@@ -321,10 +325,10 @@ template `binary_sensor.taxis_occupied` over it.
 | house_presence, battery_low, unavailable_watch                                                              | house, an automation `taxis_<recipe>_house`                       | `house_presence.yaml`, `battery_low.yaml`, `unavailable_watch.yaml` | `planHouseRecipes`                 |
 
 Automations from blueprints are meant to be tried one at a time. **Check this before
-saying it again:** nothing in Apply turns a new automation off (it would take a service
-call, which Taxis never makes, or an `initial_state` that a restart would apply again),
+saying it again:** nothing in Apply turns a new automation off,
 and the tests expect the automation to be `on` once installed. The blueprints are written
-so that a restart never fires an action; the user turns a recipe off in Home Assistant.
+so that a restart never fires an action. The user switches a recipe on or off in Home Assistant,
+with Go live, or on the control panel.
 
 **Button actions** (`shared/button-actions.ts`, tested in its `.test.ts`):
 

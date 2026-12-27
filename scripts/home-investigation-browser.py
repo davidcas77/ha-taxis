@@ -164,7 +164,7 @@ class HomeInvestigationBrowser(unittest.TestCase):
                 "evidenceLinks": [link, helper, automation],
             },
         }))
-        self.page.goto(BASE + "/")
+        self.page.goto(BASE + "/#guide")
         investigation = self.page.get_by_role("region", name="Home investigation", exact=True)
         expect(investigation.get_by_role("heading", name="Check the sample bridge first")).to_be_visible()
         expect(investigation).to_contain_text("2 inputs · 1 group · 2 automations · 2 rooms")
@@ -180,7 +180,7 @@ class HomeInvestigationBrowser(unittest.TestCase):
             trace.screenshot(path=screenshot_dir() / "home-investigation-retained-trace-mobile.png")
         trace.get_by_role("button", name="Kitchen motion light").click()
         expect(self.page).to_have_url(BASE + "/#organize/automations/automation.kitchen_motion_light")
-        self.page.goto(BASE + "/")
+        self.page.goto(BASE + "/#guide")
         investigation.get_by_text("Show connected evidence").click()
         expect(investigation.get_by_role("button", name="Affected inputs")).to_have_count(2)
         if os.environ.get("TAXIS_SCREENSHOT_DIR"):
@@ -284,7 +284,7 @@ class HomeInvestigationBrowser(unittest.TestCase):
         }
         self.page.route("**/api/health/home-investigation", lambda route: route.fulfill(json=evidence))
         self.page.clock.install()
-        self.page.goto(BASE + "/")
+        self.page.goto(BASE + "/#guide")
         panel = self.page.get_by_role("region", name="Home investigation", exact=True)
         expect(panel).to_contain_text("Jev-assisted ranking")
         expect(panel).to_contain_text("Ranked by Jev from verified local evidence")

@@ -24,6 +24,12 @@ const naming = { ...DEFAULT_NAMING, areaCodes: { living_room: "living" } };
 const guide = (goals: GuideGoal[] = ["lighting"]) => ({
   areas: { living_room: { profile: "living" as const, goals } },
 });
+// Home Assistant names an automation from its alias, not from its config id.
+const automationIds: Record<string, string> = {
+  "automation.living_room_occupancy_taxis": "taxis_occupancy_living",
+  "automation.living_room_exterior_lights_taxis": "taxis_exterior_lights_living",
+};
+
 function house() {
   const raw: RawRegistry = {
     config: { location_name: "Guide test house" },
@@ -35,7 +41,13 @@ function house() {
     states: [],
   };
   const add = (id: string, platform: string, dc?: string, members?: string[], state = "off") => {
-    raw.entities.push({ entity_id: id, platform, area_id: "living_room", config_entry_id: "fixture", unique_id: id });
+    raw.entities.push({
+      entity_id: id,
+      platform,
+      area_id: "living_room",
+      config_entry_id: "fixture",
+      unique_id: platform === "automation" ? (automationIds[id] ?? id) : id,
+    });
     raw.states.push({ entity_id: id, state, attributes: { device_class: dc, entity_id: members } });
   };
   add("light.living_ceiling", "demo");
@@ -186,7 +198,7 @@ describe("house readiness", () => {
     fixture.add("timer.living_hold", "timer", undefined, undefined, "idle");
     fixture.add("input_boolean.living_paused", "input_boolean");
     fixture.add("binary_sensor.living_occupied", "template", "occupancy");
-    fixture.add("automation.taxis_occupancy_living", "automation");
+    fixture.add("automation.living_room_occupancy_taxis", "automation");
     const h = fixture.get();
     const initial = planRecipes(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, NOTHING_INSTALLED, []).find((cell) => cell.recipe === "occupancy")!;
     const fields = initial.inputs.find((input) => input.kind === "automation")!.fields!;
@@ -199,7 +211,7 @@ describe("house readiness", () => {
     const off = assessHouse(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, guide(["occupancy"]), installed, [])[0];
     expect(off.recipes[0].cell?.status).toBe("installed");
     expect(off.stage).toBe("check");
-    h.entities["automation.taxis_occupancy_living"].state = "on";
+    h.entities["automation.living_room_occupancy_taxis"].state = "on";
     expect(assessHouse(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, guide(["occupancy"]), installed, [])[0].stage).toBe("test");
     const ready = assessHouse(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, guide(["occupancy"]), installed, [])[0];
     const testedGuide = {
@@ -221,12 +233,12 @@ describe("house readiness", () => {
     h.fetchedAt = "later";
     h.entities["binary_sensor.living_pir"].state = "on";
     expect(assessHouse(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, testedGuide, installed, [])[0].stage).toBe("tested");
-    h.entities["automation.taxis_occupancy_living"].state = "off";
+    h.entities["automation.living_room_occupancy_taxis"].state = "off";
     expect(assessHouse(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, testedGuide, installed, [])[0]).toMatchObject({
       stage: "check",
       testCurrent: false,
     });
-    h.entities["automation.taxis_occupancy_living"].state = "on";
+    h.entities["automation.living_room_occupancy_taxis"].state = "on";
     h.entities["binary_sensor.living_pir"].deviceId = "replacement_sensor";
     const changed = assessHouse(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, testedGuide, installed, [])[0];
     expect(changed.configuration).not.toBe(ready.configuration);
@@ -420,6 +432,11 @@ describe("independent room automation records", () => {
     expect(read(cooling)).toMatchObject({ totalRequired: 1, readyRequired: 0, stage: "equipment" });
   });
 
+  it("finds an installed exterior automation by its config id while the recipes can't be read", () => {
+    const fixture = house();
+    fixture.add("automation.living_room_exterior_lights_taxis", "automation");
+    expect(record(room(fixture.get(), EMPTY_INVENTORY, EMPTY_GUIDE, null), "exterior_lights")).toBeDefined();
+  });
   it("offers outdoor lighting for exterior areas and preserves existing indoor work", () => {
     const h = house().get();
     expect(room(h, EMPTY_INVENTORY, EMPTY_GUIDE).automations.some(({ key }) => key === "exterior_lights")).toBe(false);
@@ -454,7 +471,7 @@ describe("independent room automation records", () => {
     fixture.add("timer.living_hold", "timer", undefined, undefined, "idle");
     fixture.add("input_boolean.living_paused", "input_boolean");
     fixture.add("binary_sensor.living_occupied", "template", "occupancy");
-    fixture.add("automation.taxis_occupancy_living", "automation");
+    fixture.add("automation.living_room_occupancy_taxis", "automation");
     const h = fixture.get();
     const initial = planRecipes(h, EMPTY_INVENTORY, naming, EMPTY_PARAMETERS, NOTHING_INSTALLED, []).find((cell) => cell.recipe === "occupancy")!;
     const fields = initial.inputs.find((input) => input.kind === "automation")!.fields!;
@@ -467,7 +484,7 @@ describe("independent room automation records", () => {
     const off = record(room(h, EMPTY_INVENTORY, guide(["occupancy", "ventilation"]), installed), "occupancy");
     expect(off).toMatchObject({ configured: true, installed: true, runtime: "disabled", stage: "check", testCurrent: false });
     expect(record(room(h, EMPTY_INVENTORY, guide(["occupancy"]), null), "occupancy")).toMatchObject({ configured: null, installed: null, stage: "unread" });
-    h.entities["automation.taxis_occupancy_living"].state = "on";
+    h.entities["automation.living_room_occupancy_taxis"].state = "on";
     const ready = record(room(h, EMPTY_INVENTORY, guide(["occupancy", "ventilation"]), installed), "occupancy");
     expect(ready).toMatchObject({ configured: true, installed: true, runtime: "enabled", stage: "test", testCurrent: false });
     const test = {

@@ -14,10 +14,12 @@ import {
   buildMockRegistry,
   handleMock,
   handleMockRest,
+  mockEntitySubscription,
   withHealthDemo,
   withRecipeDemo,
   withSmartDemo,
   withButtonDemo,
+  withControlDemo,
   withDiagnosticsDemo,
   withIntegrationOutageDemo,
   withMotionObservationDemo,
@@ -27,6 +29,11 @@ const PORT = Number(process.env.MOCK_HA_PORT ?? 8124);
 const TOKEN = "mock";
 const registry = withIntegrationOutageDemo(withDiagnosticsDemo(withButtonDemo(withSmartDemo(withHealthDemo(withRecipeDemo(buildMockRegistry()))))));
 if (process.env.MOCK_HA_MOTION_OBSERVATION === "1") withMotionObservationDemo(registry);
+if (process.env.MOCK_HA_CONTROL === "1") withControlDemo(registry);
+
+// Every open subscribe_entities subscription, told after each command what changed.
+const subscriptions = new Set<() => void>();
+const pushChanges = () => subscriptions.forEach((push) => push());
 
 // REST and WebSocket share one port, like HA.
 const server = createServer((req, res) => {
@@ -51,12 +58,20 @@ const server = createServer((req, res) => {
     const reply = handleMockRest(registry, method, path.startsWith("/api/history/period/") ? url : path, body);
     if (method !== "GET") console.log(`write ${method} ${path} -> ${reply.status} ${raw}`);
     send(reply.status, reply.body);
+    pushChanges();
   });
 });
 
 const wss = new WebSocketServer({ server, path: "/api/websocket" });
 wss.on("connection", (socket) => {
   let authed = false;
+  const mine = new Map<number, () => void>();
+  const unsubscribe = (id: number) => {
+    const push = mine.get(id);
+    if (push) subscriptions.delete(push);
+    return mine.delete(id);
+  };
+  socket.on("close", () => [...mine.keys()].forEach(unsubscribe));
   socket.send(JSON.stringify({ type: "auth_required", ha_version: registry.config.version }));
   socket.on("message", (data) => {
     const msg = JSON.parse(String(data)) as { type: string; id?: number; access_token?: string } & Record<string, unknown>;
@@ -68,6 +83,20 @@ wss.on("connection", (socket) => {
     }
     if (!authed) return;
     const { id, type, ...payload } = msg;
+    const result = (success: boolean) => socket.send(JSON.stringify({ id, type: "result", success, result: null }));
+    if (type === "subscribe_entities") {
+      const subscription = mockEntitySubscription(registry, payload.entity_ids as string[] | undefined);
+      const push = () => {
+        const event = subscription.next();
+        if (event) socket.send(JSON.stringify({ id, type: "event", event }));
+      };
+      mine.set(id!, push);
+      subscriptions.add(push);
+      result(true);
+      push();
+      return;
+    }
+    if (type === "unsubscribe_events") return result(unsubscribe(Number(payload.subscription)));
     const reply = handleMock(registry, type, payload);
     const reads = [
       "get_states",
@@ -88,6 +117,7 @@ wss.on("connection", (socket) => {
           : { id, type: "result", success: false, error: { code: "invalid_info", message: reply.message } },
       ),
     );
+    pushChanges();
   });
 });
 server.listen({ port: PORT, host: process.env.MOCK_HA_HOST }, () =>

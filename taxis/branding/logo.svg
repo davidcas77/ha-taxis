@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="250" height="100" viewBox="0 0 250 100">
+<!-- The mark is the Lucide "Layers" icon (ISC licence, https://lucide.dev), as in the app header. -->
+  <g transform="translate(16 18) scale(2.66667)" fill="none" stroke="#10708a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/>
+    <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/>
+    <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>
+  </g>
+  <text x="92" y="67" font-family="Segoe UI, system-ui, sans-serif" font-size="50" font-weight="600" fill="#73828c" textLength="142" lengthAdjust="spacingAndGlyphs">Taxis</text>
+</svg>

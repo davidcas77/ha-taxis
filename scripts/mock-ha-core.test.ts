@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildMockRegistry, containsEntityId, handleMock, handleMockRest, withButtonDemo, withSmartDemo } from "./mock-ha-core.ts";
+import { buildMockRegistry, containsEntityId, handleMock, handleMockRest, mockEntitySubscription, withButtonDemo, withSmartDemo } from "./mock-ha-core.ts";
 import { discoverButtons } from "../server/buttons/discovery.ts";
 import { buildHierarchy, type RawConfigEntry } from "../server/model/hierarchy.ts";
 import { diagnose } from "../shared/entity-diagnosis.ts";
@@ -91,13 +91,19 @@ describe("renaming an entity", () => {
     const home = buildMockRegistry();
     expect(fails(home, "config/entity_registry/update", { entity_id: "light.desk", new_entity_id: "Light.Desk", name: "X" })).toBeTruthy();
     expect(fails(home, "config/entity_registry/update", { entity_id: "light.desk", new_entity_id: "switch.desk" })).toMatch(/same domain/);
-    expect(fails(home, "config/entity_registry/update", { entity_id: "light.desk", new_entity_id: "light.living_lamp" })).toBe("Entity with this ID is already registered");
+    expect(fails(home, "config/entity_registry/update", { entity_id: "light.desk", new_entity_id: "light.living_lamp" })).toBe(
+      "Entity with this ID is already registered",
+    );
     expect(home.entities.find((e) => e.entity_id === "light.desk")!.name).toBeUndefined();
   });
 
   it("can rename and edit other fields in one call", () => {
     const home = buildMockRegistry();
-    const res = ok<{ entity_entry: { entity_id: string; name: string } }>(home, "config/entity_registry/update", { entity_id: "light.desk", new_entity_id: "light.study_desk", name: "Study desk" });
+    const res = ok<{ entity_entry: { entity_id: string; name: string } }>(home, "config/entity_registry/update", {
+      entity_id: "light.desk",
+      new_entity_id: "light.study_desk",
+      name: "Study desk",
+    });
     expect(res.entity_entry).toMatchObject({ entity_id: "light.study_desk", name: "Study desk" });
     expect(home.states.find((s) => s.entity_id === "light.study_desk")!.attributes?.friendly_name).toBe("Study desk");
   });
@@ -130,7 +136,10 @@ describe("REST config API", () => {
 
   it("answers 400 for a malformed body, 404 for unknown ids and paths, 405 for other methods", () => {
     const home = buildMockRegistry();
-    expect(handleMockRest(home, "POST", "/api/config/automation/config/1700000000001", "nope")).toEqual({ status: 400, body: { message: "Message malformed" } });
+    expect(handleMockRest(home, "POST", "/api/config/automation/config/1700000000001", "nope")).toEqual({
+      status: 400,
+      body: { message: "Message malformed" },
+    });
     expect(handleMockRest(home, "POST", "/api/config/script/config/unknown", {}).status).toBe(404);
     expect(handleMockRest(home, "POST", "/api/config/automation/config/hall_night", {}).status).toBe(404);
     expect(get(home, "/api/states").status).toBe(404);
@@ -201,11 +210,19 @@ describe("config flows", () => {
     expect(menu.menu_options).toContain("binary_sensor");
     const form = post(home, `${FLOW}/${menu.flow_id}`, { next_step_id: "binary_sensor" });
     expect(form.body).toMatchObject({ type: "form", step_id: "binary_sensor" });
-    const done = answer(post(home, `${FLOW}/${menu.flow_id}`, { name: "Kitchen motions", entities: ["binary_sensor.kitchen_motion"], hide_members: false, all: false }));
+    const done = answer(
+      post(home, `${FLOW}/${menu.flow_id}`, { name: "Kitchen motions", entities: ["binary_sensor.kitchen_motion"], hide_members: false, all: false }),
+    );
     expect(done).toMatchObject({ type: "create_entry", title: "Kitchen motions" });
     expect(done.result.entry_id).toMatch(/^[0-9A-Z]{26}$/);
-    expect(home.entities.find((e) => e.entity_id === "binary_sensor.kitchen_motions")).toMatchObject({ platform: "group", config_entry_id: done.result.entry_id });
-    expect(home.states.find((s) => s.entity_id === "binary_sensor.kitchen_motions")).toMatchObject({ state: "off", attributes: { friendly_name: "Kitchen motions", entity_id: ["binary_sensor.kitchen_motion"] } });
+    expect(home.entities.find((e) => e.entity_id === "binary_sensor.kitchen_motions")).toMatchObject({
+      platform: "group",
+      config_entry_id: done.result.entry_id,
+    });
+    expect(home.states.find((s) => s.entity_id === "binary_sensor.kitchen_motions")).toMatchObject({
+      state: "off",
+      attributes: { friendly_name: "Kitchen motions", entity_id: ["binary_sensor.kitchen_motion"] },
+    });
     // The flow is over.
     expect(post(home, `${FLOW}/${menu.flow_id}`, {}).status).toBe(404);
   });
@@ -226,7 +243,14 @@ describe("config flows", () => {
     const home = buildMockRegistry();
     const start = answer(post(home, FLOW, { handler: "min_max" }));
     expect(start).toMatchObject({ type: "form", step_id: "user" });
-    const done = answer(post(home, `${FLOW}/${start.flow_id}`, { name: "Living mean", entity_ids: ["sensor.living_temperature", "sensor.living_window_temperature"], type: "mean", round_digits: 1 }));
+    const done = answer(
+      post(home, `${FLOW}/${start.flow_id}`, {
+        name: "Living mean",
+        entity_ids: ["sensor.living_temperature", "sensor.living_window_temperature"],
+        type: "mean",
+        round_digits: 1,
+      }),
+    );
     expect(done.type).toBe("create_entry");
     const state = home.states.find((s) => s.entity_id === "sensor.living_mean")!;
     expect(state.state).toBe("20.8");
@@ -248,7 +272,10 @@ describe("config flows", () => {
     expect(home.configEntries.find((e) => e.entry_id === "01JHELPERGARAGEALL")).toMatchObject({ hide_members: true });
     // Asked again, the form shows what is now.
     const again = answer(post(home, OPTIONS, { handler: "01JHELPERGARAGEALL" }));
-    expect((again.data_schema as { name: string; description?: { suggested_value?: unknown } }[]).find((f) => f.name === "hide_members")?.description?.suggested_value).toBe(true);
+    expect(
+      (again.data_schema as { name: string; description?: { suggested_value?: unknown } }[]).find((f) => f.name === "hide_members")?.description
+        ?.suggested_value,
+    ).toBe(true);
   });
 
   it("answers an unknown handler, entry or flow with 404, and anything but POST with 405", () => {
@@ -265,7 +292,10 @@ describe("config flows", () => {
     const home = buildMockRegistry();
     const menu = answer(post(home, FLOW, { handler: "group" }));
     post(home, `${FLOW}/${menu.flow_id}`, { next_step_id: "light" });
-    expect(post(home, `${FLOW}/${menu.flow_id}`, { name: "", entities: ["light.desk"] }).body).toMatchObject({ type: "form", errors: { name: "name_required" } });
+    expect(post(home, `${FLOW}/${menu.flow_id}`, { name: "", entities: ["light.desk"] }).body).toMatchObject({
+      type: "form",
+      errors: { name: "name_required" },
+    });
     expect(post(home, `${FLOW}/${menu.flow_id}`, { name: "X", entities: [] }).body).toMatchObject({ type: "form", errors: { entities: "entities_required" } });
   });
 });
@@ -274,7 +304,10 @@ describe("pointing an area at a sensor, and placing a new entity", () => {
   it("sets an area's temperature and humidity sensor", () => {
     const home = buildMockRegistry();
     ok(home, "config/area_registry/update", { area_id: "study", temperature_entity_id: "sensor.study_climate_temperature", humidity_entity_id: null });
-    expect(home.areas.find((a) => a.area_id === "study")).toMatchObject({ temperature_entity_id: "sensor.study_climate_temperature", humidity_entity_id: null });
+    expect(home.areas.find((a) => a.area_id === "study")).toMatchObject({
+      temperature_entity_id: "sensor.study_climate_temperature",
+      humidity_entity_id: null,
+    });
   });
 
   it("renames an entity and gives it an area in one update", () => {
@@ -292,7 +325,9 @@ describe("what recipes need from Home Assistant", () => {
     const home = buildMockRegistry();
     expect(ok(home, "blueprint/list", { domain: "automation" })).toEqual({});
     ok(home, "blueprint/save", { domain: "automation", path: "taxis/x.yaml", yaml: header, allow_override: true });
-    expect(ok(home, "blueprint/list", { domain: "automation" })).toEqual({ "taxis/x.yaml": { metadata: { name: "Test", domain: "automation", description: "A test. Taxis blueprint version 3." } } });
+    expect(ok(home, "blueprint/list", { domain: "automation" })).toEqual({
+      "taxis/x.yaml": { metadata: { name: "Test", domain: "automation", description: "A test. Taxis blueprint version 3." } },
+    });
     expect(fails(home, "blueprint/save", { domain: "automation", path: "taxis/x.yaml", yaml: header })).toBe("File already exists");
     expect(ok(home, "blueprint/save", { domain: "automation", path: "taxis/x.yaml", yaml: header.replace("3", "4"), allow_override: true })).toEqual({});
     expect(home.blueprints["taxis/x.yaml"]).toContain("version 4");
@@ -307,7 +342,9 @@ describe("what recipes need from Home Assistant", () => {
     const script = header.replace("domain: automation", "domain: script");
     expect(ok(home, "blueprint/list", { domain: "script" })).toEqual({});
     ok(home, "blueprint/save", { domain: "script", path: "taxis/announce.yaml", yaml: script });
-    expect(ok(home, "blueprint/list", { domain: "script" })).toEqual({ "taxis/announce.yaml": { metadata: { name: "Test", domain: "script", description: "A test. Taxis blueprint version 3." } } });
+    expect(ok(home, "blueprint/list", { domain: "script" })).toEqual({
+      "taxis/announce.yaml": { metadata: { name: "Test", domain: "script", description: "A test. Taxis blueprint version 3." } },
+    });
     expect(ok(home, "blueprint/list", { domain: "automation" })).toEqual({});
     expect(home.scriptBlueprints["taxis/announce.yaml"]).toBe(script);
     expect(fails(home, "blueprint/save", { domain: "script", path: "taxis/announce.yaml", yaml: script })).toBe("File already exists");
@@ -320,8 +357,16 @@ describe("what recipes need from Home Assistant", () => {
     // The blueprint isn't there: the script can't load.
     expect(post(home, "/api/config/script/config/taxis_announce", body).status).toBe(200);
     expect(home.entities.find((e) => e.entity_id === "script.taxis_announce")).toMatchObject({ platform: "script", unique_id: "taxis_announce" });
-    expect(home.states.find((s) => s.entity_id === "script.taxis_announce")).toMatchObject({ state: "unavailable", attributes: { friendly_name: "Announce (Taxis)" } });
-    ok(home, "blueprint/save", { domain: "script", path: "taxis/announce.yaml", yaml: header.replace("domain: automation", "domain: script"), allow_override: true });
+    expect(home.states.find((s) => s.entity_id === "script.taxis_announce")).toMatchObject({
+      state: "unavailable",
+      attributes: { friendly_name: "Announce (Taxis)" },
+    });
+    ok(home, "blueprint/save", {
+      domain: "script",
+      path: "taxis/announce.yaml",
+      yaml: header.replace("domain: automation", "domain: script"),
+      allow_override: true,
+    });
     expect(post(home, "/api/config/script/config/taxis_announce", body).status).toBe(200);
     expect(home.states.find((s) => s.entity_id === "script.taxis_announce")!.state).toBe("off");
     expect(handleMockRest(home, "GET", "/api/config/script/config/taxis_announce", undefined)).toMatchObject({ status: 200, body });
@@ -341,7 +386,10 @@ describe("what recipes need from Home Assistant", () => {
     expect(ok<{ id: string }>(home, "timer/create", { name: "Study hold", duration: "00:05:00" }).id).toBe("study_hold_2");
 
     ok(home, "input_boolean/create", { name: "Study automations paused", icon: "mdi:pause-circle-outline", initial: true });
-    expect(home.states.find((s) => s.entity_id === "input_boolean.study_automations_paused")).toMatchObject({ state: "on", attributes: { icon: "mdi:pause-circle-outline" } });
+    expect(home.states.find((s) => s.entity_id === "input_boolean.study_automations_paused")).toMatchObject({
+      state: "on",
+      attributes: { icon: "mdi:pause-circle-outline" },
+    });
     ok(home, "input_boolean/create", { name: "Other", icon: "mdi:robot" });
     expect(home.states.find((s) => s.entity_id === "input_boolean.other")!.state).toBe("off");
     expect(fails(home, "input_boolean/create", { name: " " })).toBe("name is required");
@@ -349,22 +397,47 @@ describe("what recipes need from Home Assistant", () => {
 
   it("creates and updates a schedule the way storage helpers appear, and refuses what Home Assistant would", () => {
     const home = buildMockRegistry();
-    const days = { monday: [{ from: "06:30:00", to: "08:30:00" }, { from: "17:00:00", to: "23:00:00" }], saturday: [{ from: "08:00:00", to: "23:00:00" }] };
+    const days = {
+      monday: [
+        { from: "06:30:00", to: "08:30:00" },
+        { from: "17:00:00", to: "23:00:00" },
+      ],
+      saturday: [{ from: "08:00:00", to: "23:00:00" }],
+    };
     const made = ok<Record<string, unknown>>(home, "schedule/create", { name: "Study climate", ...days });
     // The answer is the schedule as stored: all seven days.
     expect(made).toEqual({ id: "study_climate", name: "Study climate", ...days, tuesday: [], wednesday: [], thursday: [], friday: [], sunday: [] });
-    expect(home.entities.find((e) => e.entity_id === "schedule.study_climate")).toMatchObject({ platform: "schedule", unique_id: "study_climate", original_name: "Study climate" });
-    expect(home.states.find((s) => s.entity_id === "schedule.study_climate")).toMatchObject({ state: "off", attributes: { friendly_name: "Study climate", editable: true } });
+    expect(home.entities.find((e) => e.entity_id === "schedule.study_climate")).toMatchObject({
+      platform: "schedule",
+      unique_id: "study_climate",
+      original_name: "Study climate",
+    });
+    expect(home.states.find((s) => s.entity_id === "schedule.study_climate")).toMatchObject({
+      state: "off",
+      attributes: { friendly_name: "Study climate", editable: true },
+    });
     expect(home.schedules.study_climate).toEqual(made);
 
-    const updated = ok<Record<string, unknown>>(home, "schedule/update", { schedule_id: "study_climate", name: "Study climate", tuesday: [{ from: "09:00:00", to: "10:00:00" }] });
+    const updated = ok<Record<string, unknown>>(home, "schedule/update", {
+      schedule_id: "study_climate",
+      name: "Study climate",
+      tuesday: [{ from: "09:00:00", to: "10:00:00" }],
+    });
     expect(updated).toMatchObject({ id: "study_climate", tuesday: [{ from: "09:00:00", to: "10:00:00" }], monday: [], saturday: [] });
     expect(home.schedules.study_climate).toEqual(updated);
     expect(fails(home, "schedule/update", { schedule_id: "nope", name: "x" })).toBe("Unable to find schedule");
 
     expect(fails(home, "schedule/create", { name: " " })).toBe("name is required");
     expect(fails(home, "schedule/create", { name: "x", monday: [{ from: "09:00:00", to: "08:00:00" }] })).toMatch(/from 09:00:00 is after 08:00:00/);
-    expect(fails(home, "schedule/create", { name: "x", monday: [{ from: "08:00:00", to: "10:00:00" }, { from: "09:00:00", to: "11:00:00" }] })).toBe("Overlapping time ranges");
+    expect(
+      fails(home, "schedule/create", {
+        name: "x",
+        monday: [
+          { from: "08:00:00", to: "10:00:00" },
+          { from: "09:00:00", to: "11:00:00" },
+        ],
+      }),
+    ).toBe("Overlapping time ranges");
     expect(fails(home, "schedule/create", { name: "x", monday: [{ from: "8:00", to: "9:00" }] })).toMatch(/Invalid time/);
     expect(fails(home, "schedule/create", { name: "x", monday: "all day" })).toMatch(/must be a list/);
     // A second schedule of the same name gets another id.
@@ -379,9 +452,16 @@ describe("what recipes need from Home Assistant", () => {
     expect(menu.menu_options).toContain("binary_sensor");
     expect(post(home, `${FLOW}/${menu.flow_id}`, { next_step_id: "sensor" }).status).toBe(400);
     expect(post(home, `${FLOW}/${menu.flow_id}`, { next_step_id: "binary_sensor" }).body).toMatchObject({ type: "form", step_id: "binary_sensor" });
-    const done = post(home, `${FLOW}/${menu.flow_id}`, { name: "Study occupied", state: "{{ is_state('timer.study_hold','active') }}", device_class: "occupancy" }).body as { type: string; result: { entry_id: string } };
+    const done = post(home, `${FLOW}/${menu.flow_id}`, {
+      name: "Study occupied",
+      state: "{{ is_state('timer.study_hold','active') }}",
+      device_class: "occupancy",
+    }).body as { type: string; result: { entry_id: string } };
     expect(done.type).toBe("create_entry");
-    expect(home.entities.find((e) => e.entity_id === "binary_sensor.study_occupied")).toMatchObject({ platform: "template", config_entry_id: done.result.entry_id });
+    expect(home.entities.find((e) => e.entity_id === "binary_sensor.study_occupied")).toMatchObject({
+      platform: "template",
+      config_entry_id: done.result.entry_id,
+    });
     expect(home.states.find((s) => s.entity_id === "binary_sensor.study_occupied")).toMatchObject({ state: "off", attributes: { device_class: "occupancy" } });
   });
 
@@ -406,7 +486,8 @@ describe("what recipes need from Home Assistant", () => {
 
 describe("the derivative flow", () => {
   const post = (home: Home, path: string, body: unknown) => handleMockRest(home, "POST", path, body);
-  const start = (home: Home) => (post(home, "/api/config/config_entries/flow", { handler: "derivative" }).body as { flow_id: string; type: string; data_schema: { name: string }[] });
+  const start = (home: Home) =>
+    post(home, "/api/config/config_entries/flow", { handler: "derivative" }).body as { flow_id: string; type: string; data_schema: { name: string }[] };
   const form = { name: "Study humidity rate", source: "sensor.living_humidity", round: 3, unit_time: "s", time_window: { hours: 0, minutes: 2, seconds: 0 } };
 
   it("makes a sensor that derives from another, in its unit per second", () => {
@@ -416,8 +497,13 @@ describe("the derivative flow", () => {
     expect(first.data_schema.map((f) => f.name)).toEqual(["name", "source", "round", "unit_prefix", "unit_time", "time_window"]);
     const done = post(home, `/api/config/config_entries/flow/${first.flow_id}`, form).body as { type: string; result: { entry_id: string; domain: string } };
     expect(done).toMatchObject({ type: "create_entry", result: { domain: "derivative" } });
-    expect(home.entities.find((e) => e.config_entry_id === done.result.entry_id)).toMatchObject({ entity_id: "sensor.study_humidity_rate", platform: "derivative" });
-    expect(home.states.find((s) => s.entity_id === "sensor.study_humidity_rate")).toMatchObject({ attributes: { source: "sensor.living_humidity", unit_of_measurement: "%/s" } });
+    expect(home.entities.find((e) => e.config_entry_id === done.result.entry_id)).toMatchObject({
+      entity_id: "sensor.study_humidity_rate",
+      platform: "derivative",
+    });
+    expect(home.states.find((s) => s.entity_id === "sensor.study_humidity_rate")).toMatchObject({
+      attributes: { source: "sensor.living_humidity", unit_of_measurement: "%/s" },
+    });
     expect(home.configEntries.find((e) => e.entry_id === done.result.entry_id)).toMatchObject({ domain: "derivative", entities: ["sensor.living_humidity"] });
   });
 
@@ -431,7 +517,10 @@ describe("the derivative flow", () => {
     ] as const) {
       const home = buildMockRegistry();
       const first = start(home);
-      const reply = post(home, `/api/config/config_entries/flow/${first.flow_id}`, { ...form, ...change }).body as { type: string; errors: Record<string, string> };
+      const reply = post(home, `/api/config/config_entries/flow/${first.flow_id}`, { ...form, ...change }).body as {
+        type: string;
+        errors: Record<string, string>;
+      };
       expect(reply.type, JSON.stringify(change)).toBe("form");
       expect(Object.keys(reply.errors), JSON.stringify(change)).toEqual([error]);
       expect(home.entities.some((e) => e.platform === "derivative")).toBe(false);
@@ -444,14 +533,32 @@ describe("the smart demo house", () => {
   it("adds a bathroom, a garden, a laundry and a text-to-speech entity to the others, without disturbing them", () => {
     const base = buildMockRegistry();
     const demo = withSmartDemo(buildMockRegistry());
-    for (const area of ["bathroom", "garden", "laundry"]) expect(demo.areas.some((a) => a.area_id === area), area).toBe(true);
+    for (const area of ["bathroom", "garden", "laundry"])
+      expect(
+        demo.areas.some((a) => a.area_id === area),
+        area,
+      ).toBe(true);
     // Everything of the plain house is still there, unchanged.
     for (const a of base.areas) expect(demo.areas.find((x) => x.area_id === a.area_id)).toEqual(a);
     for (const e of base.entities) expect(demo.entities.find((x) => x.entity_id === e.entity_id)).toEqual(e);
     const has = (id: string) => demo.states.some((s) => s.entity_id === id);
-    for (const id of ["fan.bathroom_extractor", "sensor.bathroom_hygro_humidity", "light.garden_path", "person.alex", "person.sam", "sensor.washer_power", "sensor.dryer_power", "binary_sensor.laundry_door", "media_player.laundry_speaker", "tts.home_assistant_cloud"]) expect(has(id), id).toBe(true);
+    for (const id of [
+      "fan.bathroom_extractor",
+      "sensor.bathroom_hygro_humidity",
+      "light.garden_path",
+      "person.alex",
+      "person.sam",
+      "sensor.washer_power",
+      "sensor.dryer_power",
+      "binary_sensor.laundry_door",
+      "media_player.laundry_speaker",
+      "tts.home_assistant_cloud",
+    ])
+      expect(has(id), id).toBe(true);
     // The camera's motion sensor sits on the camera's device.
-    expect(demo.entities.find((e) => e.entity_id === "binary_sensor.garden_camera_motion")!.device_id).toBe(demo.entities.find((e) => e.entity_id === "camera.garden")!.device_id);
+    expect(demo.entities.find((e) => e.entity_id === "binary_sensor.garden_camera_motion")!.device_id).toBe(
+      demo.entities.find((e) => e.entity_id === "camera.garden")!.device_id,
+    );
     // No entity id twice.
     const ids = demo.entities.map((e) => e.entity_id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -467,15 +574,27 @@ describe("the demo house explains what does not work", () => {
 
   it("lists the integrations, the helpers set up in the UI and the one that fails, with no settings", () => {
     const entries = ok<Record<string, unknown>[]>(home, "config_entries/get");
-    expect(entries.find((e) => e.entry_id === "01JBROKENBRIDGE")).toMatchObject({ domain: "mqtt", title: "Cellar MQTT bridge", state: "setup_retry", reason: "Connection refused" });
+    expect(entries.find((e) => e.entry_id === "01JBROKENBRIDGE")).toMatchObject({
+      domain: "mqtt",
+      title: "Cellar MQTT bridge",
+      state: "setup_retry",
+      reason: "Connection refused",
+    });
     expect(entries.find((e) => e.entry_id === "01JHELPERDOWNSTAIRS")).toMatchObject({ domain: "group", state: "loaded" });
-    for (const e of entries) expect(Object.keys(e).every((k) => ["entry_id", "domain", "title", "state", "source", "disabled_by", "reason"].includes(k)), String(e.entry_id)).toBe(true);
+    for (const e of entries)
+      expect(
+        Object.keys(e).every((k) => ["entry_id", "domain", "title", "state", "source", "disabled_by", "reason"].includes(k)),
+        String(e.entry_id),
+      ).toBe(true);
   });
 
   it("has a disabled entity, a leftover, an entity of an integration that fails, an offline device and a flat battery", () => {
     expect(why("sensor.zigbee_hub_linkquality")).toMatchObject({ rule: "disabled", reason: "Disabled by the integration" });
     expect(why("sensor.old_porch_power")?.rule).toBe("orphan");
-    expect(why("sensor.cellar_bridge_temperature")).toMatchObject({ rule: "integration", reason: "Integration “Cellar MQTT bridge” is not reachable and keeps retrying: Connection refused" });
+    expect(why("sensor.cellar_bridge_temperature")).toMatchObject({
+      rule: "integration",
+      reason: "Integration “Cellar MQTT bridge” is not reachable and keeps retrying: Connection refused",
+    });
     expect(why("sensor.loft_temperature")?.rule).toBe("device-offline");
     expect(why("sensor.loft_humidity")?.rule).toBe("device-offline");
     expect(why("binary_sensor.cellar_leak")).toMatchObject({ rule: "battery", reason: "Battery at 4%" });
@@ -498,26 +617,109 @@ describe("the demo house explains what does not work", () => {
 describe("button demo", () => {
   const home = withButtonDemo(buildMockRegistry());
   const ha = { command: async <T>(type: string, p?: Record<string, unknown>) => ok<T>(home, type, p ?? {}) };
-  const rest = { get: async (kind: string, id: string) => handleMockRest(home, "GET", `/api/config/${kind}/config/${id}`, undefined).body as Record<string, unknown> };
+  const rest = {
+    get: async (kind: string, id: string) => handleMockRest(home, "GET", `/api/config/${kind}/config/${id}`, undefined).body as Record<string, unknown>,
+  };
   const read = () => discoverButtons(ha, rest as never, home, buildHierarchy(home, "now"));
-  const matchesOf = (control: { gestures: { key: string; gesture: string; eventType?: string; eventEntity?: string; enumSensor?: string }[]; existing: Record<string, { id: string; match: string }[]> }, entity: string, id: string) =>
-    Object.fromEntries(control.gestures.filter((g) => (g.eventEntity ?? g.enumSensor) === entity).map((g) => [g.eventType ?? g.gesture, control.existing[g.key].find((a) => a.id === id)?.match ?? null]));
+  const matchesOf = (
+    control: {
+      gestures: { key: string; gesture: string; eventType?: string; eventEntity?: string; enumSensor?: string }[];
+      existing: Record<string, { id: string; match: string }[]>;
+    },
+    entity: string,
+    id: string,
+  ) =>
+    Object.fromEntries(
+      control.gestures
+        .filter((g) => (g.eventEntity ?? g.enumSensor) === entity)
+        .map((g) => [g.eventType ?? g.gesture, control.existing[g.key].find((a) => a.id === id)?.match ?? null]),
+    );
 
   it("matches event_type, blueprint, MQTT and enum-sensor handlers to the press they handle", async () => {
     const { inventory } = await read();
     const control = (id: string) => inventory.controls.find((c) => c.id === `device:${id}`)!;
     const desk = control("demo_desk_remote");
-    expect(matchesOf(desk, "event.demo_desk_button_event_1", "demo_desk_single")).toEqual({ "Single press": "exact", "Double press": null, "Long press": null });
+    expect(matchesOf(desk, "event.demo_desk_button_event_1", "demo_desk_single")).toEqual({
+      "Single press": "exact",
+      "Double press": null,
+      "Long press": null,
+    });
     expect(matchesOf(desk, "event.demo_desk_button_event_2", "demo_desk_double")["Double press"]).toBe("exact");
     expect(matchesOf(desk, "event.demo_desk_button_event_2", "demo_desk_any")["Long press"]).toBe("possible");
     const door = control("demo_door_switch");
-    expect(matchesOf(door, "event.demo_door_switch_button_event_3", "demo_door_blueprint")).toEqual({ "Single press": "exact", "Double press": "exact", "Long press": null });
-    expect(matchesOf(door, "event.demo_door_switch_button_event_4", "demo_door_blueprint")).toEqual({ "Single press": "exact", "Double press": null, "Long press": null });
-    expect(matchesOf(door, "sensor.demo_door_switch_button_event_1", "demo_door_sensor_single")).toEqual({ "Single press": "exact", "Double press": null, "Long press": null });
+    expect(matchesOf(door, "event.demo_door_switch_button_event_3", "demo_door_blueprint")).toEqual({
+      "Single press": "exact",
+      "Double press": "exact",
+      "Long press": null,
+    });
+    expect(matchesOf(door, "event.demo_door_switch_button_event_4", "demo_door_blueprint")).toEqual({
+      "Single press": "exact",
+      "Double press": null,
+      "Long press": null,
+    });
+    expect(matchesOf(door, "sensor.demo_door_switch_button_event_1", "demo_door_sensor_single")).toEqual({
+      "Single press": "exact",
+      "Double press": null,
+      "Long press": null,
+    });
     expect(door.notes.some((n) => n.includes("reports presses as a sensor value"))).toBe(true);
     const mqtt = control("demo_six_buttons");
     const hit = mqtt.gestures.filter((g) => mqtt.existing[g.key].some((a) => a.id === "demo_mqtt_ui"));
     expect(hit.map((g) => g.trigger.subtype)).toEqual(["1"]);
     expect(hit[0].trigger.type).toBe("remote_button_short_press");
+  });
+});
+
+describe("call_service", () => {
+  it("switches the named automations, and knows no other service", () => {
+    const home = buildMockRegistry();
+    const automation = home.states.find((s) => s.entity_id.startsWith("automation."))!;
+    const call = (service: string) => ({ domain: "automation", service, target: { entity_id: [automation.entity_id] } });
+    ok(home, "call_service", call("turn_off"));
+    expect(automation.state).toBe("off");
+    ok(home, "call_service", call("turn_on"));
+    expect(automation.state).toBe("on");
+    expect(fails(home, "call_service", call("reload"))).toContain("does not know");
+  });
+});
+
+describe("call_service for the panel's controls", () => {
+  it("changes the state the way the service says", () => {
+    const home = buildMockRegistry();
+    const light = home.states.find((s) => s.entity_id.startsWith("light."))!;
+    const call = (service: string, data?: Record<string, unknown>) =>
+      ok(home, "call_service", { domain: "light", service, target: { entity_id: [light.entity_id] }, ...(data ? { service_data: data } : {}) });
+    call("turn_on", { brightness_pct: 40 });
+    expect(light).toMatchObject({ state: "on", attributes: { brightness_pct: 40 } });
+    call("turn_off");
+    expect(light.state).toBe("off");
+  });
+});
+
+describe("subscribe_entities", () => {
+  it("sends every wanted state first, then only what changed", () => {
+    const home = buildMockRegistry();
+    const [one, two] = home.states;
+    const sub = mockEntitySubscription(home, [one.entity_id, two.entity_id], () => 5000);
+    expect(Object.keys(sub.next()!.a!)).toEqual([one.entity_id, two.entity_id]);
+    expect(sub.next()).toBeNull();
+    one.state = "changed";
+    two.attributes = { added: 1 } as object as typeof two.attributes;
+    const event = sub.next()!;
+    expect(event.c![one.entity_id]["+"]).toEqual({ s: "changed", lc: 5 });
+    expect(event.c![two.entity_id]["+"]).toEqual({ lu: 5, a: { added: 1 } });
+    expect(event.c![two.entity_id]["-"]!.a).toContain("friendly_name");
+    home.states.splice(0, 1);
+    expect(sub.next()).toEqual({ r: [one.entity_id] });
+  });
+});
+
+describe("mockEntitySubscription without entity ids", () => {
+  it("sends every entity, also one that appears later, as Home Assistant does", () => {
+    const home = buildMockRegistry();
+    const sub = mockEntitySubscription(home);
+    expect(Object.keys(sub.next()!.a!)).toHaveLength(home.states.length);
+    home.states.push({ entity_id: "lock.late", state: "locked", attributes: {} } as (typeof home.states)[number]);
+    expect(Object.keys(sub.next()!.a!)).toEqual(["lock.late"]);
   });
 });

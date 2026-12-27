@@ -5,7 +5,9 @@ import type { AssistantAdminResponse, AssistantPreviewResponse, AssistantRespons
 import type { AutomationExplanationResponse, AutomationRunResponse } from "../../shared/automation-explanation.ts";
 import type { NeonPlanChoicesResponse, NeonPlanReadResponse, NightRouteRulesResponse } from "../../shared/floor-plan.ts";
 import type { FloorPlanLinkHistoryResponse } from "../../shared/floor-plan-link-history.ts";
+import type { ControlRequest, ControlResponse } from "../../shared/control.ts";
 import type { GroupSettings } from "../../shared/groups.ts";
+import type { HandoverActionResponse, HandoverResponse } from "../../shared/handover.ts";
 import type { GuideResponse, GuideSettings } from "../../shared/guide.ts";
 import type { JevReviewInput, JevReviewResponse, JevSave, JevSettingsResponse, JevTestResponse, JevUsageResponse } from "../../shared/jev.ts";
 import type { JevCheckAutoResponse, JevCheckSubject } from "../../shared/jev-checks.ts";
@@ -22,6 +24,7 @@ import type { NightRouteHistoryRequest, NightRouteHistoryResponse } from "../../
 import type { NightRouteReviewRequest, NightRouteReviewResponse } from "../../shared/night-route-review.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
+import type { PanelSettings, PanelSettingsResponse } from "../../shared/panel.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
 import type { RecipesResponse } from "../../shared/recipes.ts";
 import type { HomeMotionLightResponse, RoomMotionLightHours, RoomMotionLightResponse } from "../../shared/room-motion-light.ts";
@@ -202,6 +205,8 @@ export const api = {
   saveNaming: (naming: NamingSettings) => call<NamingResponse>("api/settings/naming", { method: "PUT", body: JSON.stringify(naming) }),
   namingIgnores: () => call<NamingIgnoresResponse>("api/settings/naming-ignores"),
   saveNamingIgnores: (ignores: NamingIgnores) => call<NamingIgnoresResponse>("api/settings/naming-ignores", { method: "PUT", body: JSON.stringify(ignores) }),
+  panelSettings: () => call<PanelSettingsResponse>("api/settings/panel"),
+  savePanelSettings: (panel: PanelSettings) => call<PanelSettingsResponse>("api/settings/panel", { method: "PUT", body: JSON.stringify(panel) }),
   groups: () => call<GroupsResponse>("api/settings/groups"),
   saveGroups: (groups: GroupSettings) => call<GroupsResponse>("api/settings/groups", { method: "PUT", body: JSON.stringify(groups) }),
   inventory: () => call<InventoryResponse>("api/settings/inventory"),
@@ -222,6 +227,8 @@ export const api = {
   aiUsage: () => call<AiUsageResponse>("api/ai/usage"),
   // What Home Assistant holds that recipes need: blueprints, their automations, timers.
   recipesState: (refresh = false) => call<RecipesResponse>(`api/recipes/state${refresh ? "?refresh=1" : ""}`),
+  // The same, with what each automation controls: the control panel's.
+  recipesControls: () => call<RecipesResponse>("api/recipes/state?controls=1"),
   helperConsumers: (entityId: string, refresh = false) =>
     call<HelperConsumersResponse>(`api/health/helper-consumers/${encodeURIComponent(entityId)}${refresh ? "?refresh=1" : ""}`),
   roomLightControllers: (areaId: string) => call<RoomLightControllersResponse>(`api/health/room-light-controllers?area=${encodeURIComponent(areaId)}`),
@@ -260,4 +267,13 @@ export const api = {
   // `only`: the ids of the changes to apply; the server adds the ones they need.
   apply: (version: string, only?: number[]) =>
     call<ApplyResponse>("api/apply", { method: "POST", body: JSON.stringify({ version, ...(only ? { only } : {}) }) }),
+  // Go live: which automations Taxis made are live, and handing a room over or back.
+  handover: (refresh = false) => call<HandoverResponse>(`api/handover${refresh ? "?refresh=1" : ""}`, { cache: "no-store" }),
+  goLive: (automationId: string, standDown: string[], token: string) =>
+    call<HandoverActionResponse>("api/handover", { method: "POST", body: JSON.stringify({ action: "go-live", automationId, standDown, token }) }),
+  handBack: (automationId: string) =>
+    call<HandoverActionResponse>("api/handover", { method: "POST", body: JSON.stringify({ action: "hand-back", automationId }) }),
 };
+
+/** A control the user pressed. `needsConfirm`: ask, then send again with `confirmed: true`. */
+export const control = (request: ControlRequest) => call<ControlResponse>("api/control", { method: "POST", body: JSON.stringify(request) });

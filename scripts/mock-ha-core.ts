@@ -3,6 +3,7 @@
 // Taxis uses and applies the registry edits it sends, keeping the same shapes
 // and ids Home Assistant would.
 
+import type { EntitiesEvent } from "../shared/live.ts";
 import { isFloorPlanLinkHistoryPath } from "../server/ha/floor-plan-link-history.ts";
 import { isRoomWalkthroughHistoryPath } from "../server/ha/room-walkthrough-history.ts";
 import type { RawCategory, RawRegistry, RawState } from "../server/model/hierarchy.ts";
@@ -682,6 +683,108 @@ function entitiesMentioning(home: Partial<MockHome> & RawRegistry, domain: strin
   return out;
 }
 
+// What each control service does to a state.
+type Change = (state: RawState, data: Config) => void;
+const set =
+  (value: string): Change =>
+  (s) =>
+    void (s.state = value);
+const attrs = (s: RawState, data: Config) => void (s.attributes = { ...s.attributes, ...data });
+const MOCK_SERVICES: Record<string, Change> = {
+  ...Object.fromEntries(
+    ["light", "switch", "input_boolean", "humidifier", "fan", "media_player", "automation"].flatMap((d) => [
+      [`${d}.turn_on`, set("on")],
+      [`${d}.turn_off`, set("off")],
+    ]),
+  ),
+  "light.turn_on": (s, data) => {
+    s.state = "on";
+    // Like Home Assistant: asked in percent, reported out of 255.
+    attrs(s, typeof data.brightness_pct === "number" ? { ...data, brightness: Math.round(data.brightness_pct * 2.55) } : data);
+  },
+  "fan.set_percentage": (s, data) => {
+    s.state = data.percentage === 0 ? "off" : "on";
+    attrs(s, data);
+  },
+  "cover.open_cover": (s) => {
+    s.state = "open";
+    attrs(s, { current_position: 100 });
+  },
+  "cover.close_cover": (s) => {
+    s.state = "closed";
+    attrs(s, { current_position: 0 });
+  },
+  "cover.stop_cover": set("open"),
+  "cover.set_cover_position": (s, data) => {
+    s.state = data.position === 0 ? "closed" : "open";
+    attrs(s, { current_position: data.position });
+  },
+  "climate.set_temperature": attrs,
+  "climate.set_hvac_mode": (s, data) => void (s.state = String(data.hvac_mode)),
+  "media_player.media_play_pause": (s) => void (s.state = s.state === "playing" ? "paused" : "playing"),
+  "media_player.media_next_track": () => {},
+  "media_player.media_previous_track": () => {},
+  "media_player.volume_set": attrs,
+  "lock.lock": set("locked"),
+  "lock.unlock": set("unlocked"),
+  "valve.open_valve": set("open"),
+  "valve.close_valve": set("closed"),
+  "vacuum.start": set("cleaning"),
+  "vacuum.pause": set("paused"),
+  "vacuum.return_to_base": set("returning"),
+  "scene.turn_on": () => {},
+  "script.turn_on": () => {},
+  "input_button.press": () => {},
+};
+
+// subscribe_entities: each call of next() gives the event for what has changed
+// since the last one (the first holds every state), or null. It compares the
+// states, so whatever changed them is noticed.
+export function mockEntitySubscription(reg: MockHome | RawRegistry, entityIds?: readonly string[], now: () => number = Date.now) {
+  // Like Home Assistant, an empty list means every entity.
+  const wanted = entityIds?.length ? new Set(entityIds) : null;
+  const sent = new Map<string, { s: string; a: Record<string, unknown>; lc: number }>();
+  let started = false;
+  return {
+    next(): EntitiesEvent | null {
+      const add: NonNullable<EntitiesEvent["a"]> = {};
+      const change: NonNullable<EntitiesEvent["c"]> = {};
+      const seen = new Set<string>();
+      for (const st of reg.states) {
+        if (wanted && !wanted.has(st.entity_id)) continue;
+        seen.add(st.entity_id);
+        const s = String(st.state);
+        const a = structuredClone((st.attributes ?? {}) as Record<string, unknown>);
+        const before = sent.get(st.entity_id);
+        if (!before) {
+          const lc = (Date.parse(st.last_changed ?? "") || now()) / 1000;
+          add[st.entity_id] = { s, a, lc };
+          sent.set(st.entity_id, { s, a, lc });
+          continue;
+        }
+        const set = Object.fromEntries(Object.entries(a).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before.a[k])));
+        const gone = Object.keys(before.a).filter((k) => !(k in a));
+        if (s === before.s && !gone.length && !Object.keys(set).length) continue;
+        const time = now() / 1000;
+        change[st.entity_id] = {
+          "+": { ...(s === before.s ? { lu: time } : { s, lc: time }), ...(Object.keys(set).length ? { a: set } : {}) },
+          ...(gone.length ? { "-": { a: gone } } : {}),
+        };
+        sent.set(st.entity_id, { s, a, lc: s === before.s ? before.lc : time });
+      }
+      const removed = [...sent.keys()].filter((id) => !seen.has(id));
+      for (const id of removed) sent.delete(id);
+      const event: EntitiesEvent = {
+        ...(Object.keys(add).length || !started ? { a: add } : {}),
+        ...(Object.keys(change).length ? { c: change } : {}),
+        ...(removed.length ? { r: removed } : {}),
+      };
+      started = true;
+      return Object.keys(event).length ? event : null;
+    },
+  };
+}
+
 // One command, answered (and for writes, applied) like Home Assistant would.
 export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<string, unknown>): MockReply {
   const home = reg as Partial<MockHome> & RawRegistry;
@@ -896,6 +999,15 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
           ]),
         ),
       );
+    }
+    // The services Taxis's controls call.
+    case "call_service": {
+      const service = `${String(p.domain)}.${String(p.service)}`;
+      const change = MOCK_SERVICES[service];
+      if (!change) return fail(`Mock HA does not know ${service}.`);
+      const ids = (p.target as { entity_id?: unknown } | undefined)?.entity_id;
+      for (const s of home.states) if (Array.isArray(ids) && ids.includes(s.entity_id)) change(s, (p.service_data ?? {}) as Config);
+      return ok({ context: {} });
     }
     case "blueprint/save": {
       if ((p.domain !== "automation" && p.domain !== "script") || typeof p.path !== "string" || typeof p.yaml !== "string")
@@ -2296,4 +2408,57 @@ function withButtonMatchingDemo(reg: MockHome) {
     triggers: [{ trigger: "state", entity_id: "sensor.demo_door_switch_button_event_1", to: "Single press" }],
     actions: [{ action: "light.toggle", target: { entity_id: "light.living_lamp" } }],
   });
+}
+
+// What the control panel shows and the other demos don't: dimmable lights that
+// are on, thermostats, covers and players that say what they can do, a vacuum,
+// an alarm and a water leak. Behind MOCK_HA_CONTROL=1, so nothing else moves.
+export function withControlDemo(home: MockHome): MockHome {
+  const add = (entityId: string, area: string, name: string, state: string, attributes: Record<string, unknown> = {}) => {
+    home.entities.push({ entity_id: entityId, platform: "demo", area_id: area, original_name: name });
+    home.states.push({ entity_id: entityId, state, attributes: { friendly_name: name, ...attributes } } as RawState);
+  };
+  const set = (entityId: string, attributes: Record<string, unknown>, state?: string) => {
+    const found = home.states.find((s) => s.entity_id === entityId);
+    if (!found) return;
+    found.attributes = { ...found.attributes, ...attributes } as typeof found.attributes;
+    if (state !== undefined) found.state = state;
+  };
+
+  const on: Record<string, number> = { "light.living_spots": 200, "light.living_lamp": 90, "light.desk": 255, "light.bedside_left": 40 };
+  for (const s of home.states.filter((x) => x.entity_id.startsWith("light.") && x.state !== "unavailable")) {
+    const warm = /living|bedside/.test(s.entity_id);
+    const level = on[s.entity_id];
+    set(
+      s.entity_id,
+      {
+        supported_color_modes: [warm ? "color_temp" : "brightness"],
+        ...(warm ? { min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500, color_temp_kelvin: 2700 } : {}),
+        ...(level || s.state === "on" ? { brightness: level ?? 180 } : {}),
+      },
+      level ? "on" : undefined,
+    );
+  }
+  set("climate.living_valve", { supported_features: 1, current_temperature: 19.6, hvac_action: "heating", temperature: 21 }, "heat");
+  set("climate.kitchen_valve", { supported_features: 1, current_temperature: 22.4, hvac_action: "idle" });
+  set("climate.bedroom", { supported_features: 1, current_temperature: 19.8, hvac_action: "idle" });
+  set("climate.study_ac", { supported_features: 1, current_temperature: 24.6, hvac_action: "cooling" });
+  set("cover.bedroom_blind", { supported_features: 15, current_position: 70 });
+  set("cover.garage_door", { supported_features: 3, current_position: 0 });
+  set("fan.bathroom_extractor", { supported_features: 49, percentage: 0, percentage_step: 25 });
+  set("media_player.living_tv", { supported_features: 16821, volume_level: 0.3, media_title: "The evening news" });
+  set("media_player.kitchen_speaker", { supported_features: 16821, volume_level: 0.5 });
+  set("valve.main_water", { supported_features: 3 });
+  set("person.alex", { friendly_name: "Alex" });
+  add("vacuum.robby", "hallway", "Robby", "docked", { supported_features: 8220 });
+  add("binary_sensor.bathroom_leak", "bathroom", "Bathroom leak", "on", { device_class: "moisture" });
+  add("alarm_control_panel.home", "hallway", "House alarm", "disarmed");
+  add("sensor.bedroom_window_battery", "bedroom", "Bedroom window battery", "9", { device_class: "battery", unit_of_measurement: "%" });
+  set("lock.front_door", {}, "unlocked");
+  // A group that brings the cellar a hidden lamp, and one of another room's.
+  add("light.cellar_strip", "cellar", "Cellar strip", "off", { supported_color_modes: ["onoff"] });
+  home.entities.find((e) => e.entity_id === "light.cellar_strip")!.hidden_by = "user";
+  add("light.cellar_and_desk", "cellar", "Cellar and desk", "off", { entity_id: ["light.cellar_strip", "light.desk"], supported_color_modes: ["onoff"] });
+  home.entities.find((e) => e.entity_id === "light.cellar_and_desk")!.platform = "group";
+  return home;
 }

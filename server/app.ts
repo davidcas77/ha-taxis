@@ -7,6 +7,7 @@ import { buttonReferenceStore } from "./buttons/reference-store.ts";
 import type { AppContext, AppDeps } from "./context.ts";
 import { requireTaxisHeader } from "./guard.ts";
 import { HaReader } from "./ha/reader.ts";
+import type { HaSocket } from "./ha/socket.ts";
 import { HA_READ_ONLY, readOnlyHa, readOnlyRest } from "./ha/write-access.ts";
 import { isAllowedPeer, normalizePeer } from "./ingress.ts";
 import { jevLedger } from "./jev/ledger.ts";
@@ -16,11 +17,14 @@ import { aiPageRoutes } from "./routes/ai.ts";
 import { applyRoutes } from "./routes/apply.ts";
 import { automationExplanationRoutes } from "./routes/automation-explanation.ts";
 import { changeRoutes } from "./routes/changes.ts";
+import { controlRoutes } from "./routes/control.ts";
 import { directSettingsRoutes } from "./routes/direct-settings.ts";
 import { floorPlanRoutes } from "./routes/floor-plan.ts";
+import { handoverRoutes } from "./routes/handover.ts";
 import { healthRoutes } from "./routes/health.ts";
 import { hierarchyRoutes } from "./routes/hierarchy.ts";
 import { jevPageRoutes } from "./routes/jev.ts";
+import { liveRoutes } from "./routes/live.ts";
 import { nightRouteDraftRoutes } from "./routes/night-route-draft.ts";
 import { nightRouteHistoryRoutes } from "./routes/night-route-history.ts";
 import { referenceRoutes } from "./routes/references.ts";
@@ -90,7 +94,9 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.use("/api/*", requireTaxisHeader);
   app.use("/api/settings/*", settingsConcurrency(deps.db));
   if (!homeAssistantWrites) {
-    app.on("POST", ["/api/apply", "/api/direct-changes", "/api/direct-settings"], (c) => c.json({ ok: false, error: HA_READ_ONLY }, 403));
+    app.on("POST", ["/api/apply", "/api/direct-changes", "/api/direct-settings", "/api/handover", "/api/control"], (c) =>
+      c.json({ ok: false, error: HA_READ_ONLY }, 403),
+    );
   }
 
   app.onError((e, c) => {
@@ -116,6 +122,10 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.route("/api", referenceRoutes(ctx));
   app.route("/api", buttonReferenceRoutes(buttonReferenceStore(deps.db)));
   app.route("/api", applyRoutes(ctx));
+  app.route("/api", handoverRoutes(ctx));
+  app.route("/api", controlRoutes(ctx));
+  // The read-only wrapper has no subscriptions, and needs none: they change nothing.
+  app.route("/api", liveRoutes(ctx, deps.ha && "subscribe" in deps.ha ? (deps.ha as unknown as Pick<HaSocket, "subscribe" | "command">) : null));
   if (deps.webRoot !== null) app.route("/", uiRoutes(deps.webRoot ?? "./dist/web"));
 
   return app;

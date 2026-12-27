@@ -185,6 +185,8 @@ const GROUP_ROW_HEIGHT = 28;
 
 const textOf = (c: Column<never>): string => c.label ?? (typeof c.header === "string" ? c.header : c.id);
 
+export const dontFit = (n: number) => (n === 1 ? "1 column doesn't fit" : `${n} columns don't fit`);
+
 export function DataTable<T>({
   id,
   label,
@@ -656,8 +658,7 @@ export function DataTable<T>({
           {summary && <div className="shrink-0 whitespace-nowrap">{summary}</div>}
           {fit.autoHidden.length > 0 && (
             <span className="shrink-0 whitespace-nowrap">
-              {fit.autoHidden.length} column{fit.autoHidden.length === 1 ? "" : "s"} don't fit: open a row's arrow to see{" "}
-              {fit.autoHidden.length === 1 ? "it" : "them"}
+              {dontFit(fit.autoHidden.length)}: open a row's arrow to see {fit.autoHidden.length === 1 ? "it" : "them"}
             </span>
           )}
         </div>

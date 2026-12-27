@@ -3,12 +3,13 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
 import { pruneGroups, type GroupListKey } from "../../shared/groups.ts";
+import type { PanelSettingsResponse } from "../../shared/panel.ts";
 import { CATEGORY_SCOPES } from "../../shared/types.ts";
 import type { GroupsResponse, InventoryResponse, NamingIgnoresResponse, NamingResponse, ParametersResponse } from "../../shared/types.ts";
 import type { AppContext } from "../context.ts";
 import { HA_READ_ONLY } from "../ha/write-access.ts";
 import { guideRoutes } from "../guide.ts";
-import { checkAreaCodes, validateGroups, validateInventory, validateNaming, validateNamingIgnores, validateParameters } from "../settings.ts";
+import { checkAreaCodes, validateGroups, validateInventory, validateNaming, validateNamingIgnores, validatePanel, validateParameters } from "../settings.ts";
 
 // Taxis's own settings: naming, groups, ignored suggestions, the capability
 // inventory and the recipe parameters. Stored in Taxis only. Saving one never
@@ -103,6 +104,21 @@ export function settingsRoutes(ctx: AppContext): Hono {
       settings.saveNamingIgnores(checked.value);
       logger.info("Saved ignored naming suggestions");
       return c.json<NamingIgnoresResponse>({ ok: true, ignores: checked.value });
+    },
+  );
+
+  // The control panel's favourites, the same on every phone.
+  app.get("/settings/panel", (c) => c.json<PanelSettingsResponse>({ ok: true, panel: settings.panel() }));
+
+  app.put(
+    "/settings/panel",
+    bodyLimit({ maxSize: 32 * 1024, onError: (c) => c.json<PanelSettingsResponse>({ ok: false, error: "The favourites are too large." }, 413) }),
+    async (c) => {
+      const checked = validatePanel(await c.req.json().catch(() => null));
+      if (!checked.ok) return c.json<PanelSettingsResponse>({ ok: false, error: checked.error }, 400);
+      settings.savePanel(checked.value);
+      logger.info("Saved favourites");
+      return c.json<PanelSettingsResponse>({ ok: true, panel: checked.value });
     },
   );
 

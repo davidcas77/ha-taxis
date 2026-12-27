@@ -144,10 +144,15 @@ class AutomationExplanationBrowser(unittest.TestCase):
             page.on("request", track)
             page.goto(BASE + "/#organize/automations")
             nav = page.get_by_role("navigation", name="Pages")
-            for primary in ["Home", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers"]:
+            tools = nav.get_by_role("button", name="Tools", exact=True)
+            for primary in ["Control", "Overview", "Automations", "Changes", "Rooms", "Devices", "Entities", "Buttons", "Helpers"]:
+                # On a phone the last five are in the Tools menu.
+                if primary == "Rooms":
+                    tools.click()
                 button = nav.get_by_role("button", name=primary, exact=True)
                 expect(button).to_be_visible()
                 self.assertTrue(button.evaluate(WITHIN_SCREEN), primary)
+            tools.click()
 
             row = page.get_by_role("table", name="Automations list").get_by_role("row").filter(has_text="Kitchen motion light")
             expect(row.get_by_text("Enabled", exact=True)).to_be_visible()

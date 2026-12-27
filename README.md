@@ -1,9 +1,22 @@
 # Taxis
 
-Taxis shows your whole Home Assistant as one hierarchy: your home, its floors,
-the areas on each floor, and every device and entity in them, grouped by what
-they do. It lets you organise all of it, renaming, moving, labelling and
-categorising, and lets you review changes before applying them to Home Assistant.
+Taxis is a control panel for Home Assistant that builds itself, and the place to
+put the house behind it in order.
+
+- **Control.** Open it and every room is there: lights, climate, covers, media,
+  locks and scenes, live, with nothing to set up and no dashboard to edit.
+- **Automate.** Taxis finds what each room can do, writes ordinary Home Assistant
+  automations for it, and hands the room over from your own automations, and back,
+  with one press.
+- **Organise.** Your home as floors, areas, devices and entities, to rename, move and
+  label. You review every change before it is applied.
+
+![The control panel of a demo house: who is home, favourites, and a card for every room that glows when its lights are on](docs/images/control-desktop-light.png)
+
+<p>
+  <img src="docs/images/control-phone-dark.png" width="260" alt="The control panel on a phone, in the dark theme">
+  <img src="docs/images/control-room-phone.png" width="260" alt="A room on a phone, with its lights and favourites">
+</p>
 
 It runs as a Home Assistant app and opens from the sidebar. It needs no token
 and no account. Out of the box it talks only to your own Home Assistant; the
@@ -33,7 +46,13 @@ Requires Home Assistant OS or a Supervised installation (the ones with
 
 ## What it does
 
-- **Home and Rooms.** Find a room or resume your last one. Select an automation
+- **Control panel.** Who is home, what is on, open or unlocked, and a card for every
+  room with its light, temperature and who is in charge: Taxis's automations, yours,
+  or nobody. Pin favourites. Unlocking a door or opening a garage door asks first.
+- **Go live.** See which of your automations do the same job as the one Taxis made,
+  and what will be different. One press switches yours off and Taxis's on, and one
+  press hands the room back.
+- **Overview and Rooms.** Find a room or resume your last one. Select an automation
   to see its equipment requirements, detected sources and readiness. Match
   missing equipment with reporting entities whose names point to the room. Set
   the automation's parameters and review its proposed native groups,
@@ -122,8 +141,9 @@ Requires Home Assistant OS or a Supervised installation (the ones with
   dependencies, and reads Home Assistant back to check each change. History and
   unresolved repairs remain available across reloads and app restarts.
 
-Taxis never deletes a device or an entity and never calls a service itself. It
-deletes floors, areas, labels and categories only when you ask and confirm the
+Taxis never deletes a device or an entity. It calls a service only when someone
+presses a control or confirms Go live, and only from a fixed list; no AI feature can.
+It deletes floors, areas, labels and categories only when you ask and confirm the
 change. It can create its own recipe and button automations and the Announce
 script; in other automations, scripts, scenes and dashboards it only replaces
 renamed entity IDs. The native automations run inside Home Assistant and call the

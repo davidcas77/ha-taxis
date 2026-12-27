@@ -13,7 +13,9 @@ import { assertAutomationTracePayload } from "./trace-commands.ts";
 //
 // What may be sent is enforced here rather than by convention: command() sends
 // only READ_COMMANDS; write() sends only WRITE_COMMANDS, and only the Apply step
-// calls write(). Services are never called. Taxis never deletes a device or an
+// calls write(). A service is called only by act(), only when a user presses a
+// control, and only one of CONTROL_SERVICES, on the entities it names (the
+// control panel and "Go live"). Taxis never deletes a device or an
 // entity (they are only updated); it deletes floors, areas, labels and categories
 // only when you ask, through the change list. Registry edits are most of the writes. Besides
 // those, Apply edits the contents of dashboards (lovelace/config/save) and, via
@@ -181,6 +183,83 @@ export function assertWriteCommand(type: string, payload: Record<string, unknown
   if (type === "schedule/create" || type === "schedule/update") assertScheduleWrite(type, payload);
 }
 
+// What a control may do: "domain.service" -> the service_data it takes, with a
+// check per key. Nothing that isn't listed is sent.
+type ControlData = { required?: boolean; check: (value: unknown) => boolean };
+const need = (check: ControlData["check"]): ControlData => ({ required: true, check });
+const whole = (min: number, max: number) => (value: unknown) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+const within = (min: number, max: number) => (value: unknown) => Number.isFinite(value) && (value as number) >= min && (value as number) <= max;
+const HVAC_MODES = new Set<unknown>(["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"]);
+const plain = (...names: string[]) => Object.fromEntries(names.map((name) => [name, {}]));
+export const CONTROL_SERVICES: Readonly<Record<string, Readonly<Record<string, ControlData>>>> = {
+  ...plain("light.turn_off", "switch.turn_on", "switch.turn_off", "input_boolean.turn_on", "input_boolean.turn_off"),
+  ...plain("humidifier.turn_on", "humidifier.turn_off", "fan.turn_on", "fan.turn_off"),
+  ...plain("cover.open_cover", "cover.close_cover", "cover.stop_cover", "lock.lock", "lock.unlock", "valve.open_valve", "valve.close_valve"),
+  ...plain("media_player.turn_on", "media_player.turn_off", "media_player.media_play_pause"),
+  ...plain("media_player.media_next_track", "media_player.media_previous_track"),
+  ...plain("vacuum.start", "vacuum.pause", "vacuum.return_to_base", "scene.turn_on", "script.turn_on", "input_button.press", "automation.turn_on"),
+  "automation.turn_off": { stop_actions: need((value) => value === true) },
+  "light.turn_on": { brightness_pct: { check: whole(1, 100) }, color_temp_kelvin: { check: whole(1000, 10000) } },
+  "fan.set_percentage": { percentage: need(whole(0, 100)) },
+  "cover.set_cover_position": { position: need(whole(0, 100)) },
+  "climate.set_temperature": { temperature: need(within(-50, 150)) },
+  "climate.set_hvac_mode": { hvac_mode: need((value) => HVAC_MODES.has(value)) },
+  "media_player.volume_set": { volume_level: need(within(0, 1)) },
+};
+
+export type ControlAction = { domain: string; service: string; entityIds: string[]; data?: Record<string, unknown> };
+
+const MAX_CONTROL_ENTITIES = 100;
+const CONTROL_KEYS = new Set(["domain", "service", "entityIds", "data"]);
+
+// A control names its entities one by one: never an area, device, floor or label.
+export function assertControlAction(action: ControlAction): void {
+  const stray = Object.keys(action).find((k) => !CONTROL_KEYS.has(k));
+  if (stray) throw new Error(`Refusing to call a service with "${stray.slice(0, 40)}": it isn't something Taxis sends.`);
+  const { domain, service, entityIds, data = {} } = action;
+  const name = `${String(domain)}.${String(service)}`;
+  if (!Object.hasOwn(CONTROL_SERVICES, name)) throw new Error(`Refusing to call "${name.slice(0, 80)}": it isn't one of Taxis's controls.`);
+  const own = new RegExp(`^${domain}\\.[a-z0-9_]+$`);
+  if (
+    !Array.isArray(entityIds) ||
+    entityIds.length === 0 ||
+    entityIds.length > MAX_CONTROL_ENTITIES ||
+    !entityIds.every((id) => typeof id === "string" && own.test(id))
+  )
+    throw new Error(`Refusing to call "${name}": it needs 1 to ${MAX_CONTROL_ENTITIES} ${domain} entity ids.`);
+  const allowed = CONTROL_SERVICES[name];
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`Refusing to call "${name}" with data that isn't readable.`);
+  for (const [key, value] of Object.entries(data))
+    if (!Object.hasOwn(allowed, key) || !allowed[key].check(value)) throw new Error(`Refusing to call "${name}" with that "${key.slice(0, 40)}".`);
+  const missing = Object.keys(allowed).find((key) => allowed[key].required && !Object.hasOwn(data, key));
+  if (missing) throw new Error(`Refusing to call "${name}" without "${missing}".`);
+}
+
+// Subscriptions have their own list: they keep sending until they are ended, so
+// they go through subscribe(), never command(). Only the live states use it.
+export const SUBSCRIBE_COMMANDS = new Set(["subscribe_entities"]);
+const SUBSCRIBED_ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+export function assertSubscribeCommand(type: string, payload: Record<string, unknown> = {}): void {
+  if (!SUBSCRIBE_COMMANDS.has(type)) throw new Error(`Refusing to subscribe to "${type}" on Home Assistant: it isn't a subscription Taxis makes.`);
+  const ids = payload.entity_ids;
+  if (
+    Reflect.ownKeys(payload).some((k) => k !== "entity_ids") ||
+    (ids !== undefined && (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && SUBSCRIBED_ENTITY_ID.test(id))))
+  )
+    throw new Error(`Refusing to send "${type}" with anything but a list of entity ids.`);
+}
+
+/** Home Assistant can't be reached, or stopped answering. */
+export class Unreachable extends Error {}
+
+/** A service still running when the wait ran out. */
+export class SlowService extends Error {
+  constructor(service: string) {
+    super(`${service} is taking long. It may still happen.`);
+  }
+}
+
 // The subset of the WebSocket API this client uses, so tests can pass a fake.
 export interface SocketLike {
   readyState: number;
@@ -206,7 +285,10 @@ type Incoming = {
   result?: unknown;
   error?: { code?: string; message?: string };
   message?: string;
+  event?: unknown;
 };
+
+type Subscription = { onEvent: (event: unknown) => void; onClose: () => void };
 
 // One physical connection. Commands are tracked per connection, so a late
 // close event from an old socket can never fail commands sent on a new one.
@@ -215,6 +297,7 @@ type Connection = {
   ready: Promise<void>;
   authed: boolean;
   pending: Map<number, Pending>;
+  subs: Map<number, Subscription>;
 };
 
 const OPEN = 1;
@@ -254,14 +337,14 @@ export class HaSocket {
     try {
       socket = this.factory(this.url);
     } catch (e) {
-      return Promise.reject(new Error(`Could not open a connection to Home Assistant: ${(e as Error).message}`));
+      return Promise.reject(new Unreachable(`Could not open a connection to Home Assistant: ${(e as Error).message}`));
     }
     this.conn = this.open(socket);
     return this.conn.ready;
   }
 
   private open(socket: SocketLike): Connection {
-    const conn: Connection = { socket, ready: Promise.resolve(), authed: false, pending: new Map() };
+    const conn: Connection = { socket, ready: Promise.resolve(), authed: false, pending: new Map(), subs: new Map() };
     conn.ready = new Promise<void>((resolve, reject) => {
       let settled = false;
       const fail = (err: Error) => {
@@ -271,7 +354,7 @@ export class HaSocket {
         reject(err);
       };
       const timer = setTimeout(() => {
-        fail(new Error(`Home Assistant did not answer within ${this.timeoutMs / 1000}s.`));
+        fail(new Unreachable(`Home Assistant did not answer within ${this.timeoutMs / 1000}s.`));
         socket.close();
       }, this.timeoutMs);
 
@@ -296,6 +379,8 @@ export class HaSocket {
           this.authFailure = { at: this.now(), error: err };
           fail(err);
           socket.close();
+        } else if (msg.type === "event" && typeof msg.id === "number") {
+          conn.subs.get(msg.id)?.onEvent(msg.event);
         } else if (msg.type === "result" && typeof msg.id === "number") {
           const p = conn.pending.get(msg.id);
           if (!p) return;
@@ -307,15 +392,17 @@ export class HaSocket {
       };
       socket.onerror = () => {
         clearTimeout(timer);
-        fail(new Error(`The connection to Home Assistant at ${hostOf(this.url)} failed.`));
+        fail(new Unreachable(`The connection to Home Assistant at ${hostOf(this.url)} failed.`));
       };
       socket.onclose = () => {
         clearTimeout(timer);
-        fail(new Error("Home Assistant closed the connection before it was ready."));
+        fail(new Unreachable("Home Assistant closed the connection before it was ready."));
         this.forget(conn);
+        this.dropSubscriptions(conn);
         for (const p of conn.pending.values()) {
           clearTimeout(p.timer);
-          p.reject(new Error("The connection to Home Assistant closed."));
+          // `sent`: what was asked may still happen.
+          p.reject(Object.assign(new Unreachable("The connection to Home Assistant closed."), { sent: true }));
         }
         conn.pending.clear();
       };
@@ -324,6 +411,13 @@ export class HaSocket {
     // as an unhandled rejection.
     conn.ready.catch(() => {});
     return conn;
+  }
+
+  private dropSubscriptions(conn: Connection) {
+    // A subscription still waiting for its result fails through subscribe() instead.
+    const dropped = [...conn.subs].filter(([id]) => !conn.pending.has(id));
+    conn.subs.clear();
+    for (const [, s] of dropped) s.onClose();
   }
 
   private forget(conn: Connection) {
@@ -342,21 +436,62 @@ export class HaSocket {
     return this.send<T>(type, payload);
   }
 
-  private async send<T>(type: string, payload: Record<string, unknown>): Promise<T> {
+  /**
+   * Calls one of CONTROL_SERVICES. Only for a control the user pressed. Home
+   * Assistant answers when the service has finished, so a late answer rejects
+   * with SlowService and leaves the connection open.
+   */
+  async act(action: ControlAction): Promise<void> {
+    assertControlAction(action);
+    const { domain, service, entityIds, data } = action;
+    await this.send("call_service", { domain, service, target: { entity_id: [...entityIds] }, ...(data ? { service_data: { ...data } } : {}) });
+  }
+
+  /**
+   * Starts one subscription and resolves with what ends it. Events may arrive
+   * before this resolves. onClose is called once if the connection drops.
+   */
+  async subscribe(type: string, payload: Record<string, unknown>, onEvent: (event: unknown) => void, onClose: () => void): Promise<() => void> {
+    assertSubscribeCommand(type, payload);
+    let conn: Connection | undefined;
+    let id = 0;
+    try {
+      await this.send(type, payload, (c, sent) => {
+        conn = c;
+        id = sent;
+        c.subs.set(sent, { onEvent, onClose });
+      });
+    } catch (e) {
+      conn?.subs.delete(id);
+      throw e;
+    }
+    return () => {
+      if (!conn?.subs.delete(id) || conn.socket.readyState !== OPEN) return;
+      conn.socket.send(JSON.stringify({ id: this.nextId++, type: "unsubscribe_events", subscription: id }));
+    };
+  }
+
+  private async send<T>(type: string, payload: Record<string, unknown>, sending?: (conn: Connection, id: number) => void): Promise<T> {
     await this.connect();
     const conn = this.conn;
-    if (!conn || conn.socket.readyState !== OPEN) throw new Error("The connection to Home Assistant closed.");
+    if (!conn || conn.socket.readyState !== OPEN) throw new Unreachable("The connection to Home Assistant closed.");
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         conn.pending.delete(id);
-        reject(new Error(`Home Assistant did not answer "${type}" within ${this.timeoutMs / 1000}s.`));
+        // A slow service is not a dead connection: don't cut everything else.
+        if (type === "call_service") return reject(new SlowService(`${payload.domain}.${payload.service}`));
+        conn.subs.delete(id);
+        reject(new Unreachable(`Home Assistant did not answer "${type}" within ${this.timeoutMs / 1000}s.`));
         // A connection that stops answering may be half-open: drop it so the
         // next request starts a fresh one instead of waiting again.
         this.forget(conn);
         conn.socket.close();
+        // A half-open socket may take long to report the close.
+        this.dropSubscriptions(conn);
       }, this.timeoutMs);
       conn.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
+      sending?.(conn, id);
       conn.socket.send(JSON.stringify({ ...payload, id, type }));
     });
   }

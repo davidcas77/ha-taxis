@@ -35,7 +35,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ROLE_ORDER, displayRole } from "../../shared/roles.ts";
-import { suggestAreaPlacement } from "../../shared/area-suggestion.ts";
+import { entityAssignBlock, entitySuggestion } from "../../shared/area-suggestion.ts";
 import { AssignmentSuggestion } from "./assignment-suggestion.tsx";
 import { JevCheck } from "./jev-check.tsx";
 import { unassignedDevices } from "../../shared/unassigned-devices.ts";
@@ -833,7 +833,7 @@ export function SpaceView({
       <AreaList h={h} title="No floor" subtitle="Areas that aren't on any floor" areaIds={h.looseAreaIds} filters={filters} select={select} floorId={null} />
     );
   } else if (sel.kind === "unassigned") {
-    body = <UnassignedView h={h} filters={filters} edit={rows.edit} go={go} />;
+    body = <UnassignedView h={h} tab={sel.tab} filters={filters} edit={rows.edit} go={go} />;
   } else {
     body = <HomeView h={h} filters={filters} select={select} />;
   }
@@ -847,21 +847,34 @@ export function SpaceView({
   );
 }
 
-function UnassignedView({ h, filters, edit, go }: { h: Hierarchy; filters: Filters; edit: (id: string) => void; go: (route: Route) => void }) {
-  const [tab, setTab] = useState<"devices" | "entities">("devices");
+function UnassignedView({
+  h,
+  tab,
+  filters,
+  edit,
+  go,
+}: {
+  h: Hierarchy;
+  tab?: "entities";
+  filters: Filters;
+  edit: (id: string) => void;
+  go: (route: Route) => void;
+}) {
+  // The tab is in the address, so a link to either one works while the page is open.
+  const setTab = (to: "devices" | "entities") => go({ page: "areas", sel: { kind: "unassigned", ...(to === "entities" ? { tab: to } : {}) }, tab: "overview" });
   return (
     <section aria-label="Unassigned items" className="flex min-w-0 flex-col gap-3">
       <Heading
         title="Not in any area"
         subtitle={
-          tab === "devices"
+          !tab
             ? "Assign devices first; entities inherit their device's area unless they have their own. Assignments wait in Changes."
             : "Neither the entity nor its device has an area. Assign an entity separately, or place its device first."
         }
       />
       <Tabs
         label="Unassigned items"
-        value={tab}
+        value={tab ?? "devices"}
         onChange={setTab}
         tabs={[
           { key: "devices", label: `Devices (${unassignedDevices(h, filters.disabled).length})` },
@@ -869,7 +882,7 @@ function UnassignedView({ h, filters, edit, go }: { h: Hierarchy; filters: Filte
         ]}
       />
       <div id={tabPanelId("Unassigned items")} role="tabpanel">
-        {tab === "devices" ? (
+        {!tab ? (
           <UnassignedDevices h={h} showDisabled={filters.disabled} go={go} />
         ) : (
           <UnassignedEntities h={h} filters={filters} edit={edit} onDevices={() => setTab("devices")} go={go} />
@@ -922,15 +935,8 @@ function UnassignedEntities({
   }, [matches, sort, h]);
   const paging = usePagination(sorted.length, JSON.stringify([query, filters, sort]));
   const shown = sorted.slice(paging.start, paging.end);
-  const rooms = Object.values(h.areas);
-  const suggestions = new Map(
-    shown.map((entity) => [
-      entity.entityId,
-      suggestAreaPlacement({ entityName: entity.name, entityId: entity.entityId, deviceName: deviceName(entity) }, rooms),
-    ]),
-  );
-  const reasonFor = (e: EntityItem) =>
-    !e.inRegistry ? "Not in the entity registry" : e.needsOwnName && !e.customName ? "Assign its device in Devices first." : null;
+  const suggestions = new Map(shown.map((entity) => [entity.entityId, entitySuggestion(h, entity)]));
+  const reasonFor = entityAssignBlock;
   const suggestionFor = (e: EntityItem) => {
     const suggestion = suggestions.get(e.entityId);
     return suggestion?.kind === "suggestion" ? (

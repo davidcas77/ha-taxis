@@ -134,6 +134,8 @@ export class ConfigCache {
 export class HaReader {
   private cache: { at: number; read: Read } | null = null;
   private inFlight: Promise<Read> | null = null;
+  // The last read that completed, however old, kept across invalidate().
+  private last: Read | null = null;
   private buttonCache: { at: number; value: ButtonsRead } | null = null;
   private buttonInFlight: { refresh: boolean; result: Promise<ButtonsRead> } | null = null;
   private refsCache: { at: number; read: Read; snap: Snapshot } | null = null;
@@ -227,6 +229,7 @@ export class HaReader {
     // An Apply that dropped the caches while this read was under way makes it
     // out of date: its caller gets it, but it is not kept.
     if (generation === this.generation) this.cache = { at: clock(), read };
+    this.last = read;
     return read;
   }
 
@@ -283,6 +286,11 @@ export class HaReader {
     });
     this.refsInFlight = { read, result };
     return result;
+  }
+
+  /** The last completed read, possibly out of date: a press plans with it rather than wait. */
+  lastRead(): Read | null {
+    return this.last;
   }
 
   /** Revalidate a background result against the latest known live inventory without new HA traffic. */

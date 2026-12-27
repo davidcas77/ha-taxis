@@ -39,7 +39,7 @@ export function HomeAnalysisSettings() {
         Automatic home analysis
       </h2>
       <p className="max-w-[72ch] text-[13px] text-muted">
-        While Home is open, the configured Strong model can rank up to eight cases from the current Health scan. It receives anonymous case numbers, issue
+        While Overview is open, the configured Strong model can rank up to eight cases from the current Health scan. It receives anonymous case numbers, issue
         types, severity, small counts and a coverage flag. Room and entity names, identifiers, states, automation configuration and traces stay in Taxis.
       </p>
       <p className="max-w-[72ch] text-[13px] text-muted">

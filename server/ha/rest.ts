@@ -28,7 +28,7 @@
 //   GET        /history/period/<timestamp>                 scoped to motion groups, trace comparisons, room occupancy, motion/light pairs, a room walk-through, linked drawing channels or a night route
 //
 // DELETE exists in Home Assistant's API (for configs, and to abandon a flow);
-// Taxis never sends it. No service is ever called.
+// Taxis never sends it. No service is called over REST (see socket.ts).
 
 import { redact } from "../config.ts";
 import { isLuxHistoryPath } from "./automation-explanation-lux.ts";
