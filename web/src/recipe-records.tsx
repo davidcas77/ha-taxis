@@ -13,6 +13,7 @@ import { countRelatedChanges } from "./recipe-queue-count.ts";
 import { resolveSpaces, spaceIds } from "../../shared/spaces.ts";
 import { recipeHelperSpecs } from "./recipe-availability-spec.ts";
 import { RecipeAvailability } from "./recipe-availability.tsx";
+import { cellAutomationId, installedOff } from "./recipe-status.ts";
 import { useTaxis } from "./state.tsx";
 import { Button, EmptyState } from "./ui.tsx";
 
@@ -277,13 +278,20 @@ export function RecipeRecords({
 }
 
 function RecipeDetail({ cell, h, installed, naming }: { cell: RecipeCell; h: Hierarchy; installed: RecipeInstalled; naming: Parameters<typeof areaCodes>[1] }) {
-  const code = isHouseRecipe(cell.recipe) ? HOUSE_AUTOMATION_CODE : (areaCodes(h, naming)[cell.areaId]?.code ?? cell.areaId);
   const isScript = cell.recipe === "announce" || cell.recipe === "goodbye";
-  const id = cell.targetId ?? (cell.scope?.kind === "space" ? "" : isScript ? `taxis_${cell.recipe}` : automationIdFor(cell.recipe, code));
+  const id = cellAutomationId(cell, h, naming);
   const actual = isScript ? installed.scripts[id] : installed.automations[id];
   return (
     <article aria-label="Installation details" className="flex flex-col gap-5">
       <p className="text-xs text-muted">{actual ? "Configuration found in Home Assistant." : "No configuration found in Home Assistant."}</p>
+      {installedOff(cell) && (
+        <p className="text-[13px] text-warn">
+          Installed, off. It does nothing until you switch it on.{" "}
+          <a className="inline-flex min-h-11 items-center font-medium text-accent underline" href="#automations/live">
+            Go live
+          </a>
+        </p>
+      )}
       {(cell.reasons.length > 0 || cell.notes.length > 0) && (
         <section>
           {cell.reasons.length > 0 && (

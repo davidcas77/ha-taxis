@@ -8,7 +8,7 @@ import type { Route } from "./route.ts";
 const AssistantSession = deferredView("Ask Taxis", async () => (await import("./assistant.tsx")).AssistantSession);
 
 function assistantPage(route: Route): AssistantScope["page"] {
-  if (route.page === "automations") return route.tab;
+  if (route.page === "automations") return route.tab === "live" ? "recipes" : route.tab;
   if (route.page === "rooms") return "guide";
   if (route.page === "settings" && route.tab === "ai") return "ai-admin";
   return route.page;

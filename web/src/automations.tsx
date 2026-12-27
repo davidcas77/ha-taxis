@@ -5,6 +5,7 @@ import { Page, PageHeader } from "./ui.tsx";
 
 const ButtonsPanel = deferredView("button mappings", async () => (await import("./buttons.tsx")).ButtonsPanel);
 const RecipesPanel = deferredView("recipes", async () => (await import("./recipes.tsx")).RecipesPanel);
+const GoLivePanel = deferredView("go live", async () => (await import("./go-live.tsx")).GoLivePanel);
 
 // The existing route and deep links are shared, but each is a top-level page.
 export function AutomationsPage({ h, tab, controlId, go }: { h: Hierarchy; tab: AutomationTab; controlId: string | null; go: (r: Route) => void }) {
@@ -15,6 +16,13 @@ export function AutomationsPage({ h, tab, controlId, go }: { h: Hierarchy; tab: 
           <RecipesPanel h={h} go={go} />
         </div>
       </main>
+    );
+  }
+  if (tab === "live") {
+    return (
+      <Page width="4xl">
+        <GoLivePanel h={h} go={go} />
+      </Page>
     );
   }
   return (
