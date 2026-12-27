@@ -103,6 +103,7 @@ export function Favourites({ panel }: { panel: Panel }) {
   const [editing, setEditing] = useState(false);
   const [hidden, setHidden] = useStoredFlag("taxis:panel:hide-favourites-hint");
   const section = useRef<HTMLElement>(null);
+  const { h } = usePanel();
   const controls = allControls(panel);
   const visible = panel.favourites.map((f) => f.entityId);
 
@@ -116,7 +117,8 @@ export function Favourites({ panel }: { panel: Panel }) {
     requestAnimationFrame(() => (section.current?.querySelector<HTMLElement>(selector) ?? section.current?.querySelector("button"))?.focus());
 
   if (!list) return null;
-  if (!visible.length) {
+  const gone = list.filter((id) => !Object.hasOwn(h.entities, id));
+  if (!visible.length && !gone.length) {
     const scenes = panel.rooms.some((r) => r.scenes.length) || panel.unplaced.some((c) => RUNS.has(c.domain));
     if (hidden || !scenes) return null;
     return (
@@ -198,6 +200,16 @@ export function Favourites({ panel }: { panel: Panel }) {
             </li>
           );
         })}
+        {editing &&
+          gone.map((id) => (
+            <li key={id} className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-2">
+              <span className="truncate font-medium">{id}</span>
+              <span className="text-[13px] text-muted">Not in Home Assistant any more</span>
+              <button type="button" aria-label={`Remove ${id} from favourites`} onClick={() => void favourites.change(removeFavourite(id))} className={small}>
+                <X className="size-4" aria-hidden />
+              </button>
+            </li>
+          ))}
       </ul>
     </section>
   );

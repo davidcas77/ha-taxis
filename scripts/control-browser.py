@@ -51,6 +51,10 @@ class ControlBrowser(unittest.TestCase):
         body = {"intent": intent, "entityIds": ids, **({"confirmed": True} if confirmed else {})}
         self.assertTrue(page.request.post(BASE + "/api/control", data=body, headers=HEADERS).ok)
 
+    def press_elsewhere_value(self, page, intent, ids, value):
+        body = {"intent": intent, "entityIds": ids, "value": value}
+        self.assertTrue(page.request.post(BASE + "/api/control", data=body, headers=HEADERS).ok)
+
     def save_favourites(self, page, ids):
         revision = page.request.get(BASE + "/api/settings/panel").json()["revision"]
         saved = page.request.put(BASE + "/api/settings/panel", data={"favourites": ids}, headers={**HEADERS, "If-Match": revision})
@@ -140,6 +144,47 @@ class ControlBrowser(unittest.TestCase):
         house.get_by_role("button", name="Lights off").click()
         expect(house.get_by_role("button", name="Lights off")).to_have_count(0)
         expect(self.lights(page, "Kitchen")).to_have_attribute("aria-checked", "false")
+
+    def test_a_groups_hidden_lamp_counts_and_switches(self):
+        page = self.open(390)
+        desk = self.lights(page, "Study")
+        expect(desk).to_have_attribute("aria-checked", "true")
+        self.set_room(page, "Cellar", True)
+        # The listed lamp off elsewhere: the hidden one is still on.
+        self.press_elsewhere(page, "off", ["light.cellar_bulb"])
+        page.reload()
+        expect(self.lights(page, "Cellar")).to_have_attribute("aria-checked", "true")
+        self.set_room(page, "Cellar", False)
+        # Only the cellar's part of the group was switched.
+        expect(desk).to_have_attribute("aria-checked", "true")
+
+    def test_a_slider_let_go_where_it_began_follows_again(self):
+        page = self.open(390, "/#control/living_room")
+        slider = page.get_by_role("slider", name=re.compile("Living lamp.*brightness", re.IGNORECASE))
+        expect(slider).to_be_enabled()
+        slider.evaluate("""(input) => {
+            const put = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+            const start = input.value;
+            for (const value of [String(Number(start) + 5), start]) {
+                put.call(input, value);
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+            input.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+        }""")
+        page.wait_for_timeout(1500)
+        self.press_elsewhere_value(page, "brightness", ["light.living_lamp"], 80)
+        expect(slider).to_have_value("80")
+
+    def test_a_favourite_that_is_gone_can_be_removed(self):
+        page = self.open(390)
+        self.save_favourites(page, ["light.gone_for_good"])
+        page.reload()
+        favourites = page.get_by_role("region", name="Favourites")
+        favourites.get_by_role("button", name="Edit favourites").click()
+        expect(favourites).to_contain_text("Not in Home Assistant any more")
+        favourites.get_by_role("button", name="Remove light.gone_for_good from favourites").click()
+        expect(favourites).to_have_count(0)
+        self.assertEqual(page.request.get(BASE + "/api/settings/panel").json()["panel"]["favourites"], [])
 
     def test_pause_and_resume_a_room(self):
         for width in [390, 1360]:

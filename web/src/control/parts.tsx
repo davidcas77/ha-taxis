@@ -93,13 +93,21 @@ export function Slider({
   useEffect(() => {
     // The native change event: the slider was let go, or moved by a key.
     const element = input.current!;
-    const done = () => {
+    const done = (send: boolean) => {
       const v = Number(element.value);
-      if (onRelease) sending.current = push(v);
+      if (send && onRelease) sending.current = push(v);
       void sending.current.then(() => setDrag((now) => (now === v ? null : now)));
     };
-    element.addEventListener("change", done);
-    return () => element.removeEventListener("change", done);
+    // Let go where it began, there is no change event: clear it here too. A
+    // moment later, so that a change that does come is handled first.
+    const let_go = () => setTimeout(done.bind(null, false));
+    const changed = () => done(true);
+    element.addEventListener("change", changed);
+    for (const type of ["pointerup", "pointercancel", "blur"]) element.addEventListener(type, let_go);
+    return () => {
+      element.removeEventListener("change", changed);
+      for (const type of ["pointerup", "pointercancel", "blur"]) element.removeEventListener(type, let_go);
+    };
   }, [onRelease, push]);
   const shown = drag ?? value;
   return (

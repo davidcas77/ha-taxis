@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { liveStates, type LiveEvent } from "./states.ts";
+import { CHECK_MS, liveStates, type LiveEvent } from "./states.ts";
 
 // Time and Home Assistant by hand: timers run only when advanced.
-function setup(ids: string[] = ["light.a", "sensor.b"]) {
+function setup(ids: string[] = ["light.a", "sensor.b"], latest?: () => { read: object; ids: string[] } | null) {
   let now = 0;
   let timers: { at: number; fn: () => void }[] = [];
   const subs: { ids: unknown; event: (e: unknown) => void; close: () => void; ended: boolean }[] = [];
   const control = { ids, fail: false, checks: 0 };
   const store = liveStates({
+    latest,
     subscribe: async (_type, payload, event, close) => {
       if (control.fail) throw new Error("no");
       const sub = { ids: payload.entity_ids, event, close, ended: false };
@@ -144,5 +145,20 @@ describe("live states store", () => {
     const none = setup([]);
     expect((await none.listen()).heard).toEqual([{ type: "snapshot", states: {} }]);
     expect(none.subs).toEqual([]);
+  });
+});
+
+describe("entities found while a page stays open", () => {
+  it("subscribes again when a new read has them, and reads nothing itself", async () => {
+    let last = { read: {}, ids: ["light.a", "sensor.b"] };
+    const t = setup(undefined, () => last);
+    await t.listen();
+    t.subs[0].event(ALL);
+    await t.advance(CHECK_MS);
+    expect(t.subs).toHaveLength(1);
+    last = { read: {}, ids: ["light.a", "sensor.b", "light.new"] };
+    await t.advance(CHECK_MS);
+    expect(t.subs.at(-1)!.ids).toEqual(["light.a", "sensor.b", "light.new"]);
+    expect(t.subs[0].ended).toBe(true);
   });
 });

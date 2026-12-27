@@ -6,7 +6,11 @@ import type { PanelRoom } from "../../../shared/panel.ts";
 import { expectationFor, question, roomLight, searchPanel, sliderTargets, switchTargets } from "./model.ts";
 
 const light = (entityId: string, group?: true) => ({ entityId, name: entityId, domain: "light", deviceClass: null, ...(group ? { group } : {}) });
-const room = (lights: ReturnType<typeof light>[], lightGroup: string | null = null) => ({ lights, lightGroup }) as PanelRoom;
+// targets: what buildPanel works out, here the single lamps, else the group.
+const room = (lights: ReturnType<typeof light>[], lightGroup: string | null = null) => {
+  const lamps = lights.filter((l) => !l.group).map((l) => l.entityId);
+  return { lights, lightGroup, targets: lamps.length || !lightGroup ? lamps : [lightGroup] } as PanelRoom;
+};
 const dim = (s: string, brightness?: number): LiveState => ({ s, a: { supported_color_modes: ["brightness"], brightness }, c: 0 });
 const accent = { ...EMPTY_INVENTORY, entities: { "light.strip": { light: "accent" } } } as unknown as typeof EMPTY_INVENTORY;
 

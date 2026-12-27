@@ -9,6 +9,7 @@ import {
   createStore,
   createStream,
   HIDDEN_MS,
+  SILENCE_MS,
   latestOnly,
   sendLater,
   SETTLE_MS,
@@ -197,6 +198,22 @@ describe("slider and stepper sending", () => {
   });
 });
 
+describe("a change right after a press", () => {
+  it("shows once the expected state was reported, answered or not, and is no failure", () => {
+    const { timers, advance } = fakeTimers();
+    const store = createStore(timers);
+    store.snapshot({ [LAMP]: state("off") });
+    const token = store.expect({ [LAMP]: { s: "on" } });
+    store.delta(set(LAMP, "on"));
+    store.delta(set(LAMP, "off"));
+    expect(store.get(LAMP)?.s).toBe("off");
+    const missing: string[][] = [];
+    store.answered(token, (ids) => missing.push(ids));
+    advance(CONFIRM_MS);
+    expect(missing).toEqual([]);
+  });
+});
+
 describe("the live stream", () => {
   function fakeSources() {
     const opened: (StreamSource & { emit: (type: string, data?: unknown) => void; closed: boolean })[] = [];
@@ -240,6 +257,23 @@ describe("the live stream", () => {
     expect(store.get(LAMP)).toBeUndefined();
   });
 
+  it("takes 50 seconds without any event for a dead stream", () => {
+    const { timers, advance } = fakeTimers();
+    const store = createStore(timers);
+    const { opened, open } = fakeSources();
+    createStream(store, open, timers, () => 7).start();
+    opened[0].emit("snapshot", { states: {} });
+    advance(SILENCE_MS - 1);
+    opened[0].emit("ping", 1);
+    advance(SILENCE_MS - 1);
+    expect(store.status().state).toBe("live");
+    advance(1);
+    expect(store.status().state).toBe("stale");
+    expect(opened[0].closed).toBe(true);
+    advance(1000);
+    expect(opened).toHaveLength(2);
+  });
+
   it("closes after a minute hidden and opens at once when seen again", () => {
     const { timers, advance } = fakeTimers();
     const store = createStore(timers);
@@ -248,7 +282,10 @@ describe("the live stream", () => {
     stream.start();
     opened[0].emit("snapshot", { states: {} });
     stream.visibility(true);
-    advance(HIDDEN_MS - 1);
+    // Pings keep a hidden page's stream alive.
+    advance(40_000);
+    opened[0].emit("ping", 1);
+    advance(HIDDEN_MS - 40_000 - 1);
     expect(opened[0].closed).toBe(false);
     advance(1);
     expect(opened[0].closed).toBe(true);

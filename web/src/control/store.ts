@@ -9,6 +9,8 @@ export const CONFIRM_MS = 5000;
 export const SETTLE_MS = 1000;
 export const HIDDEN_MS = 60_000;
 export const MAX_RETRY_MS = 30_000;
+// Two pings and a bit: longer without any event and the stream is dead.
+export const SILENCE_MS = 50_000;
 
 export type Timers = { set: (fn: () => void, ms: number) => unknown; clear: (t: unknown) => void };
 export const realTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) };
@@ -37,7 +39,7 @@ export function agrees(live: LiveState, expect: Expect): boolean {
 
 export type Status = { state: "connecting" | "live" | "stale"; since: number | null; loaded: boolean };
 
-type Entry = { token: number; expect: Expect; answered: boolean; changed: boolean };
+type Entry = { token: number; expect: Expect };
 
 export type Store = ReturnType<typeof createStore>;
 
@@ -70,13 +72,12 @@ export function createStore(timers: Timers = realTimers) {
     for (const l of statusListeners) l();
   };
 
-  // Live states changed: drop what Home Assistant now agrees with.
+  // Live states changed: drop what Home Assistant now agrees with, answered or
+  // not, so that whatever comes next shows.
   function arrived(ids: string[]) {
     for (const id of ids) {
       const entry = entries.get(id);
-      if (!entry) continue;
-      entry.changed = true;
-      if (entry.answered && Object.hasOwn(live, id) && agrees(live[id], entry.expect)) entries.delete(id);
+      if (entry && Object.hasOwn(live, id) && agrees(live[id], entry.expect)) entries.delete(id);
     }
     refresh(ids);
   }
@@ -131,7 +132,7 @@ export function createStore(timers: Timers = realTimers) {
     /** Shows the expected states at once. A newer press replaces an older one. */
     expect(expectation: Expectation): number {
       token += 1;
-      for (const [id, expect] of Object.entries(expectation)) entries.set(id, { token, expect, answered: false, changed: false });
+      for (const [id, expect] of Object.entries(expectation)) entries.set(id, { token, expect });
       refresh(Object.keys(expectation));
       return token;
     },
@@ -146,13 +147,6 @@ export function createStore(timers: Timers = realTimers) {
     answered(of: number, missing: (ids: string[]) => void) {
       const ids = mine(of);
       if (!ids.length) return;
-      const done: string[] = [];
-      for (const id of ids) {
-        const entry = entries.get(id)!;
-        entry.answered = true;
-        if (entry.changed && Object.hasOwn(live, id) && agrees(live[id], entry.expect)) done.push(id);
-      }
-      remove(done);
       // Agreement without any news may be the state from before an older press
       // that is still on its way: wait a moment before believing it.
       timers.set(() => remove(mine(of).filter((id) => Object.hasOwn(live, id) && agrees(live[id], entries.get(id)!.expect))), SETTLE_MS);
@@ -262,7 +256,11 @@ export function createStream(store: Store, open: () => StreamSource, timers: Tim
   let backoff = 1000;
   let running = false;
 
+  let silence: unknown = null;
+
   const close = () => {
+    if (silence !== null) timers.clear(silence);
+    silence = null;
     source?.close();
     source = null;
     if (retry !== null) timers.clear(retry);
@@ -273,9 +271,25 @@ export function createStream(store: Store, open: () => StreamSource, timers: Tim
     close();
     const current = open();
     source = current;
+    const failed = () => {
+      if (source !== current) return;
+      // EventSource gives up for good on a server error: reconnect ourselves.
+      close();
+      store.stale(now());
+      retry = timers.set(connect, backoff);
+      backoff = Math.min(backoff * 2, MAX_RETRY_MS);
+    };
+    // A half-open stream says nothing, not even that it failed.
+    const heard = () => {
+      if (silence !== null) timers.clear(silence);
+      silence = timers.set(failed, SILENCE_MS);
+    };
+    heard();
     const on = (type: string, handle: (data: never) => void) =>
       current.addEventListener(type, (event) => {
-        if (source === current) handle(JSON.parse(event.data ?? "null") as never);
+        if (source !== current) return;
+        heard();
+        handle(JSON.parse(event.data ?? "null") as never);
       });
     on("snapshot", (data: { states: LiveStates }) => {
       backoff = 1000;
@@ -283,14 +297,8 @@ export function createStream(store: Store, open: () => StreamSource, timers: Tim
     });
     on("delta", (data: LiveDelta) => store.delta(data));
     on("stale", () => store.stale(now()));
-    current.addEventListener("error", () => {
-      if (source !== current) return;
-      // EventSource gives up for good on a server error: reconnect ourselves.
-      close();
-      store.stale(now());
-      retry = timers.set(connect, backoff);
-      backoff = Math.min(backoff * 2, MAX_RETRY_MS);
-    });
+    on("ping", () => {});
+    current.addEventListener("error", failed);
   }
 
   const stopResting = () => {

@@ -29,6 +29,8 @@ export type LiveDeps = {
   check: () => Promise<unknown>;
   // The entities to follow: those of the current hierarchy that aren't disabled.
   entityIds: () => Promise<string[]>;
+  // The same ids from the last read made, with that read to tell a new one by. Reads nothing.
+  latest?: () => { read: object; ids: string[] } | null;
   errorText: (e: unknown) => string;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -46,6 +48,7 @@ export function liveStates(deps: LiveDeps) {
   let running = false;
   let ready = false;
   let ids: string[] = [];
+  let seen: object | null = null;
   let stale: string | null = null;
   let backoff = 1000;
   let unsubscribe: (() => void) | null = null;
@@ -130,6 +133,7 @@ export function liveStates(deps: LiveDeps) {
       // A failure shows as the subscription closing.
       deps.check().catch(() => {});
       keepChecking();
+      follow();
     }, CHECK_MS);
   }
 
@@ -168,8 +172,20 @@ export function liveStates(deps: LiveDeps) {
     const mine = generation;
     const now = await deps.entityIds().catch(() => null);
     if (!now || mine !== generation || !ready) return;
+    if (differ(now)) await start(now);
+  }
+
+  const differ = (now: string[]) => {
     const before = new Set(ids);
-    if (now.length !== ids.length || !now.every((id) => before.has(id))) await start(now);
+    return now.length !== ids.length || !now.every((id) => before.has(id));
+  };
+
+  // While pages stay open: someone's Refresh may have found new entities.
+  function follow() {
+    const latest = deps.latest?.();
+    if (!latest || latest.read === seen || !ready) return;
+    seen = latest.read;
+    if (differ(latest.ids)) void start(latest.ids);
   }
 
   function stop() {

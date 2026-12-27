@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { buildPanel, type Panel } from "../../shared/panel.ts";
+import type { RecipeInstalled } from "../../shared/recipes.ts";
 import type { Hierarchy } from "../../shared/types.ts";
+import { api } from "./api.ts";
 import { Favourites } from "./control/favourites.tsx";
 import { asking, createAct, favourites, message, PanelContext, useLiveStream, usePanel, useStatus } from "./control/hooks.ts";
 import { House } from "./control/house.tsx";
@@ -21,8 +23,21 @@ export function ControlPage({ h, areaId }: { h: Hierarchy; areaId: string | null
   useLiveStream();
   useEffect(() => void favourites.load(), []);
   const starred = useSyncExternalStore(favourites.view.subscribe, favourites.view.get);
+  // Which automations use the rooms' lights and thermostats: asked once per read,
+  // behind the drawn panel. Unanswered or failed, nothing is said about it.
+  const [controllers, setControllers] = useState<RecipeInstalled["controllers"] | null>(null);
+  useEffect(() => {
+    let current = true;
+    void api.recipesState().then((answer) => {
+      if (current && answer.ok) setControllers(answer.installed.controllers);
+    });
+    return () => void (current = false);
+  }, [h.fetchedAt]);
   const ready = inventoryLoaded && namingLoaded && parametersLoaded;
-  const panel = useMemo(() => (ready ? buildPanel(h, inventory, naming, parameters, starred ?? []) : null), [ready, h, inventory, naming, parameters, starred]);
+  const panel = useMemo(
+    () => (ready ? buildPanel(h, inventory, naming, parameters, starred ?? [], controllers) : null),
+    [ready, h, inventory, naming, parameters, starred, controllers],
+  );
   const context = useMemo(() => ({ h, inventory, act: createAct(h) }), [h, inventory]);
   const room = areaId === null ? null : panel?.rooms.find((r) => r.areaId === areaId);
   return (

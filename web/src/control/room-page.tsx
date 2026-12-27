@@ -51,7 +51,7 @@ export function RoomPage({ room }: { room: PanelRoom }) {
           <h1 className="text-xl font-semibold tracking-tight">{room.name}</h1>
           <Readings summary={summary} />
           <div className="flex items-center gap-2">
-            <p className="text-[13px] text-muted tabular-nums">{automationText(summary, now)}</p>
+            {!(summary.automation === "manual" && room.unsure) && <p className="text-[13px] text-muted tabular-nums">{automationText(summary, now)}</p>}
             <PauseButton room={room} summary={summary} states={states} />
           </div>
         </div>

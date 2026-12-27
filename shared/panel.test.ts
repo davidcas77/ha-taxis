@@ -157,3 +157,53 @@ describe("control panel model", () => {
     expect(roomSummary(kitchen, timed).overrideEndsAt).toBe(Date.parse("2026-12-27T10:00:00Z"));
   });
 });
+
+describe("light groups with lamps that aren't listed", () => {
+  const group = (members: string[], area: string | null = k) => ({ area: area ?? undefined, platform: "group", members });
+  const lamps = (specs: Record<string, Spec>) => buildPanel(home(specs), EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, []);
+
+  it("works on each lamp of the room once: hidden ones too, never disabled ones or another room's", () => {
+    const panel = lamps({
+      "light.kitchen_lamp": { area: k },
+      "light.h1": { area: k, hidden: true },
+      "light.h2": { area: k, hidden: true },
+      "light.far": { area: "hall" },
+      "light.mixed": group(["light.kitchen_lamp", "light.h1", "light.far"]),
+      "light.hidden_pair": group(["light.h1", "light.h2"]),
+      // The hall's only light is a group whose lamps are elsewhere.
+      "light.elsewhere": group(["light.kitchen_lamp", "light.h1"], "hall"),
+    });
+    const [kitchen, hall] = panel.rooms;
+    expect(kitchen.targets).toEqual(["light.kitchen_lamp", "light.h1", "light.h2"]);
+    expect(hall.targets).toEqual(["light.far"]);
+    expect(roomSummary(kitchen, { "light.h1": { s: "on", a: {}, c: 0 } }).lightsOn).toBe(1);
+    expect(houseSummary(panel, { "light.h2": { s: "on", a: {}, c: 0 } }).lightsOn).toEqual(["light.h2"]);
+  });
+
+  it("switches a group whose lamps are all the room's own as one, also outside every room", () => {
+    const panel = lamps({
+      "light.h1": { area: k, hidden: true },
+      "light.pair": group(["light.h1"]),
+      "light.h3": { hidden: true },
+      "light.loose": group(["light.h3"], null),
+    });
+    expect(panel.rooms[0].targets).toEqual(["light.pair"]);
+    expect(panel.unplacedLights).toEqual(["light.loose"]);
+  });
+});
+
+describe("the user's own automations without a room", () => {
+  it("count where they use the room's light group or thermostat", () => {
+    const h = home({
+      ...SPECS,
+      "automation.hand_made": { state: "on" },
+      "automation.renamed_by_me": { id: "taxis_motion_lights_kitchen", state: "off" },
+      "automation.mine": { area: k, state: "off" },
+    });
+    const build = (controllers: Parameters<typeof buildPanel>[5]) => buildPanel(h, EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, [], controllers).rooms[0];
+    expect(build(null).unsure).toBe(true);
+    const room = build({ "light.kitchen_all": [{ entityId: "automation.hand_made" }] });
+    expect(room.unsure).toBe(false);
+    expect(roomSummary(room, { "automation.hand_made": { s: "on", a: {}, c: 0 } }).automation).toBe("your-own");
+  });
+});

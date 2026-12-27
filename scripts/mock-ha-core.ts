@@ -2455,5 +2455,10 @@ export function withControlDemo(home: MockHome): MockHome {
   add("alarm_control_panel.home", "hallway", "House alarm", "disarmed");
   add("sensor.bedroom_window_battery", "bedroom", "Bedroom window battery", "9", { device_class: "battery", unit_of_measurement: "%" });
   set("lock.front_door", {}, "unlocked");
+  // A group that brings the cellar a hidden lamp, and one of another room's.
+  add("light.cellar_strip", "cellar", "Cellar strip", "off", { supported_color_modes: ["onoff"] });
+  home.entities.find((e) => e.entity_id === "light.cellar_strip")!.hidden_by = "user";
+  add("light.cellar_and_desk", "cellar", "Cellar and desk", "off", { entity_id: ["light.cellar_strip", "light.desk"], supported_color_modes: ["onoff"] });
+  home.entities.find((e) => e.entity_id === "light.cellar_and_desk")!.platform = "group";
   return home;
 }

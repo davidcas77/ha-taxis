@@ -24,6 +24,10 @@ export type PanelRoom = {
   floorId: string | null;
   icon: string | null;
   lights: PanelControl[];
+  // What the card, the switch, the slider and All off work on (see lightTargets).
+  targets: string[];
+  // Whether it is still being looked up which of the user's automations run the room.
+  unsure: boolean;
   lightGroup: string | null;
   climate: PanelControl[];
   covers: PanelControl[];
@@ -51,6 +55,7 @@ export type Panel = {
   rooms: PanelRoom[];
   favourites: PanelControl[];
   unplaced: PanelControl[];
+  unplacedLights: string[];
 };
 
 type Section = "lights" | "climate" | "covers" | "media" | "switches" | "locks" | "vacuums" | "scenes";
@@ -106,12 +111,37 @@ function leaves(h: Hierarchy, id: string, seen = new Set<string>()): string[] {
   return members.length ? members.flatMap((m) => leaves(h, m, seen)) : [id];
 }
 
+// A light group's lights that are there to be switched.
+const usableLeaves = (h: Hierarchy, group: string) => leaves(h, group).filter((id) => h.entities[id]?.domain === "light" && !h.entities[id].disabled);
+
+// The lights of one room (or, with null, of no room), none twice: each listed
+// single lamp, and what a listed group adds to them. A group whose lights are all
+// here and not otherwise listed is switched as one; else only the lights of it
+// that are here, hidden ones too.
+function lightTargets(h: Hierarchy, listed: PanelControl[], areaId: string | null): string[] {
+  const out = listed.filter((l) => l.domain === "light" && !l.group).map((l) => l.entityId);
+  const taken = new Set(out);
+  const here = (id: string) => h.entities[id].areaId === areaId || h.entities[id].areaId === null;
+  // The widest first, so that a group of groups takes them all.
+  const groups = listed.filter((l) => l.group).map((l) => ({ id: l.entityId, all: usableLeaves(h, l.entityId) }));
+  for (const { id, all } of groups.sort((a, b) => b.all.length - a.all.length || a.id.localeCompare(b.id))) {
+    const more = all.filter((leaf) => !taken.has(leaf));
+    if (all.length && more.length === all.length && all.every(here)) out.push(id);
+    else out.push(...new Set(more.filter(here)));
+    for (const leaf of all) taken.add(leaf);
+  }
+  return out;
+}
+
 export function buildPanel(
   h: Hierarchy,
   inventory: InventorySettings,
   naming: NamingSettings,
   parameters: ParameterSettings,
   favourites: readonly string[],
+  // Which automations use each light group and thermostat (the Recipes page's
+  // controlledBy); null while that is being looked up.
+  controllers: Readonly<Record<string, readonly { entityId: string }[]>> | null = {},
 ): Panel {
   const codes = areaCodes(h, naming);
   const exclusions = helperExclusions(h, naming);
@@ -153,6 +183,8 @@ export function buildPanel(
       floorId: area.floorId && floorOrder.has(area.floorId) ? area.floorId : null,
       icon: area.icon,
       lights: [],
+      targets: [],
+      unsure: controllers === null,
       lightGroup: null,
       climate: [],
       covers: [],
@@ -168,6 +200,7 @@ export function buildPanel(
     };
     for (const e of entities) if (!own.has(e.entityId) && Object.hasOwn(SECTION, e.domain)) out[SECTION[e.domain]].push(control(e, area.name));
 
+    const targets = lightTargets(h, out.lights, area.id);
     const lamps = new Set(out.lights.filter((l) => !l.group).map((l) => l.entityId));
     out.lights = out.lights.filter((l) => !(l.group && h.entities[l.entityId].members.length && leaves(h, l.entityId).every((id) => lamps.has(id))));
     for (const s of ["lights", "climate", "covers", "media", "switches", "locks", "vacuums", "scenes"] as const) out[s].sort(byName);
@@ -178,6 +211,8 @@ export function buildPanel(
       return helpers.has(id) && !h.entities[id].disabled ? id : null;
     };
     out.lightGroup = canonical("lights");
+    const reaches = out.lightGroup !== null && usableLeaves(h, out.lightGroup).some((id) => ![area.id, null].includes(h.entities[id].areaId));
+    out.targets = targets.length || !out.lightGroup || reaches ? targets : [out.lightGroup];
 
     const rows = areaInventory(h, inventory, area.id, helpers);
     const counted = (capability: Capability) => rows[capability].filter((r) => r.counts && shown(h.entities[r.entityId])).map((r) => r.entityId);
@@ -197,10 +232,12 @@ export function buildPanel(
 
     // A Taxis automation is told by its config id; it needs no area of its own.
     const native = new Set<string>(RECIPES.map((r) => automationIdFor(r.key, code)));
+    const things = [out.lightGroup, ...out.climate.map((c) => c.entityId)];
+    const running = new Set(things.flatMap((id) => (id ? (controllers?.[id] ?? []).map((c) => c.entityId) : [])));
     for (const e of Object.values(h.entities)) {
       if (e.domain !== "automation" || !shown(e)) continue;
       const taxis = Boolean(code) && native.has(e.automationId ?? "");
-      if (taxis || e.areaId === area.id) out.automations.push({ entityId: e.entityId, name: shortName(e.name, area.name), taxis });
+      if (taxis || e.areaId === area.id || running.has(e.entityId)) out.automations.push({ entityId: e.entityId, name: shortName(e.name, area.name), taxis });
     }
     out.automations.sort(byName);
 
@@ -215,6 +252,10 @@ export function buildPanel(
 
   const all = Object.values(h.entities);
   const loose = all.filter((e) => e.areaId === null && shown(e));
+  const unplaced = loose
+    .filter((e) => Object.hasOwn(SECTION, e.domain) && !own.has(e.entityId))
+    .map((e) => control(e))
+    .sort(byName);
   const ids = (list: EntityItem[]) => list.sort(byName).map((e) => e.entityId);
   return {
     house: {
@@ -231,10 +272,8 @@ export function buildPanel(
       const e = Object.hasOwn(h.entities, id) ? h.entities[id] : undefined;
       return shown(e) ? [control(e)] : [];
     }),
-    unplaced: loose
-      .filter((e) => Object.hasOwn(SECTION, e.domain) && !own.has(e.entityId))
-      .map((e) => control(e))
-      .sort(byName),
+    unplaced,
+    unplacedLights: lightTargets(h, unplaced, null),
   };
 }
 
@@ -271,11 +310,10 @@ export type RoomSummary = {
 };
 
 export function roomSummary(room: PanelRoom, states: LiveStates): RoomSummary {
-  const lamps = room.lights.filter((l) => !l.group);
-  const on = lamps.filter((l) => is(states, l.entityId, "on"));
+  const on = room.targets.filter((id) => is(states, id, "on"));
   const brightness = average(
-    on.map((l) => {
-      const b = states[l.entityId].a.brightness;
+    on.map((id) => {
+      const b = states[id].a.brightness;
       return typeof b === "number" ? b : null;
     }),
   );
@@ -288,7 +326,7 @@ export function roomSummary(room: PanelRoom, states: LiveStates): RoomSummary {
     humidity: average(room.readings.humidity.map((id) => number(states, id))),
     occupied: occupied === "on" ? true : occupied === "off" ? false : null,
     lightsOn: on.length,
-    lightsTotal: lamps.length,
+    lightsTotal: room.targets.length,
     brightness: brightness === null ? null : Math.max(1, Math.round((brightness / 255) * 100)),
     open: opened(states, room),
     playing: room.media.filter((m) => is(states, m.entityId, "playing")).map((m) => m.entityId),
@@ -312,7 +350,7 @@ export function houseSummary(panel: Panel, states: LiveStates): HouseSummary {
     .map((c) => c.entityId);
   return {
     home: panel.house.people.filter((id) => is(states, id, "home")),
-    lightsOn: where("light", (s) => s === "on"),
+    lightsOn: [...new Set([...panel.rooms.flatMap((r) => r.targets), ...panel.unplacedLights])].filter((id) => is(states, id, "on")),
     open: [...panel.rooms.flatMap((r) => opened(states, r)), ...looseCovers],
     unlocked: where("lock", (s) => s === "unlocked" || s === "open"),
     alerts: [...panel.rooms.flatMap((r) => r.readings.alerts), ...panel.house.alerts].filter((id) => is(states, id, "on")),

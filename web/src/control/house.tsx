@@ -25,10 +25,17 @@ export function House({ panel }: { panel: Panel }) {
       for (const id of [...room.readings.openings, ...room.readings.alerts]) rooms.set(id, room.name);
     }
     for (const control of panel.unplaced) controls.set(control.entityId, { control });
+    // A group's lights that have no row of their own still count and switch.
+    const light = (entityId: string, room?: string) => {
+      const control = { entityId, name: h.entities[entityId]?.name ?? entityId, domain: "light", deviceClass: null };
+      if (!controls.has(entityId)) controls.set(entityId, { control, room });
+    };
+    for (const room of panel.rooms) for (const id of room.targets) light(id, room.name);
+    for (const id of panel.unplacedLights) light(id);
     const { people, alarms, batteries, alerts, modes } = panel.house;
     const ids = [...new Set([...controls.keys(), ...rooms.keys(), ...people, ...alarms, ...batteries, ...alerts, ...modes.map((m) => m.entityId)])];
     return { ids, controls, rooms };
-  }, [panel]);
+  }, [panel, h]);
   const lookup = useStates(ids);
   const summary = useMemo(() => {
     const states: LiveStates = {};

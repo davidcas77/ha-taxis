@@ -72,3 +72,9 @@ export function applyDelta(states: LiveStates, delta: LiveDelta): LiveStates {
   for (const id of delta.gone) delete out[id];
   return out;
 }
+
+// Two deltas as one, the later having the last word.
+export function mergeDelta(first: LiveDelta, next: LiveDelta): LiveDelta {
+  const set = applyDelta(first.set, next);
+  return { set, gone: [...new Set([...first.gone, ...next.gone])].filter((id) => !Object.hasOwn(set, id)) };
+}

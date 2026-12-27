@@ -34,9 +34,11 @@ export const RoomCard = memo(function RoomCard({ room }: { room: PanelRoom }) {
 
   // "Manual" says nothing about a room with nothing to control or automate.
   const nothing = summary.automation === "manual" && !light.ids.length && !room.automations.length;
+  // Not "Manual" either while the user's own automations are still being looked up.
+  const unsaid = nothing || (summary.automation === "manual" && room.unsure);
   const said = [
     ...summary.alerts.map((id) => ({ text: alertText(h.entities[id]?.deviceClass ?? null), alert: true })),
-    ...[...doing, loaded && gone ? "Unavailable" : null, nothing ? null : automationText(summary, now)]
+    ...[...doing, loaded && gone ? "Unavailable" : null, unsaid ? null : automationText(summary, now)]
       .filter((text): text is string => Boolean(text))
       .map((text) => ({ text, alert: false })),
   ];

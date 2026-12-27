@@ -68,13 +68,8 @@ export function question(intent: ControlIntent, value: number | string | undefin
 
 const isOn = (lookup: Lookup, id: string) => lookup(id)?.s === "on";
 
-/** The lights a room's switch and slider work on: its single lights, else its group. */
-export function roomLights(room: PanelRoom): string[] {
-  const lamps = room.lights.filter((l) => !l.group).map((l) => l.entityId);
-  if (lamps.length) return lamps;
-  if (room.lightGroup) return [room.lightGroup];
-  return room.lights.map((l) => l.entityId);
-}
+/** The lights a room's switch and slider work on (buildPanel says which). */
+export const roomLights = (room: PanelRoom): string[] => room.targets;
 
 function mainLights(ids: string[], inventory: InventorySettings): string[] {
   const main = ids.filter((id) => (inventory.entities[id]?.light ?? "main") === "main");
