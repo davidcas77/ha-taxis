@@ -610,13 +610,19 @@ from your floors, areas and what each device is, and it follows when you change 
 
 - **The house**: who is home, how many lights are on, what is open or unlocked, and
   anything urgent such as a leak. Press a figure for the list behind it.
-- **Favourites**: press the star on a scene, script or control to pin it. Everyone who
-  opens Taxis sees the same favourites.
+- **Favourites**: open a room and press the star on a control or scene to pin it, up to
+  60. **Edit** changes their order. Everyone who opens Taxis sees the same favourites.
 - **Rooms**: one card each, with the temperature, whether the room is occupied, and a
-  light switch with brightness for the whole room. Open a card for everything in it.
+  light switch with brightness for the whole room. A card glows when its lights are on.
+  Open it for everything in the room, its automations included.
 - **Who is in charge**: each card says _Automatic_, _Paused_, _By hand_ (you used a
   switch, and the automation waits), _Your own_ (your automations, not Taxis's) or
   _Manual_. You can pause and resume a room from its card.
+- **Search**: find a room or device and use it right there. The **/** key goes to the
+  search field.
+
+A press shows at once. If the device doesn't follow within five seconds, the control
+goes back and Taxis says that it didn't respond.
 
 Changes made anywhere show within about a second. If the connection drops, the page
 says that what it shows may be old. Unlocking a door, opening a garage door or gate and
@@ -638,8 +644,10 @@ sets. Go live moves the room from yours to the Taxis one in one step:
 1. Open **Review** on a room under **Ready**.
 2. Check what is switched on, and which of your automations are switched off. Taxis
    ticks the ones that control the same things and are started by motion, presence
-   or a timer. It leaves the ones it can't be sure of unticked. Buttons and remotes
-   are never switched off, so your manual controls keep working.
+   or a timer. It leaves the ones it can't be sure of unticked, such as one started
+   by a wall switch or one that switches every light in the house. Automations that
+   only a button or remote starts are never switched off, so your manual controls
+   keep working. If Taxis can't see what one of yours controls, the review names it.
 3. Read **What will be different**. It names what your automations look at and the Taxis one
    doesn't, such as a guest mode or a light level, and what they control that it
    won't. If one of those matters to you, set it under Parameters first.
@@ -654,8 +662,10 @@ that going live switched off.
 
 If a step fails, Taxis switches back what it had already switched and tells you what
 happened to each automation. If the Taxis one can't be switched off again, yours stay
-off so the two never run together, and the page says so. If the app stops half-way, the page shows the hand-over
-as interrupted and offers **Hand back**.
+off so the two never run together, and the page says so. If the app stops half-way, the
+page shows the hand-over as interrupted and offers **Hand back**. The same happens when
+Home Assistant is too slow to answer: the switch may still happen, so wait a minute and
+look again before you hand back.
 
 A room is **Blocked** when Home Assistant can't load the automation, or when
 something it uses no longer exists.
