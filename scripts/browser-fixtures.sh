@@ -73,6 +73,8 @@ if start_pair queue 8126 8101 0; then
 else
   failures=1
 fi
+stop_pair
+
 # The control panel presses controls, so this fake house takes writes.
 export MOCK_HA_CONTROL=1
 if writes=1 start_pair control 8127 8102 0; then

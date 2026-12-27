@@ -27,10 +27,6 @@ export type LiveDeps = {
   // A small read. A half-open connection sends no events and no close, so this is
   // what notices: its timeout drops the connection, which ends the subscription.
   check: () => Promise<unknown>;
-  // The entities to follow: those of the current hierarchy that aren't disabled.
-  entityIds: () => Promise<string[]>;
-  // The same ids from the last read made, with that read to tell a new one by. Reads nothing.
-  latest?: () => { read: object; ids: string[] } | null;
   errorText: (e: unknown) => string;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -47,8 +43,6 @@ export function liveStates(deps: LiveDeps) {
   let generation = 0;
   let running = false;
   let ready = false;
-  let ids: string[] = [];
-  let seen: object | null = null;
   let stale: string | null = null;
   let backoff = 1000;
   let unsubscribe: (() => void) | null = null;
@@ -86,12 +80,11 @@ export function liveStates(deps: LiveDeps) {
     emit({ type: "delta", set, gone });
   }
 
-  function receive(event: EntitiesEvent, wanted: ReadonlySet<string>) {
-    for (const [id, added] of Object.entries(event.a ?? {}))
-      if (wanted.has(id)) {
-        states.set(id, addedState(id, added));
-        changed.add(id);
-      }
+  function receive(event: EntitiesEvent) {
+    for (const [id, added] of Object.entries(event.a ?? {})) {
+      states.set(id, addedState(id, added));
+      changed.add(id);
+    }
     for (const [id, change] of Object.entries(event.c ?? {})) {
       const previous = states.get(id);
       if (!previous) continue;
@@ -102,7 +95,7 @@ export function liveStates(deps: LiveDeps) {
       changed.add(id);
     }
     for (const id of event.r ?? []) if (states.delete(id)) changed.add(id);
-    // The first event holds every state.
+    // The first event holds the states there are; those that appear later follow.
     if (!ready) {
       ready = true;
       stale = null;
@@ -133,25 +126,21 @@ export function liveStates(deps: LiveDeps) {
       // A failure shows as the subscription closing.
       deps.check().catch(() => {});
       keepChecking();
-      follow();
     }, CHECK_MS);
   }
 
-  async function start(known?: string[]) {
+  async function start() {
     release();
     running = true;
     const mine = generation;
     try {
-      ids = known ?? (await deps.entityIds());
-      if (mine !== generation) return;
-      // Home Assistant reads an empty list as "every entity".
-      if (!ids.length) return receive({}, new Set());
-      const wanted = new Set(ids);
+      // No list of ids: Home Assistant then sends every entity, also ones that
+      // appear later (after a restart it loads them one by one).
       const end = await deps.subscribe(
         "subscribe_entities",
-        { entity_ids: ids },
+        {},
         (event) => {
-          if (mine === generation) receive(event as EntitiesEvent, wanted);
+          if (mine === generation) receive(event as EntitiesEvent);
         },
         () => {
           if (mine === generation) failed("The connection to Home Assistant closed.");
@@ -165,27 +154,6 @@ export function liveStates(deps: LiveDeps) {
     } catch (e) {
       if (mine === generation) failed(deps.errorText(e));
     }
-  }
-
-  // Home Assistant may have gained or lost entities since the subscription began.
-  async function recheck() {
-    const mine = generation;
-    const now = await deps.entityIds().catch(() => null);
-    if (!now || mine !== generation || !ready) return;
-    if (differ(now)) await start(now);
-  }
-
-  const differ = (now: string[]) => {
-    const before = new Set(ids);
-    return now.length !== ids.length || !now.every((id) => before.has(id));
-  };
-
-  // While pages stay open: someone's Refresh may have found new entities.
-  function follow() {
-    const latest = deps.latest?.();
-    if (!latest || latest.read === seen || !ready) return;
-    seen = latest.read;
-    if (differ(latest.ids)) void start(latest.ids);
   }
 
   function stop() {
@@ -203,10 +171,8 @@ export function liveStates(deps: LiveDeps) {
       linger = null;
       listeners.add(listener);
       if (!running) void start();
-      else if (ready) {
-        listener(snapshot());
-        void recheck();
-      } else if (stale !== null) listener({ type: "stale", error: stale });
+      else if (ready) listener(snapshot());
+      else if (stale !== null) listener({ type: "stale", error: stale });
       return () => {
         if (!listeners.delete(listener) || listeners.size) return;
         linger = setTimer(stop, LINGER_MS);

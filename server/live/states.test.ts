@@ -1,22 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { CHECK_MS, liveStates, type LiveEvent } from "./states.ts";
+import { liveStates, type LiveEvent } from "./states.ts";
 
 // Time and Home Assistant by hand: timers run only when advanced.
-function setup(ids: string[] = ["light.a", "sensor.b"], latest?: () => { read: object; ids: string[] } | null) {
+function setup() {
   let now = 0;
   let timers: { at: number; fn: () => void }[] = [];
   const subs: { ids: unknown; event: (e: unknown) => void; close: () => void; ended: boolean }[] = [];
-  const control = { ids, fail: false, checks: 0 };
+  const control = { fail: false, checks: 0 };
   const store = liveStates({
-    latest,
     subscribe: async (_type, payload, event, close) => {
       if (control.fail) throw new Error("no");
       const sub = { ids: payload.entity_ids, event, close, ended: false };
       subs.push(sub);
       return () => void (sub.ended = true);
     },
-    entityIds: async () => control.ids,
     check: async () => {
       control.checks += 1;
       throw new Error("timed out");
@@ -47,16 +45,17 @@ function setup(ids: string[] = ["light.a", "sensor.b"], latest?: () => { read: o
   return { subs, control, advance, listen };
 }
 
-const ALL = { a: { "light.a": { s: "on", a: { brightness: 1, access_token: "s" }, lc: 1 }, "sensor.b": { s: "1", lc: 1 }, "sensor.other": { s: "9", lc: 1 } } };
+const ALL = { a: { "light.a": { s: "on", a: { brightness: 1, access_token: "s" }, lc: 1 }, "sensor.b": { s: "1", lc: 1 } } };
 
 describe("live states store", () => {
-  it("shares one subscription and sends the wanted states, trimmed", async () => {
+  it("shares one subscription and sends every state, trimmed", async () => {
     const t = setup();
     const one = await t.listen();
     t.subs[0].event(ALL);
     const two = await t.listen();
     expect(t.subs).toHaveLength(1);
-    expect(t.subs[0].ids).toEqual(["light.a", "sensor.b"]);
+    // No list: Home Assistant sends every entity.
+    expect(t.subs[0].ids).toBeUndefined();
     const snapshot = {
       type: "snapshot",
       states: { "light.a": { s: "on", a: { brightness: 1 }, c: 1000 }, "sensor.b": { s: "1", a: {}, c: 1000 } },
@@ -133,32 +132,19 @@ describe("live states store", () => {
     expect(t.control.checks).toBe(after);
   });
 
-  it("subscribes again when the entities have changed, and never with an empty list", async () => {
+  it("passes on entities that arrive after the first message, and later, to an open page", async () => {
     const t = setup();
-    await t.listen();
-    t.subs[0].event(ALL);
-    t.control.ids = ["light.a"];
-    await t.listen();
-    expect(t.subs[0].ended).toBe(true);
-    expect(t.subs[1].ids).toEqual(["light.a"]);
-
-    const none = setup([]);
-    expect((await none.listen()).heard).toEqual([{ type: "snapshot", states: {} }]);
-    expect(none.subs).toEqual([]);
-  });
-});
-
-describe("entities found while a page stays open", () => {
-  it("subscribes again when a new read has them, and reads nothing itself", async () => {
-    let last = { read: {}, ids: ["light.a", "sensor.b"] };
-    const t = setup(undefined, () => last);
-    await t.listen();
-    t.subs[0].event(ALL);
-    await t.advance(CHECK_MS);
+    const one = await t.listen();
+    t.subs[0].event({ a: { "light.a": { s: "on", lc: 1 } } });
+    for (const [id, wait] of [
+      ["lock.door", 100],
+      ["media_player.tv", 60_000],
+    ] as const) {
+      await t.advance(wait);
+      t.subs[0].event({ a: { [id]: { s: "idle", lc: 2 } } });
+      await t.advance(100);
+      expect(one.heard.at(-1)).toEqual({ type: "delta", set: { [id]: { s: "idle", a: {}, c: 2000 } }, gone: [] });
+    }
     expect(t.subs).toHaveLength(1);
-    last = { read: {}, ids: ["light.a", "sensor.b", "light.new"] };
-    await t.advance(CHECK_MS);
-    expect(t.subs.at(-1)!.ids).toEqual(["light.a", "sensor.b", "light.new"]);
-    expect(t.subs[0].ended).toBe(true);
   });
 });

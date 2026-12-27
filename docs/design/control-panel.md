@@ -67,7 +67,9 @@ Home Assistant.
 The server keeps one `subscribe_entities` subscription on the Home Assistant
 connection while a page is open, holds the current states, and streams them to the
 page as Server-Sent Events (`GET /api/live`): first everything, then only what
-changed, joined over 100 ms. The page reconnects by itself, and says so when what it
+changed, joined over 100 ms. It asks for no list of entity ids, so Home Assistant
+sends every entity, also ones that appear later (after a restart it loads them one
+by one). Disabled entities have no state there. The page reconnects by itself, and says so when what it
 shows may be old. When the last page closes the subscription ends.
 
 Attributes are cut to what the panel draws. Tokens such as `entity_picture` and

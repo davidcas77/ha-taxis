@@ -565,3 +565,13 @@ describe("subscribe_entities", () => {
     expect(sub.next()).toEqual({ r: [one.entity_id] });
   });
 });
+
+describe("mockEntitySubscription without entity ids", () => {
+  it("sends every entity, also one that appears later, as Home Assistant does", () => {
+    const home = buildMockRegistry();
+    const sub = mockEntitySubscription(home);
+    expect(Object.keys(sub.next()!.a!)).toHaveLength(home.states.length);
+    home.states.push({ entity_id: "lock.late", state: "locked", attributes: {} } as (typeof home.states)[number]);
+    expect(Object.keys(sub.next()!.a!)).toEqual(["lock.late"]);
+  });
+});

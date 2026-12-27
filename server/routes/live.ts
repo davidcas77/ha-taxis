@@ -5,16 +5,10 @@ import type { AppContext } from "../context.ts";
 import type { HaSocket } from "../ha/socket.ts";
 import { mergeDelta } from "../../shared/live.ts";
 import { liveStates, type LiveEvent } from "../live/states.ts";
-import type { Read } from "../ha/reader.ts";
 
 export const MAX_STREAMS = 20;
 export const PING_MS = 20_000;
 export const STALL_MS = 30_000;
-
-const enabled = (read: Read) =>
-  Object.values(read.live.entities)
-    .filter((e) => !e.disabled)
-    .map((e) => e.entityId);
 
 // GET /api/live: the home's states as Server-Sent Events. Read-only. The page
 // uses EventSource, which sends no custom header; a page elsewhere can't read
@@ -26,11 +20,6 @@ export function liveRoutes(ctx: AppContext, ha: Pick<HaSocket, "subscribe" | "co
     liveStates({
       subscribe: ha.subscribe.bind(ha),
       check: () => ha.command("get_config"),
-      entityIds: async () => enabled((await ctx.reader.read(false)).read),
-      latest: () => {
-        const read = ctx.reader.lastRead?.();
-        return read ? { read, ids: enabled(read) } : null;
-      },
       errorText: (e) => {
         const message = ctx.errorText(e);
         ctx.logger.warn(`Live states stopped: ${message}`);

@@ -8,9 +8,6 @@ import { MAX_STREAMS, liveRoutes } from "./live.ts";
 function setup(pingMs?: number, stallMs?: number) {
   let push!: (e: unknown) => void;
   const ctx = {
-    reader: {
-      read: async () => ({ read: { live: { entities: { a: { entityId: "light.a", disabled: false }, b: { entityId: "light.off", disabled: true } } } } }),
-    },
     errorText: (e: unknown) => String(e),
     logger: { warn: () => {} },
     notConfigured: "Home Assistant is not configured.",
@@ -53,7 +50,7 @@ describe("GET /api/live", () => {
     const reader = res.body!.getReader();
     const text = await readUntil(reader, "event: ping");
     expect(text).toContain('event: snapshot\ndata: {"states":{"light.a":{"s":"on","a":{},"c":1000}}}');
-    expect(asked).toEqual([{ entity_ids: ["light.a"] }]);
+    expect(asked).toEqual([{}]);
     await reader.cancel();
   });
 
