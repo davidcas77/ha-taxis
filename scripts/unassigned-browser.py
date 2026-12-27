@@ -397,7 +397,8 @@ class UnassignedRegression(unittest.TestCase):
         self.table()
         self.section.get_by_role("textbox", name="Find unassigned entities").fill("Unplaced 001")
         self.section.get_by_role("button", name="Assign its device in Devices first.", exact=True).click()
-        self.assertEqual(self.page.get_by_role("tab", name="Devices (2)", exact=True).get_attribute("aria-selected"), "true")
+        # The tab follows the address, so it changes one event after the click.
+        self.page.get_by_role("tab", name="Devices (2)", exact=True, selected=True).wait_for()
         h = self.body["hierarchy"]
         area_name = h["areas"][self.area]["name"]
         h["devices"]["fixture_device"]["name"] = area_name + " fixture hub"
