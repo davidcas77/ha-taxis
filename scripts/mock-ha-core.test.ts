@@ -534,3 +534,16 @@ describe("call_service", () => {
     expect(fails(home, "call_service", call("reload"))).toContain("does not know");
   });
 });
+
+describe("call_service for the panel's controls", () => {
+  it("changes the state the way the service says", () => {
+    const home = buildMockRegistry();
+    const light = home.states.find((s) => s.entity_id.startsWith("light."))!;
+    const call = (service: string, data?: Record<string, unknown>) =>
+      ok(home, "call_service", { domain: "light", service, target: { entity_id: [light.entity_id] }, ...(data ? { service_data: data } : {}) });
+    call("turn_on", { brightness_pct: 40 });
+    expect(light).toMatchObject({ state: "on", attributes: { brightness_pct: 40 } });
+    call("turn_off");
+    expect(light.state).toBe("off");
+  });
+});

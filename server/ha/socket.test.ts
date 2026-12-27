@@ -491,7 +491,7 @@ describe("act", () => {
 
   it.each([
     ["another service", { ...on, service: "trigger" }],
-    ["another domain", { ...on, domain: "light", entityIds: ["light.a"] }],
+    ["another domain", { ...on, domain: "homeassistant", entityIds: ["light.a"] }],
     ["an inherited name", { ...on, domain: "constructor", service: "name" }],
     ["no entities", { ...on, entityIds: [] }],
     ["too many", { ...on, entityIds: Array.from({ length: 101 }, (_, i) => `automation.a${i}`) }],
@@ -504,5 +504,45 @@ describe("act", () => {
     ["stop_actions false", { ...off, data: { stop_actions: false } }],
   ])("refuses %s", (_, action) => {
     expect(() => assertControlAction(action)).toThrow("Refusing");
+  });
+});
+
+describe("the control table", () => {
+  const call = (name: string, data?: Record<string, unknown>): ControlAction => {
+    const [domain, service] = name.split(".");
+    return { domain, service, entityIds: [`${domain}.a`], ...(data ? { data } : {}) };
+  };
+
+  it.each([
+    ["light.turn_on", undefined],
+    ["light.turn_on", { brightness_pct: 1, color_temp_kelvin: 10000 }],
+    ["climate.set_temperature", { temperature: -50 }],
+    ["climate.set_hvac_mode", { hvac_mode: "heat_cool" }],
+    ["media_player.volume_set", { volume_level: 0 }],
+    ["cover.set_cover_position", { position: 100 }],
+  ])("takes %s %j", (name, data) => {
+    expect(() => assertControlAction(call(name, data))).not.toThrow();
+  });
+
+  it.each([
+    ["homeassistant.turn_on", undefined],
+    ["light.toggle", undefined],
+    ["automation.trigger", undefined],
+    ["button.press", undefined],
+    ["siren.turn_on", undefined],
+    ["alarm_control_panel.alarm_disarm", undefined],
+    ["light.turn_on", { brightness_pct: 0 }],
+    ["light.turn_on", { brightness_pct: 50.5 }],
+    ["light.turn_on", { effect: "x" }],
+    ["light.turn_off", { transition: 1 }],
+    ["lock.unlock", { code: "1234" }],
+    ["fan.set_percentage", undefined],
+    ["cover.set_cover_position", { position: "50" }],
+    ["climate.set_temperature", { temperature: Number.POSITIVE_INFINITY }],
+    ["climate.set_hvac_mode", { hvac_mode: "boost" }],
+    ["media_player.volume_set", { volume_level: 1.01 }],
+    ["script.turn_on", { variables: {} }],
+  ])("refuses %s %j", (name, data) => {
+    expect(() => assertControlAction(call(name, data))).toThrow(/Refusing/);
   });
 });

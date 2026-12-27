@@ -5,6 +5,7 @@ import type { AssistantAdminResponse, AssistantPreviewResponse, AssistantRespons
 import type { AutomationExplanationResponse, AutomationRunResponse } from "../../shared/automation-explanation.ts";
 import type { NeonPlanChoicesResponse, NeonPlanReadResponse, NightRouteRulesResponse } from "../../shared/floor-plan.ts";
 import type { FloorPlanLinkHistoryResponse } from "../../shared/floor-plan-link-history.ts";
+import type { ControlRequest, ControlResponse } from "../../shared/control.ts";
 import type { GroupSettings } from "../../shared/groups.ts";
 import type { HandoverActionResponse, HandoverResponse } from "../../shared/handover.ts";
 import type { GuideResponse, GuideSettings } from "../../shared/guide.ts";
@@ -268,3 +269,6 @@ export const api = {
   handBack: (automationId: string) =>
     call<HandoverActionResponse>("api/handover", { method: "POST", body: JSON.stringify({ action: "hand-back", automationId }) }),
 };
+
+/** A control the user pressed. `needsConfirm`: ask, then send again with `confirmed: true`. */
+export const control = (request: ControlRequest) => call<ControlResponse>("api/control", { method: "POST", body: JSON.stringify(request) });

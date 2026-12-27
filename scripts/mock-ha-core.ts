@@ -682,6 +682,53 @@ function entitiesMentioning(home: Partial<MockHome> & RawRegistry, domain: strin
   return out;
 }
 
+// What each control service does to a state.
+type Change = (state: RawState, data: Config) => void;
+const set =
+  (value: string): Change =>
+  (s) =>
+    void (s.state = value);
+const attrs = (s: RawState, data: Config) => void (s.attributes = { ...s.attributes, ...data });
+const MOCK_SERVICES: Record<string, Change> = {
+  ...Object.fromEntries(
+    ["light", "switch", "input_boolean", "humidifier", "fan", "media_player", "automation"].flatMap((d) => [
+      [`${d}.turn_on`, set("on")],
+      [`${d}.turn_off`, set("off")],
+    ]),
+  ),
+  "light.turn_on": (s, data) => {
+    s.state = "on";
+    attrs(s, data);
+  },
+  "fan.set_percentage": (s, data) => {
+    s.state = data.percentage === 0 ? "off" : "on";
+    attrs(s, data);
+  },
+  "cover.open_cover": set("open"),
+  "cover.close_cover": set("closed"),
+  "cover.stop_cover": set("open"),
+  "cover.set_cover_position": (s, data) => {
+    s.state = data.position === 0 ? "closed" : "open";
+    attrs(s, { current_position: data.position });
+  },
+  "climate.set_temperature": attrs,
+  "climate.set_hvac_mode": (s, data) => void (s.state = String(data.hvac_mode)),
+  "media_player.media_play_pause": (s) => void (s.state = s.state === "playing" ? "paused" : "playing"),
+  "media_player.media_next_track": () => {},
+  "media_player.media_previous_track": () => {},
+  "media_player.volume_set": attrs,
+  "lock.lock": set("locked"),
+  "lock.unlock": set("unlocked"),
+  "valve.open_valve": set("open"),
+  "valve.close_valve": set("closed"),
+  "vacuum.start": set("cleaning"),
+  "vacuum.pause": set("paused"),
+  "vacuum.return_to_base": set("returning"),
+  "scene.turn_on": () => {},
+  "script.turn_on": () => {},
+  "input_button.press": () => {},
+};
+
 // One command, answered (and for writes, applied) like Home Assistant would.
 export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<string, unknown>): MockReply {
   const home = reg as Partial<MockHome> & RawRegistry;
@@ -897,12 +944,13 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
         ),
       );
     }
-    // The two services Taxis's controls call: switching automations.
+    // The services Taxis's controls call.
     case "call_service": {
       const service = `${String(p.domain)}.${String(p.service)}`;
-      if (service !== "automation.turn_on" && service !== "automation.turn_off") return fail(`Mock HA does not know ${service}.`);
+      const change = MOCK_SERVICES[service];
+      if (!change) return fail(`Mock HA does not know ${service}.`);
       const ids = (p.target as { entity_id?: unknown } | undefined)?.entity_id;
-      for (const s of home.states) if (Array.isArray(ids) && ids.includes(s.entity_id)) s.state = p.service === "turn_on" ? "on" : "off";
+      for (const s of home.states) if (Array.isArray(ids) && ids.includes(s.entity_id)) change(s, (p.service_data ?? {}) as Config);
       return ok({ context: {} });
     }
     case "blueprint/save": {

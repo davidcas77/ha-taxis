@@ -1,0 +1,115 @@
+import { Hono } from "hono";
+
+import {
+  CONTROL_INTENTS,
+  controlCalls,
+  GUARDED_COVERS,
+  needsConfirm,
+  type ControlEntity,
+  type ControlRequest,
+  type ControlResponse,
+} from "../../shared/control.ts";
+import type { AppContext } from "../context.ts";
+import type { Read } from "../ha/reader.ts";
+
+// POST /api/control   { intent, entityIds, value?, confirmed? }
+//
+// Someone pressed a control. The intent is turned into a service call from the
+// server's own read of each entity (shared/control.ts). No Apply lock: a light
+// must not wait for an Apply. The read cache is kept; the live stream shows states.
+
+const MAX_ENTITIES = 500;
+const MAX_IN_FLIGHT = 20;
+const KEYS = new Set(["intent", "entityIds", "value", "confirmed"]);
+const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+function readBody(input: unknown): ControlRequest | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const b = input as Record<string, unknown>;
+  if (!Object.keys(b).every((k) => KEYS.has(k))) return null;
+  const { intent, entityIds, value, confirmed } = b;
+  if (!CONTROL_INTENTS.some((i) => i === intent)) return null;
+  if (!Array.isArray(entityIds) || entityIds.length === 0 || entityIds.length > MAX_ENTITIES || new Set(entityIds).size !== entityIds.length) return null;
+  if (!entityIds.every((id) => typeof id === "string" && id.length <= 255 && ENTITY_ID.test(id))) return null;
+  if ("value" in b && !(typeof value === "string" ? value.length <= 64 : Number.isFinite(value))) return null;
+  if ("confirmed" in b && confirmed !== true) return null;
+  return b as ControlRequest;
+}
+
+// What the server itself knows about each entity asked for.
+function lookUp(read: Read, ids: string[]): Record<string, ControlEntity> {
+  const states = new Map(read.raw.states.map((s) => [s.entity_id, s]));
+  const known = read.live.entities;
+  // A cover group has no class of its own, and opens its members: a garage, gate
+  // or door anywhere inside it counts for the group.
+  const deviceClass = (id: string, seen = new Set<string>()): string | null => {
+    seen.add(id);
+    const e = known[id];
+    if (e.domain !== "cover" || GUARDED_COVERS.has(e.deviceClass ?? "")) return e.deviceClass;
+    for (const member of e.members) {
+      const inner = Object.hasOwn(known, member) && !seen.has(member) ? deviceClass(member, seen) : null;
+      if (GUARDED_COVERS.has(inner ?? "")) return inner;
+    }
+    return e.deviceClass;
+  };
+  return Object.fromEntries(
+    ids
+      .filter((id) => Object.hasOwn(known, id))
+      .map((id) => [
+        id,
+        { domain: known[id].domain, deviceClass: deviceClass(id), disabled: known[id].disabled, attributes: { ...states.get(id)?.attributes } },
+      ]),
+  );
+}
+
+export function controlRoutes(ctx: AppContext): Hono {
+  const { reader, ha, target } = ctx;
+  const app = new Hono();
+  let inFlight = 0;
+
+  app.post("/control", async (c) => {
+    const no = (error: string, status: 400 | 409 | 429 | 502 | 503, confirm?: true) =>
+      c.json<ControlResponse>({ ok: false, error, ...(confirm ? { needsConfirm: true } : {}) }, status);
+    if (!ha?.act || !target.ok) return no(ctx.notConfigured, 503);
+    const act = ha.act.bind(ha);
+    if (inFlight >= MAX_IN_FLIGHT) return no("Too many presses at once. Try again in a moment.", 429);
+    inFlight += 1;
+    try {
+      const body = readBody(await c.req.json().catch(() => null));
+      if (!body) return no("The request wasn't readable.", 400);
+
+      let { read } = await reader.read(false);
+      // Something new since the cached read: look once more.
+      if (!body.entityIds.every((id) => Object.hasOwn(read.live.entities, id))) read = (await reader.read(true)).read;
+      const entities = lookUp(read, body.entityIds);
+      const plan = controlCalls(body, entities);
+      if (!plan.ok) return no(plan.error, 400);
+      if (!body.confirmed && body.entityIds.some((id) => needsConfirm(body.intent, entities[id], body.value)))
+        return no("This unlocks or opens something. Confirm to go ahead.", 409, true);
+
+      const domains = [...new Set(plan.calls.map((call) => call.domain))].join(", ");
+      ctx.logger.info(`Control: ${body.intent}, ${body.entityIds.length} entities (${domains})`);
+      const results = await Promise.allSettled(plan.calls.map((call) => act(call)));
+      let failed = 0;
+      let reason = "";
+      results.forEach((result, i) => {
+        if (result.status !== "rejected") return;
+        failed += plan.calls[i].entityIds.length;
+        reason ||= ctx.errorText(result.reason);
+      });
+      if (failed) {
+        const error = `${failed} of ${body.entityIds.length} devices didn't respond. Home Assistant said: ${reason}`;
+        ctx.logger.error("A control failed", error);
+        return no(error, 502);
+      }
+      return c.json<ControlResponse>({ ok: true });
+    } catch (e) {
+      ctx.logger.error("A control failed", ctx.errorText(e));
+      return no(ctx.errorText(e), 502);
+    } finally {
+      inFlight -= 1;
+    }
+  });
+
+  return app;
+}

@@ -14,8 +14,8 @@ import { assertAutomationTracePayload } from "./trace-commands.ts";
 // What may be sent is enforced here rather than by convention: command() sends
 // only READ_COMMANDS; write() sends only WRITE_COMMANDS, and only the Apply step
 // calls write(). A service is called only by act(), only when a user presses a
-// control, and only one of CONTROL_SERVICES, on the entities it names (today:
-// switching automations for "Go live"). Taxis never deletes a device or an
+// control, and only one of CONTROL_SERVICES, on the entities it names (the
+// control panel and "Go live"). Taxis never deletes a device or an
 // entity (they are only updated); it deletes floors, areas, labels and categories
 // only when you ask, through the change list. Registry edits are most of the writes. Besides
 // those, Apply edits the contents of dashboards (lovelace/config/save) and, via
@@ -186,9 +186,25 @@ export function assertWriteCommand(type: string, payload: Record<string, unknown
 // What a control may do: "domain.service" -> the service_data it takes, with a
 // check per key. Nothing that isn't listed is sent.
 type ControlData = { required?: boolean; check: (value: unknown) => boolean };
+const need = (check: ControlData["check"]): ControlData => ({ required: true, check });
+const whole = (min: number, max: number) => (value: unknown) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+const within = (min: number, max: number) => (value: unknown) => Number.isFinite(value) && (value as number) >= min && (value as number) <= max;
+const HVAC_MODES = new Set<unknown>(["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"]);
+const plain = (...names: string[]) => Object.fromEntries(names.map((name) => [name, {}]));
 export const CONTROL_SERVICES: Readonly<Record<string, Readonly<Record<string, ControlData>>>> = {
-  "automation.turn_on": {},
-  "automation.turn_off": { stop_actions: { required: true, check: (value) => value === true } },
+  ...plain("light.turn_off", "switch.turn_on", "switch.turn_off", "input_boolean.turn_on", "input_boolean.turn_off"),
+  ...plain("humidifier.turn_on", "humidifier.turn_off", "fan.turn_on", "fan.turn_off"),
+  ...plain("cover.open_cover", "cover.close_cover", "cover.stop_cover", "lock.lock", "lock.unlock", "valve.open_valve", "valve.close_valve"),
+  ...plain("media_player.turn_on", "media_player.turn_off", "media_player.media_play_pause"),
+  ...plain("media_player.media_next_track", "media_player.media_previous_track"),
+  ...plain("vacuum.start", "vacuum.pause", "vacuum.return_to_base", "scene.turn_on", "script.turn_on", "input_button.press", "automation.turn_on"),
+  "automation.turn_off": { stop_actions: need((value) => value === true) },
+  "light.turn_on": { brightness_pct: { check: whole(1, 100) }, color_temp_kelvin: { check: whole(1000, 10000) } },
+  "fan.set_percentage": { percentage: need(whole(0, 100)) },
+  "cover.set_cover_position": { position: need(whole(0, 100)) },
+  "climate.set_temperature": { temperature: need(within(-50, 150)) },
+  "climate.set_hvac_mode": { hvac_mode: need((value) => HVAC_MODES.has(value)) },
+  "media_player.volume_set": { volume_level: need(within(0, 1)) },
 };
 
 export type ControlAction = { domain: string; service: string; entityIds: string[]; data?: Record<string, unknown> };

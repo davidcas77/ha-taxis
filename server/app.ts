@@ -16,6 +16,7 @@ import { aiPageRoutes } from "./routes/ai.ts";
 import { applyRoutes } from "./routes/apply.ts";
 import { automationExplanationRoutes } from "./routes/automation-explanation.ts";
 import { changeRoutes } from "./routes/changes.ts";
+import { controlRoutes } from "./routes/control.ts";
 import { directSettingsRoutes } from "./routes/direct-settings.ts";
 import { floorPlanRoutes } from "./routes/floor-plan.ts";
 import { handoverRoutes } from "./routes/handover.ts";
@@ -91,7 +92,9 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.use("/api/*", requireTaxisHeader);
   app.use("/api/settings/*", settingsConcurrency(deps.db));
   if (!homeAssistantWrites) {
-    app.on("POST", ["/api/apply", "/api/direct-changes", "/api/direct-settings", "/api/handover"], (c) => c.json({ ok: false, error: HA_READ_ONLY }, 403));
+    app.on("POST", ["/api/apply", "/api/direct-changes", "/api/direct-settings", "/api/handover", "/api/control"], (c) =>
+      c.json({ ok: false, error: HA_READ_ONLY }, 403),
+    );
   }
 
   app.onError((e, c) => {
@@ -118,6 +121,7 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.route("/api", buttonReferenceRoutes(buttonReferenceStore(deps.db)));
   app.route("/api", applyRoutes(ctx));
   app.route("/api", handoverRoutes(ctx));
+  app.route("/api", controlRoutes(ctx));
   if (deps.webRoot !== null) app.route("/", uiRoutes(deps.webRoot ?? "./dist/web"));
 
   return app;
