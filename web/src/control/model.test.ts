@@ -6,22 +6,19 @@ import type { PanelRoom } from "../../../shared/panel.ts";
 import { expectationFor, question, roomLight, searchPanel, sliderTargets, switchTargets } from "./model.ts";
 
 const light = (entityId: string, group?: true) => ({ entityId, name: entityId, domain: "light", deviceClass: null, ...(group ? { group } : {}) });
-// targets: what buildPanel works out, here the single lamps, else the group.
-const room = (lights: ReturnType<typeof light>[], lightGroup: string | null = null) => {
-  const lamps = lights.filter((l) => !l.group).map((l) => l.entityId);
-  return { lights, lightGroup, targets: lamps.length || !lightGroup ? lamps : [lightGroup] } as PanelRoom;
-};
+// targets is what buildPanel works out (tested in panel.test.ts): stated by hand.
+const room = (lights: ReturnType<typeof light>[], targets: string[], lightGroup: string | null = null) => ({ lights, targets, lightGroup }) as PanelRoom;
 const dim = (s: string, brightness?: number): LiveState => ({ s, a: { supported_color_modes: ["brightness"], brightness }, c: 0 });
 const accent = { ...EMPTY_INVENTORY, entities: { "light.strip": { light: "accent" } } } as unknown as typeof EMPTY_INVENTORY;
 
 describe("a room's lights", () => {
-  const r = room([light("light.ceiling"), light("light.strip"), light("light.all", true)], "light.all");
+  const r = room([light("light.ceiling"), light("light.strip"), light("light.all", true)], ["light.ceiling", "light.strip"], "light.all");
 
   it("turns on the main ones and off all of them, never naming the group", () => {
     expect(switchTargets(r, accent, true)).toEqual(["light.ceiling"]);
     expect(switchTargets(r, accent, false)).toEqual(["light.ceiling", "light.strip"]);
-    expect(switchTargets(room([light("light.strip")]), accent, true)).toEqual(["light.strip"]);
-    expect(switchTargets(room([light("light.all", true)], "light.all"), accent, true)).toEqual(["light.all"]);
+    expect(switchTargets(room([light("light.strip")], ["light.strip"]), accent, true)).toEqual(["light.strip"]);
+    expect(switchTargets(room([light("light.all", true)], ["light.all"], "light.all"), accent, true)).toEqual(["light.all"]);
   });
 
   it("dims the lights that are on, or the main ones when none is", () => {

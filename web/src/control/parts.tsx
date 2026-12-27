@@ -99,12 +99,20 @@ export function Slider({
       void sending.current.then(() => setDrag((now) => (now === v ? null : now)));
     };
     // Let go where it began, there is no change event: clear it here too. A
-    // moment later, so that a change that does come is handled first.
-    const let_go = () => setTimeout(done.bind(null, false));
-    const changed = () => done(true);
+    // while later: a touch browser may send the change after a redraw.
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const let_go = () => {
+      clearTimeout(waiting);
+      waiting = setTimeout(() => done(false), 150);
+    };
+    const changed = () => {
+      clearTimeout(waiting);
+      done(true);
+    };
     element.addEventListener("change", changed);
     for (const type of ["pointerup", "pointercancel", "blur"]) element.addEventListener(type, let_go);
     return () => {
+      clearTimeout(waiting);
       element.removeEventListener("change", changed);
       for (const type of ["pointerup", "pointercancel", "blur"]) element.removeEventListener(type, let_go);
     };

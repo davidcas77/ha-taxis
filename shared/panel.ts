@@ -117,14 +117,24 @@ const usableLeaves = (h: Hierarchy, group: string) => leaves(h, group).filter((i
 // The lights of one room (or, with null, of no room), none twice: each listed
 // single lamp, and what a listed group adds to them. A group whose lights are all
 // here and not otherwise listed is switched as one; else only the lights of it
-// that are here, hidden ones too.
-function lightTargets(h: Hierarchy, listed: PanelControl[], areaId: string | null): string[] {
-  const out = listed.filter((l) => l.domain === "light" && !l.group).map((l) => l.entityId);
-  const taken = new Set(out);
+// that are here, hidden ones too. The room's own group (Taxis's) comes after the
+// listed ones, by the same rule. `already` is covered elsewhere and left out.
+function lightTargets(
+  h: Hierarchy,
+  listed: PanelControl[],
+  areaId: string | null,
+  own: string | null = null,
+  already: ReadonlySet<string> = new Set(),
+): string[] {
+  const out = listed.filter((l) => l.domain === "light" && !l.group && !already.has(l.entityId)).map((l) => l.entityId);
+  const taken = new Set([...already, ...out]);
   const here = (id: string) => h.entities[id].areaId === areaId || h.entities[id].areaId === null;
   // The widest first, so that a group of groups takes them all.
   const groups = listed.filter((l) => l.group).map((l) => ({ id: l.entityId, all: usableLeaves(h, l.entityId) }));
-  for (const { id, all } of groups.sort((a, b) => b.all.length - a.all.length || a.id.localeCompare(b.id))) {
+  groups.sort((a, b) => b.all.length - a.all.length || a.id.localeCompare(b.id));
+  // Without members there is no telling what it covers: it only stands in for none.
+  if (own && (h.entities[own].members.length || !out.length)) groups.push({ id: own, all: usableLeaves(h, own) });
+  for (const { id, all } of groups) {
     const more = all.filter((leaf) => !taken.has(leaf));
     if (all.length && more.length === all.length && all.every(here)) out.push(id);
     else out.push(...new Set(more.filter(here)));
@@ -200,7 +210,7 @@ export function buildPanel(
     };
     for (const e of entities) if (!own.has(e.entityId) && Object.hasOwn(SECTION, e.domain)) out[SECTION[e.domain]].push(control(e, area.name));
 
-    const targets = lightTargets(h, out.lights, area.id);
+    const listed = out.lights;
     const lamps = new Set(out.lights.filter((l) => !l.group).map((l) => l.entityId));
     out.lights = out.lights.filter((l) => !(l.group && h.entities[l.entityId].members.length && leaves(h, l.entityId).every((id) => lamps.has(id))));
     for (const s of ["lights", "climate", "covers", "media", "switches", "locks", "vacuums", "scenes"] as const) out[s].sort(byName);
@@ -211,8 +221,7 @@ export function buildPanel(
       return helpers.has(id) && !h.entities[id].disabled ? id : null;
     };
     out.lightGroup = canonical("lights");
-    const reaches = out.lightGroup !== null && usableLeaves(h, out.lightGroup).some((id) => ![area.id, null].includes(h.entities[id].areaId));
-    out.targets = targets.length || !out.lightGroup || reaches ? targets : [out.lightGroup];
+    out.targets = lightTargets(h, listed, area.id, out.lightGroup);
 
     const rows = areaInventory(h, inventory, area.id, helpers);
     const counted = (capability: Capability) => rows[capability].filter((r) => r.counts && shown(h.entities[r.entityId])).map((r) => r.entityId);
@@ -288,7 +297,8 @@ export function buildPanel(
       return shown(e) ? [control(e)] : [];
     }),
     unplaced,
-    unplacedLights: lightTargets(h, unplaced, null),
+    // A lamp that a room's target covers is counted and switched there.
+    unplacedLights: lightTargets(h, unplaced, null, null, new Set(rooms.flatMap((r) => r.targets.flatMap((id) => usableLeaves(h, id))))),
   };
 }
 

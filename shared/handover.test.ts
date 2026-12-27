@@ -317,6 +317,15 @@ describe("automationControls", () => {
     expect(automationControls(home({ blueprint }, {}, ["light.study_lamp"]))).toEqual({ "automation.blueprint": ["light.study_lamp"] });
   });
 
+  it("leaves out a blueprint given something pressed and no motion sensor", () => {
+    const blueprint = (input: Record<string, unknown>) => ({ use_blueprint: { path: "x/remote.yaml", input } });
+    const light_target = { entity_id: "light.study_strip" };
+    const remote = blueprint({ button: "event.study_button", light_target });
+    const sensor = blueprint({ button: "event.study_button", motion: "binary_sensor.study_motion", light_target });
+    const input = home({ remote, sensor });
+    expect(Object.keys(automationControls(input))).toEqual(["automation.sensor"]);
+  });
+
   it("leaves out what only a button starts", () => {
     const button = { triggers: [on("event.study_button")], actions: [call("light.toggle", "light.study_strip")] };
     expect(automationControls(home({ button }))).toEqual({});

@@ -151,14 +151,25 @@ function foreignItems(c: Ctx): HealthItem[] {
 
 const PANEL_DOMAINS: ReadonlySet<string> = new Set(["light", "cover", "climate", "fan", "switch", "media_player"]);
 
+// Someone else's blueprint given something pressed (an entity, or a device that
+// has one) and no motion sensor: a button or remote starts it.
+function pressedBlueprint(c: Ctx, f: Foreign): boolean {
+  if (f.motion || !isObject(f.item.config) || !isObject(f.item.config.use_blueprint)) return false;
+  const named = (v: unknown): string[] =>
+    typeof v === "string" ? (c.h.devices[v]?.entityIds ?? []) : Array.isArray(v) || isObject(v) ? Object.values(v).flatMap(named) : [];
+  const { input } = f.item.config.use_blueprint;
+  return [...f.uses, ...named(input)].some((id) => PRESS_ENTITY.test(id));
+}
+
 // For the control panel: what each automation Taxis didn't make controls. One
-// whose config or targets can't be read is absent, and so is one that only a
-// button or remote starts, which puts no room in charge.
+// whose config or targets can't be read is absent, and so is one seen to be
+// started only by a button or remote, which puts no room in charge. What can't
+// be told apart still counts.
 export function automationControls(input: Omit<HandoverInput, "related" | "unanswered" | "records">): Record<string, string[]> {
   const c = context(input);
   const out: Record<string, string[]> = {};
   for (const f of foreignItems(c).map((item) => describe(c, item))) {
-    if (!f.item.entityId || pressOnly(f)) continue;
+    if (!f.item.entityId || pressOnly(f) || pressedBlueprint(c, f)) continue;
     const ids = [...f.controls].filter((id) => PANEL_DOMAINS.has(id.split(".")[0]) && c.exists(id));
     if (ids.length) out[f.item.entityId] = ids;
   }

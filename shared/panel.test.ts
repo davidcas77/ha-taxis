@@ -225,3 +225,30 @@ describe("the user's own automations without a room", () => {
     expect(buildPanel(four, EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, [], more).rooms.flatMap((r) => r.automations)).toEqual([]);
   });
 });
+
+describe("the room's own light group", () => {
+  const own = (members: string[]) => ({ area: k, platform: "group", members });
+  const build = (specs: Record<string, Spec>) => buildPanel(home(specs), EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, []);
+  const targets = (specs: Record<string, Spec>) => build(specs).rooms.find((r) => r.areaId === k)!.targets;
+
+  it("adds the lamps nothing else covers, and is used as one only when nothing does", () => {
+    const hidden = { "light.h1": { area: k, hidden: true } };
+    expect(targets({ ...hidden, "light.lamp": { area: k }, "light.kitchen_all": own(["light.lamp", "light.h1"]) })).toEqual(["light.lamp", "light.h1"]);
+    expect(targets({ ...hidden, "light.kitchen_all": own(["light.h1"]) })).toEqual(["light.kitchen_all"]);
+  });
+
+  it("gives only its lamps here when it reaches into another room", () => {
+    const panel = build({
+      "light.h1": { area: k, hidden: true },
+      "light.far": { area: "hall" },
+      "light.kitchen_all": own(["light.h1", "light.far"]),
+    });
+    expect(panel.rooms.map((r) => r.targets)).toEqual([["light.h1"], ["light.far"]]);
+  });
+
+  it("counts an arealess lamp it covers once", () => {
+    const panel = build({ "light.loose": {}, "light.kitchen_all": own(["light.loose"]) });
+    expect(panel.rooms[0].targets).toEqual(["light.kitchen_all"]);
+    expect(panel.unplacedLights).toEqual([]);
+  });
+});
