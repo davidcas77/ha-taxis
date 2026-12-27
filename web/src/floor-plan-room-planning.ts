@@ -3,7 +3,7 @@ import type { RoomLightControllersResponse } from "../../shared/health/lights.ts
 import { cachedAreaCodes } from "../../shared/area-codes-cache.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
 import { PLAN_ADVICE_COUNT_MAX, PLAN_ADVICE_OUTCOMES, type PlanAdviceOutcome, type PlanAdviceRequest } from "../../shared/plan-advice.ts";
-import { automationIdFor } from "../../shared/recipes.ts";
+import { automationEntity, automationIdFor } from "../../shared/recipes.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import type { LocatedObject, LocatedOpening } from "./floor-plan-geometry.ts";
 import { planEntity, type PlanReading, type RoomOpportunity } from "./floor-plan-opportunities.ts";
@@ -234,8 +234,9 @@ function mappedRuleEvidence({ h, room: { area }, lightControllers, naming }: Pla
   const code = area && naming ? cachedAreaCodes(h, naming)[area.id]?.code : undefined;
   const knownRecipe = assessment?.automations.find(({ key }) => key === "motion_lights")?.installed === true;
   const ownId = code && knownRecipe ? automationIdFor("motion_lights", code) : null;
+  const ownEntityId = ownId ? automationEntity(h, ownId)?.entityId : undefined;
   for (const controller of fresh?.controllers ?? []) {
-    if (ownId && (controller.id === ownId || controller.entityId === `automation.${ownId}`)) continue;
+    if (ownId && (controller.id === ownId || controller.entityId === ownEntityId)) continue;
     const matched = controller.targets.filter(({ id }) => ids.has(id));
     if (!matched.length) continue;
     if (controller.state === "disabled") counts.disabled++;

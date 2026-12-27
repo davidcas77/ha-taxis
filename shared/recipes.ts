@@ -46,6 +46,9 @@ export const ANNOUNCE_ALIAS = "Announce (Taxis)";
 
 export const automationIdFor = (recipe: RecipeKey, code: string) => `taxis_${recipe}_${code}`;
 
+// The entity of the automation with this config id, whatever it is called.
+export const automationEntity = (h: Hierarchy, id: string) => Object.values(h.entities).find((e) => e.automationId === id);
+
 export const automationAlias = (areaName: string, recipe: RecipeKey) =>
   `${areaName} – ${recipe === "bathroom_fan" ? "Bathroom fan" : RECIPE_LABEL[recipe]} (Taxis)`;
 

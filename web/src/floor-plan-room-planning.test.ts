@@ -31,7 +31,7 @@ const opening = (id: string, type: "door" | "window", edge: number, contact?: st
   offset,
   width: 0.6,
 });
-type Entity = { id: string; klass?: string; area?: string | null; state?: string; disabled?: boolean; platform?: string };
+type Entity = { id: string; klass?: string; area?: string | null; state?: string; disabled?: boolean; platform?: string; uniqueId?: string };
 const motion = { id: "binary_sensor.private_motion", klass: "motion" };
 const lights = { id: "light.private_single" };
 const windowContact = { id: "binary_sensor.private_window", klass: "window" };
@@ -52,10 +52,10 @@ function fixture({
     devices: [],
     labels: [],
     areas: [...new Set(rooms.map(({ area_id }) => area_id))].map((id) => ({ area_id: id, name: `Private room ${id}` })),
-    entities: entities.map(({ id, area, platform, disabled }) => ({
+    entities: entities.map(({ id, area, platform, disabled, uniqueId }) => ({
       entity_id: id,
       area_id: area === undefined ? "alpha" : area,
-      unique_id: id,
+      unique_id: uniqueId ?? id,
       platform: platform ?? "demo",
       disabled_by: disabled ? "user" : null,
     })),
@@ -229,8 +229,10 @@ describe("selected floor-plan room planning", () => {
 
   it("keeps a disabled installed Taxis recipe separate from a custom manual mapped-light rule", () => {
     const native = "taxis_motion_lights_alpha";
+    // Home Assistant names it from the alias, not from that config id.
+    const entityId = "automation.private_room_alpha_motion_lights_taxis";
     const setup = fixture({
-      entities: [motion, lights, { id: `automation.${native}` }],
+      entities: [motion, lights, { id: entityId, uniqueId: native }],
       floor: { furniture: [light("single", 1, lights.id)] },
       installed: { ...NOTHING_INSTALLED, automations: { [native]: { alias: "Private recipe", path: null, input: {} } } },
     });
@@ -239,7 +241,7 @@ describe("selected floor-plan room planning", () => {
       controllers: [
         {
           id: native,
-          entityId: `automation.${native}`,
+          entityId,
           name: "Private recipe",
           state: "disabled",
           triggers: ["motion"],

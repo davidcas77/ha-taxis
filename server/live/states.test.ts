@@ -7,7 +7,7 @@ function setup(ids: string[] = ["light.a", "sensor.b"]) {
   let now = 0;
   let timers: { at: number; fn: () => void }[] = [];
   const subs: { ids: unknown; event: (e: unknown) => void; close: () => void; ended: boolean }[] = [];
-  const control = { ids, fail: false };
+  const control = { ids, fail: false, checks: 0 };
   const store = liveStates({
     subscribe: async (_type, payload, event, close) => {
       if (control.fail) throw new Error("no");
@@ -16,6 +16,10 @@ function setup(ids: string[] = ["light.a", "sensor.b"]) {
       return () => void (sub.ended = true);
     },
     entityIds: async () => control.ids,
+    check: async () => {
+      control.checks += 1;
+      throw new Error("timed out");
+    },
     errorText: (e) => (e as Error).message,
     setTimer: (fn, ms) => {
       const t = { at: now + ms, fn };
@@ -110,6 +114,22 @@ describe("live states store", () => {
     expect(t.subs[0].ended).toBe(true);
     await t.listen();
     expect(t.subs).toHaveLength(2);
+  });
+
+  it("reads something every 30 s while subscribed, and stops with the subscription", async () => {
+    const t = setup();
+    const one = await t.listen();
+    t.subs[0].event(ALL);
+    await t.advance(29_999);
+    expect(t.control.checks).toBe(0);
+    await t.advance(1);
+    await t.advance(30_000);
+    expect(t.control.checks).toBe(2);
+    one.leave();
+    await t.advance(30_000);
+    const after = t.control.checks;
+    await t.advance(90_000);
+    expect(t.control.checks).toBe(after);
   });
 
   it("subscribes again when the entities have changed, and never with an empty list", async () => {

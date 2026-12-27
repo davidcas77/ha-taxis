@@ -7,7 +7,17 @@ import { DEFAULT_NAMING, houseGroupId } from "./naming.ts";
 import { buildPanel, houseSummary, roomSummary, type PanelRoom } from "./panel.ts";
 import { EMPTY_PARAMETERS } from "./parameters.ts";
 
-type Spec = { area?: string; state?: string; cls?: string; platform?: string; name?: string; members?: string[]; hidden?: boolean; diagnostic?: boolean };
+type Spec = {
+  area?: string;
+  state?: string;
+  cls?: string;
+  platform?: string;
+  name?: string;
+  members?: string[];
+  id?: string;
+  hidden?: boolean;
+  diagnostic?: boolean;
+};
 
 function home(specs: Record<string, Spec>) {
   const raw = {
@@ -31,7 +41,7 @@ function home(specs: Record<string, Spec>) {
     states: Object.entries(specs).map(([entity_id, s]) => ({
       entity_id,
       state: s.state ?? "off",
-      attributes: { device_class: s.cls, friendly_name: s.name, ...(s.members ? { entity_id: s.members } : {}) },
+      attributes: { device_class: s.cls, friendly_name: s.name, id: s.id, ...(s.members ? { entity_id: s.members } : {}) },
     })),
   } as unknown as RawRegistry;
   return buildHierarchy(raw, "2026-12-27T00:00:00Z");
@@ -54,7 +64,7 @@ const SPECS: Record<string, Spec> = {
   "input_boolean.kitchen_paused": { area: k },
   "timer.kitchen_override": { area: k, state: "idle" },
   "lock.kitchen_door": { area: k, state: "unlocked" },
-  "automation.kitchen_motion_lights_taxis": { name: "Kitchen – Motion lights (Taxis)", state: "on" },
+  "automation.renamed_by_me": { id: "taxis_motion_lights_kitchen", state: "on" },
   "automation.mine": { area: k, state: "on" },
   [houseGroupId(DEFAULT_NAMING)]: { platform: "group", members: ["light.kitchen_ceiling"] },
   "light.porch": { state: "on" },
@@ -87,7 +97,7 @@ describe("control panel model", () => {
     expect([kitchen.pause, kitchen.override]).toEqual(["input_boolean.kitchen_paused", "timer.kitchen_override"]);
     expect(kitchen.automations.map((a) => [a.entityId, a.taxis])).toEqual([
       ["automation.mine", false],
-      ["automation.kitchen_motion_lights_taxis", true],
+      ["automation.renamed_by_me", true],
     ]);
   });
 
@@ -136,7 +146,7 @@ describe("control panel model", () => {
 
   it("says who is in charge: paused, by hand, automatic, your own, manual", () => {
     const line = (over: Record<string, string>) => roomSummary(kitchen, states(over)).automation;
-    const mine = "automation.kitchen_motion_lights_taxis";
+    const mine = "automation.renamed_by_me";
     expect(line({ "input_boolean.kitchen_paused": "on", "timer.kitchen_override": "active" })).toBe("paused");
     expect(line({ "timer.kitchen_override": "active" })).toBe("by-hand");
     expect(line({})).toBe("automatic");

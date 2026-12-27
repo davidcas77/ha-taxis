@@ -125,7 +125,7 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.route("/api", handoverRoutes(ctx));
   app.route("/api", controlRoutes(ctx));
   // The read-only wrapper has no subscriptions, and needs none: they change nothing.
-  app.route("/api", liveRoutes(ctx, deps.ha && "subscribe" in deps.ha ? (deps.ha as unknown as Pick<HaSocket, "subscribe">) : null));
+  app.route("/api", liveRoutes(ctx, deps.ha && "subscribe" in deps.ha ? (deps.ha as unknown as Pick<HaSocket, "subscribe" | "command">) : null));
   if (deps.webRoot !== null) app.route("/", uiRoutes(deps.webRoot ?? "./dist/web"));
 
   return app;

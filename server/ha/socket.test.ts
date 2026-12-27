@@ -619,6 +619,33 @@ describe("subscriptions", () => {
     expect(closed).toBe(0);
   });
 
+  it("says so when another request times out, without waiting for the socket to close", async () => {
+    const ha = subscribingHa();
+    let sock!: SocketLike;
+    const factory = () => {
+      sock = ha.factory();
+      const send = sock.send.bind(sock);
+      sock.send = (data) => {
+        if ((JSON.parse(data) as { type: string }).type !== "get_config") send(data);
+      };
+      // Half-open: closing never completes.
+      sock.close = () => {};
+      return sock;
+    };
+    const client = new HaSocket("ws://x", "good", factory, 20);
+    let closed = 0;
+    await client.subscribe(
+      "subscribe_entities",
+      {},
+      () => {},
+      () => closed++,
+    );
+    await expect(client.command("get_config")).rejects.toThrow(/did not answer/);
+    expect(closed).toBe(1);
+    sock.onclose?.({});
+    expect(closed).toBe(1);
+  });
+
   it("says once that the connection dropped, and only for a subscription that started", async () => {
     const ha = subscribingHa();
     const client = new HaSocket("ws://x", "good", ha.factory);
