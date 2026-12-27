@@ -53,8 +53,8 @@ export const PARAMETER_TABS = [
 ] as const;
 export type ParameterTab = (typeof PARAMETER_TABS)[number];
 
-// Native automations Taxis writes (Recipes) and the controls that trigger them (Buttons).
-export const AUTOMATION_TABS = ["recipes", "buttons"] as const;
+// Native automations Taxis writes (Recipes), the controls that trigger them (Buttons), and switching them on (Go live).
+export const AUTOMATION_TABS = ["recipes", "buttons", "live"] as const;
 export type AutomationTab = (typeof AUTOMATION_TABS)[number];
 
 export const SETTINGS_TABS = ["general", "ai"] as const;
@@ -81,6 +81,7 @@ export const ROOMS: Route = { page: "rooms" };
 export const AREAS_HOME: Route = { page: "areas", sel: { kind: "home" }, tab: "overview" };
 export const RECIPES: Route = { page: "automations", tab: "recipes", controlId: null };
 export const BUTTONS: Route = { page: "automations", tab: "buttons", controlId: null };
+export const GO_LIVE: Route = { page: "automations", tab: "live", controlId: null };
 export const SETTINGS: Route = { page: "settings", tab: "general" };
 export const AI_SETTINGS: Route = { page: "settings", tab: "ai" };
 export const JEV_SETTINGS: Route = { page: "settings", tab: "ai", focus: "jev" };
@@ -102,6 +103,7 @@ export function parseHash(hash: string): Route {
     case "rooms":
       return ROOMS;
     case "automations":
+      if (a === "live") return GO_LIVE;
       return a === "buttons" ? { page: "automations", tab: "buttons", controlId: b || null } : RECIPES;
     case "parameters":
       return { page: "parameters", tab: (PARAMETER_TABS as readonly string[]).includes(a ?? "") ? (a as ParameterTab) : PARAMETER_TABS[0] };
@@ -148,7 +150,8 @@ export function toHash(r: Route): string {
     case "guide":
       return r.areaId ? `#guide/${enc(r.areaId)}` : "#guide";
     case "automations":
-      return r.tab === "buttons" ? (r.controlId ? `#automations/buttons/${enc(r.controlId)}` : "#automations/buttons") : "#automations/recipes";
+      if (r.tab === "buttons") return r.controlId ? `#automations/buttons/${enc(r.controlId)}` : "#automations/buttons";
+      return `#automations/${r.tab}`;
     case "health":
       return r.check ? `#health/${r.check}` : "#health";
     case "rooms":

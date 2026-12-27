@@ -6,6 +6,7 @@ import type { Hierarchy } from "../../shared/types.ts";
 import { deferredView } from "./deferred-view.tsx";
 import { readRoomAutomationSelection } from "./guide-room-selection.ts";
 import { activeHomeRooms, roomWorkReason, suggestHomeRooms } from "./home-dashboard-data.ts";
+import { GoLiveCard } from "./go-live-card.tsx";
 import { HomeDiagnosis } from "./home-diagnosis.tsx";
 import { readHomeRoom } from "./home-room-memory.ts";
 import { CompactRoomChooser, roomStage } from "./room-chooser.tsx";
@@ -64,6 +65,7 @@ export function HomeDashboard({
   return (
     <>
       <PageHeader title="Home" icon={<House className="size-5 text-accent" aria-hidden />} description={h.home.name} />
+      <GoLiveCard go={go} fetchedAt={h.fetchedAt} />
       <HomeDiagnosis h={h} go={go} />
       {guideAlert}
       <div className="grid min-w-0 gap-3 md:grid-cols-2">

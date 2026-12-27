@@ -3,7 +3,7 @@ import type { AreaRecipeKey } from "../../shared/blueprints.ts";
 import { recipePreferenceInfo, recipeWanted, setRecipeWanted } from "../../shared/inventory.ts";
 import type { RecipeCell } from "../../shared/recipes.ts";
 import type { Hierarchy } from "../../shared/types.ts";
-import { RECIPE_STATUS } from "./recipe-status.ts";
+import { installedOff, recipeStatusLabel } from "./recipe-status.ts";
 import { useTaxis } from "./state.tsx";
 
 export function RecipeAreaNavigation({
@@ -114,7 +114,7 @@ export function RecipeAreaStatus({ areaId, recipe, cell }: { areaId: string; rec
   if (!inventoryLoaded || (wanted && (!cell || cell.status === "missing"))) return null;
   return (
     <div className="text-xs text-muted">
-      {wanted && cell && <span className="font-medium">{RECIPE_STATUS[cell.status]}</span>}
+      {wanted && cell && <span className={`font-medium ${installedOff(cell) ? "text-warn" : ""}`}>{recipeStatusLabel(cell)}</span>}
       {!wanted && (
         <p>
           Not wanted here. {cell?.installed ? "The automation remains installed until changed in Home Assistant. " : ""}

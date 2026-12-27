@@ -5,11 +5,12 @@ import { planRecipes, type RecipeInstalled } from "../../shared/recipes.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import { RecipeRecords } from "./recipe-records.tsx";
+import { cellAutomationId } from "./recipe-status.ts";
 import { useTaxis, type Route } from "./state.tsx";
 
 // Explanations are available even when the installed-state read fails. Never
 // plan or offer changes from fabricated installed data.
-export function RecipesTab({ h }: { h: Hierarchy }) {
+export function useRecipeCells(h: Hierarchy) {
   const { inventory, naming, parameters, changes, inventoryLoaded, namingLoaded, parametersLoaded } = useTaxis();
   const [installed, setInstalled] = useState<RecipeInstalled | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,11 +37,15 @@ export function RecipesTab({ h }: { h: Hierarchy }) {
             ...resolveSpaces(h, changes).flatMap((space) =>
               planHouseRecipes(h, inventory, naming, parameters, installed, changes, false, { kind: "space", space }),
             ),
-          ]
+          ].map((cell) => ({ ...cell, runtimeState: installed.automations[cellAutomationId(cell, h, naming)]?.runtimeState }))
         : [],
     [h, inventory, naming, parameters, installed, changes, ready],
   );
-  return <RecipeRecords h={h} installed={installed} cells={cells} error={error} loading={!ready || (!installed && !error)} />;
+  return { installed, cells, error, loading: !ready || (!installed && !error) };
+}
+
+export function RecipesTab({ h }: { h: Hierarchy }) {
+  return <RecipeRecords h={h} {...useRecipeCells(h)} />;
 }
 
 export function RecipesPanel({ h }: { h: Hierarchy; go?: (r: Route) => void }) {
