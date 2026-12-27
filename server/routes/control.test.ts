@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CONTROL_INTENTS, controlCalls, type ControlEntity, type ControlResponse } from "../../shared/control.ts";
@@ -7,8 +8,11 @@ import { testStore } from "../ai/test-store.ts";
 import { createApp } from "../app.ts";
 import { applyHistory } from "../changes/history.ts";
 import { changeStore } from "../changes/store.ts";
-import { assertControlAction, CONTROL_SERVICES, type ControlAction } from "../ha/socket.ts";
+import type { AppContext } from "../context.ts";
+import { HaReader } from "../ha/reader.ts";
+import { assertControlAction, CONTROL_SERVICES, SlowService, type ControlAction } from "../ha/socket.ts";
 import { settingsStore } from "../settings.ts";
+import { controlRoutes } from "./control.ts";
 
 const TOKEN = "secret-token-123";
 const cleanups: (() => void)[] = [];
@@ -180,6 +184,16 @@ describe("POST /api/control", () => {
     expect(t.sent).toHaveLength(2);
   });
 
+  it("words a slow service as maybe still happening, not as Home Assistant's answer", async () => {
+    const t = setup({
+      act: async (action) => {
+        if (action.domain === "switch") throw new SlowService("switch.turn_on");
+      },
+    });
+    const res = await t.post({ intent: "on", entityIds: ["light.a", "switch.a"] });
+    expect(res).toEqual({ status: 502, body: { ok: false, error: "1 of 2 devices are taking long. It may still happen." } });
+  });
+
   it("takes 20 presses at once and no more", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -190,6 +204,90 @@ describe("POST /api/control", () => {
     release();
     expect((await Promise.all(held)).map((r) => r.status)).toEqual(Array(20).fill(200));
     expect((await t.post(on)).status).toBe(200);
+  });
+});
+
+describe("a press and the reads", () => {
+  function pressing() {
+    let now = 1_000_000;
+    let fullReads = 0;
+    const light: Record<string, unknown> = {};
+    const cover: Record<string, unknown> = { supported_features: 15 };
+    let down = false;
+    const reader = new HaReader({
+      ha: {
+        command: async <T>(type: string): Promise<T> => {
+          if (down) throw new Error("Home Assistant is away.");
+          if (type === "get_states") {
+            fullReads += 1;
+            return [
+              { entity_id: "light.a", state: "off", attributes: { ...light } },
+              { entity_id: "cover.a", state: "closed", attributes: { ...cover } },
+            ] as T;
+          }
+          return (type === "get_config" ? {} : []) as T;
+        },
+      },
+      rest: null,
+      notConfigured: "not configured",
+      clock: () => now,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    const act = vi.fn(async (_action: ControlAction) => {});
+    const ctx = { reader, ha: { act }, target: { ok: true }, logger: { info() {}, error() {} }, errorText: String } as unknown as AppContext;
+    const app = new Hono().route("/", controlRoutes(ctx));
+    const post = async (body: unknown) => (await app.request("/control", { method: "POST", body: JSON.stringify(body) })).status;
+    return { post, act, reader, light, cover, fail: () => (down = true), reads: () => fullReads, wait: (ms: number) => (now += ms) };
+  }
+
+  it("sends from an old read, or a dropped one, without reading", async () => {
+    const t = pressing();
+    expect(await t.post(on)).toBe(200);
+    expect(t.reads()).toBe(1);
+    t.wait(3_600_000);
+    expect(await t.post(on)).toBe(200);
+    t.reader.invalidate();
+    expect(await t.post(on)).toBe(200);
+    expect(t.reads()).toBe(1);
+    expect(t.act).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([{ intent: "open" }, { intent: "position", value: 50 }])("judges $intent of a cover from a recent read, not an old one", async (press) => {
+    const t = pressing();
+    await t.post(on);
+    t.cover.device_class = "garage";
+    t.wait(30_001);
+    expect(await t.post(on)).toBe(200);
+    expect(t.reads()).toBe(1);
+    expect(await t.post({ ...press, entityIds: ["cover.a"] })).toBe(409);
+    expect(t.reads()).toBe(2);
+    expect(t.act).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses to open a cover when the recent read fails, whatever the old one says", async () => {
+    const t = pressing();
+    await t.post(on);
+    t.wait(30_001);
+    t.fail();
+    expect(await t.post({ intent: "open", entityIds: ["cover.a"] })).toBe(502);
+    expect(t.act).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks once more before refusing what the old read couldn't do", async () => {
+    const t = pressing();
+    await t.post(on);
+    t.light.supported_color_modes = ["brightness"];
+    expect(await t.post({ intent: "brightness", entityIds: ["light.a"], value: 50 })).toBe(200);
+    expect(t.reads()).toBe(2);
+  });
+
+  it("spends exactly one fresh read on a refusal, also the first time", async () => {
+    const t = pressing();
+    expect(await t.post({ intent: "kelvin", entityIds: ["light.a"], value: 3000 })).toBe(400);
+    expect(t.reads()).toBe(1);
+    expect(await t.post({ intent: "kelvin", entityIds: ["light.a"], value: 3000 })).toBe(400);
+    expect(t.reads()).toBe(2);
+    expect(t.act).not.toHaveBeenCalled();
   });
 });
 

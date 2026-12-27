@@ -202,6 +202,16 @@ describe("HaReader", () => {
       expect(t.logger.error).toHaveBeenCalledWith("Saving the snapshot failed", expect.any(Error));
     });
 
+    it("remembers the last completed read, however old, across invalidate", async () => {
+      const t = readerOver();
+      expect(t.reader.lastRead()).toBeNull();
+      const { read } = await t.reader.read(false);
+      t.clock.advance(3_600_000);
+      t.reader.invalidate();
+      expect(t.reader.lastRead()).toBe(read);
+      expect(t.reads("get_states")).toBe(1);
+    });
+
     it("drops the cache on invalidate, and a read already under way does not put itself back", async () => {
       const t = readerOver();
       t.fake.delayMs = 5;
