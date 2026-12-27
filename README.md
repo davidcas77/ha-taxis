@@ -11,6 +11,13 @@ put the house behind it in order.
 - **Organise.** Your home as floors, areas, devices and entities, to rename, move and
   label. You review every change before it is applied.
 
+![The control panel of a demo house: who is home, favourites, and a card for every room that glows when its lights are on](docs/images/control-desktop-light.png)
+
+<p>
+  <img src="docs/images/control-phone-dark.png" width="260" alt="The control panel on a phone, in the dark theme">
+  <img src="docs/images/control-room-phone.png" width="260" alt="A room on a phone, with its lights and favourites">
+</p>
+
 It runs as a Home Assistant app and opens from the sidebar. It needs no token
 and no account. Out of the box it talks only to your own Home Assistant; the
 optional AI and Jev features contact the services you enable.
