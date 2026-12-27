@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { suggestedEntities } from "../../shared/area-suggestion.ts";
+import { suggestedThings } from "../../shared/area-suggestion.ts";
 import { buildPanel, SECTION, type Panel } from "../../shared/panel.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
@@ -74,31 +74,6 @@ function Home({ panel }: { panel: Panel }) {
   const [unplaced, setUnplaced] = useState(false);
   const cards = panel.rooms.length > 0;
   const loose = panel.unplaced.length;
-  const found = useMemo(() => {
-    const ids = panel.unplaced.map((c) => c.entityId);
-    return suggestedEntities(h, ids);
-  }, [h, panel.unplaced]);
-  const suggested = found.all.length;
-  const looseList = () => (
-    <div className="flex flex-col gap-3">
-      {(suggested > 0 || !cards) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p>
-            {suggested
-              ? `${loose === 1 ? "1 device isn't" : `${loose} devices aren't`} in a room yet. Taxis can suggest a room for ${loose === 1 ? "it" : `${suggested} of them`}.`
-              : "Your devices aren't in rooms yet. Rooms make this panel."}
-          </p>
-          <a
-            href={suggested && !found.onDevices.length ? "#unassigned/entities" : "#unassigned"}
-            className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-accent hover:bg-sunken"
-          >
-            Put them in rooms
-          </a>
-        </div>
-      )}
-      <Blocks blocks={kindBlocks((kind) => panel.unplaced.filter((c) => SECTION[c.domain] === kind)).filter((block) => block.count > 0)} />
-    </div>
-  );
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -135,14 +110,44 @@ function Home({ panel }: { panel: Panel }) {
             (cards ? (
               <details onToggle={(e) => setUnplaced(e.currentTarget.open)}>
                 <summary className="min-h-11 cursor-pointer py-3 font-medium">Not in a room ({loose})</summary>
-                {unplaced && looseList()}
+                {unplaced && <Loose panel={panel} />}
               </details>
             ) : (
-              looseList()
+              <Loose panel={panel} />
             ))}
         </>
       )}
     </>
+  );
+}
+
+/** What is in no room, by kind, and how to change that. */
+function Loose({ panel }: { panel: Panel }) {
+  const { h } = usePanel();
+  const cards = panel.rooms.length > 0;
+  const { total, suggested, tab } = useMemo(() => {
+    const ids = panel.unplaced.map((c) => c.entityId);
+    return suggestedThings(h, ids);
+  }, [h, panel.unplaced]);
+  return (
+    <div className="flex flex-col gap-3">
+      {(suggested > 0 || !cards) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p>
+            {suggested
+              ? `${total === 1 ? "1 device isn't" : `${total} devices aren't`} in a room yet. Taxis can suggest a room for ${total === 1 ? "it" : `${suggested} of them`}.`
+              : "Your devices aren't in rooms yet. Rooms make this panel."}
+          </p>
+          <a
+            href={tab === "entities" ? "#unassigned/entities" : "#unassigned"}
+            className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-accent hover:bg-sunken"
+          >
+            Put them in rooms
+          </a>
+        </div>
+      )}
+      <Blocks blocks={kindBlocks((kind) => panel.unplaced.filter((c) => SECTION[c.domain] === kind), undefined, 60).filter((block) => block.count > 0)} />
+    </div>
   );
 }
 

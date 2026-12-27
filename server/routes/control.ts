@@ -25,6 +25,8 @@ const MAX_IN_FLIGHT = 20;
 const KEYS = new Set(["intent", "entityIds", "value", "confirmed"]);
 const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const UNREACHABLE = "Home Assistant isn't answering. Try again in a moment.";
+// The call had gone out, so pressing again could do it twice.
+const DROPPED = "The connection to Home Assistant dropped. It may still have happened: check before you press again.";
 
 function readBody(input: unknown): ControlRequest | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
@@ -104,26 +106,29 @@ export function controlRoutes(ctx: AppContext): Hono {
       let failed = 0;
       let slow = 0;
       let reason = "";
-      let lost = false;
+      let dropped = 0;
       results.forEach((result, i) => {
         if (result.status !== "rejected") return;
         if (result.reason instanceof SlowService) slow += plan.calls[i].entityIds.length;
+        else if (result.reason instanceof Unreachable && "sent" in result.reason) dropped += plan.calls[i].entityIds.length;
         else {
           failed += plan.calls[i].entityIds.length;
           reason ||= ctx.errorText(result.reason);
-          lost ||= result.reason instanceof Unreachable;
         }
       });
-      if (failed || slow) {
+      if (failed || slow || dropped) {
         // One device is called by its name; several are counted.
         const one = body.entityIds.length === 1;
         const of = (n: number) => (one ? live[body.entityIds[0]].name : `${n} of ${body.entityIds.length} devices`);
         const error = [
           ...(failed ? [`${of(failed)} didn't respond. Home Assistant said: ${reason}`] : []),
           ...(slow ? [`${of(slow)} ${one ? "is" : "are"} taking long. It may still happen.`] : []),
+          ...(dropped ? [`${of(dropped)}: ${DROPPED.charAt(0).toLowerCase()}${DROPPED.slice(1)}`] : []),
         ].join(" ");
-        ctx.logger.error("A control failed", error);
-        return no(lost ? UNREACHABLE : error, 502);
+        ctx.logger.error("A control failed", error || DROPPED);
+        // One sentence only when the connection took every call.
+        const lost = results.every((result) => result.status === "rejected" && result.reason instanceof Unreachable);
+        return no(lost ? (dropped ? DROPPED : UNREACHABLE) : error, 502);
       }
       return c.json<ControlResponse>({ ok: true });
     } catch (e) {

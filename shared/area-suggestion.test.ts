@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestAreaPlacement, suggestedEntities, suggestEntityArea } from "./area-suggestion.ts";
+import { suggestAreaPlacement, suggestedThings, suggestEntityArea } from "./area-suggestion.ts";
 import type { Hierarchy } from "./types.ts";
 
 const areas = [
@@ -69,23 +69,33 @@ describe("area placement evidence", () => {
 
 describe("counting what can be suggested", () => {
   const entity = (entityId: string, name: string, extra = {}) => ({ entityId, name, deviceId: null, inRegistry: true, needsOwnName: false, ...extra });
+  // Named by its device: only the Devices tab can place it.
+  const part = (entityId: string, deviceId: string) => entity(entityId, "Channel", { deviceId, needsOwnName: true });
   const h = {
     areas: { hall: { id: "hall", name: "Hall" } },
-    devices: { d: { id: "d", name: "Hall sensor", areaId: null, disabled: false } },
+    devices: {
+      named: { id: "named", name: "Hall relay", areaId: null, disabled: false },
+      plain: { id: "plain", name: "Relay", areaId: null, disabled: false },
+    },
     entities: {
-      "light.a": entity("light.a", "Hall lamp"),
-      "light.b": entity("light.b", "Lamp"),
-      // Named by its device: only the Devices tab can place it.
-      "light.c": entity("light.c", "Hall sensor", { deviceId: "d", needsOwnName: true }),
+      "light.a": part("light.a", "named"),
+      "light.b": part("light.b", "named"),
+      "light.c": part("light.c", "plain"),
+      "light.d": entity("light.d", "Hall lamp"),
+      "light.e": entity("light.e", "Hall strip"),
       // Neither tab can.
-      "light.d": entity("light.d", "Hall strip", { inRegistry: false }),
+      "light.f": entity("light.f", "Hall spot", { inRegistry: false }),
     },
   } as unknown as Hierarchy;
 
-  it("counts what either tab offers, once", () => {
-    expect(suggestedEntities(h, ["light.a", "light.b", "light.c", "light.d", "light.gone"])).toEqual({
-      onDevices: ["light.c"],
-      all: ["light.a", "light.c"],
-    });
+  it("counts each device once, and each entity without one", () => {
+    expect(suggestedThings(h, ["light.a", "light.b", "light.c", "light.d", "light.f", "light.gone"])).toMatchObject({ total: 4, suggested: 2 });
+  });
+
+  it("opens the tab that offers most, else the one with something in it", () => {
+    expect(suggestedThings(h, ["light.a", "light.d"]).tab).toBe("devices");
+    expect(suggestedThings(h, ["light.a", "light.d", "light.e"]).tab).toBe("entities");
+    expect(suggestedThings(h, ["light.c"])).toEqual({ total: 1, suggested: 0, tab: "devices" });
+    expect(suggestedThings(h, ["light.f"])).toEqual({ total: 1, suggested: 0, tab: "entities" });
   });
 });

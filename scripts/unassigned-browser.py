@@ -89,6 +89,11 @@ class UnassignedRegression(unittest.TestCase):
     def open_entities(self):
         self.page.get_by_role("tab", name=re.compile(r"^Entities \(")).click()
 
+    def visit_again(self):
+        """The plain link afresh: the address otherwise keeps the chosen tab through a reload."""
+        self.page.evaluate("history.replaceState(null, '', '#unassigned')")
+        self.page.reload(wait_until="domcontentloaded")
+
     def table(self):
         self.open_entities()
         self.section.get_by_role("button", name="Table", exact=True).click()
@@ -114,7 +119,7 @@ class UnassignedRegression(unittest.TestCase):
         return toolbar
 
     def test_search_batch_actions_and_columns_share_one_external_table_toolbar(self):
-        self.page.reload(wait_until="domcontentloaded")
+        self.visit_again()
         devices = self.page.get_by_role("region", name="Unassigned devices", exact=True)
         devices.get_by_role("table", name="Unassigned devices table", exact=True).wait_for()
         self.assert_compact_table_toolbar(devices, "Unassigned devices table", "Find unassigned devices", "Assign selected devices", "Move devices")
@@ -324,7 +329,7 @@ class UnassignedRegression(unittest.TestCase):
 
 
     def test_devices_open_first_and_counts_stay_independent_of_search(self):
-        self.page.reload(wait_until="domcontentloaded")
+        self.visit_again()
         devices = self.page.get_by_role("tab", name="Devices (2)", exact=True)
         self.assertEqual(devices.get_attribute("aria-selected"), "true")
         self.assertTrue(self.page.get_by_role("tab", name="Entities (451)", exact=True).is_visible())
@@ -345,7 +350,7 @@ class UnassignedRegression(unittest.TestCase):
         self.assertEqual(self.posted, [])
 
     def test_device_assignment_changes_only_device_and_preserves_entity_override(self):
-        self.page.reload(wait_until="domcontentloaded")
+        self.visit_again()
         region = self.page.get_by_role("region", name="Unassigned devices", exact=True)
         region.get_by_role("combobox", name="Area for device Unplaced fixture bridge", exact=True).select_option(self.area)
         self.page.get_by_role("status").filter(has_text="Added").wait_for()
@@ -367,7 +372,7 @@ class UnassignedRegression(unittest.TestCase):
         for i in range(105):
             device_id = f"bulk_{i:03}"
             h["devices"][device_id] = {**base, "id": device_id, "name": f"Batch fixture {i:03}"}
-        self.page.reload(wait_until="domcontentloaded")
+        self.visit_again()
         region = self.page.get_by_role("region", name="Unassigned devices", exact=True)
         region.get_by_role("textbox", name="Find unassigned devices").fill("Batch fixture")
         table = region.get_by_role("table", name="Unassigned devices table")

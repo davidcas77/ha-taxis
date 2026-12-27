@@ -269,7 +269,7 @@ class ControlBrowser(unittest.TestCase):
         expect(stale).to_have_count(0, timeout=20000)
         expect(self.lights(page, "Kitchen")).to_be_enabled()
 
-    def without_rooms(self, page):
+    def without_rooms(self, page, extra=0):
         """The same home, before any device is in a room."""
 
         def strip(route):
@@ -280,6 +280,9 @@ class ControlBrowser(unittest.TestCase):
             helpers = ("automation", "timer", "input_boolean")
             platforms = ("group", "template", "min_max")
             hierarchy["entities"] = {k: e for k, e in hierarchy["entities"].items() if e["domain"] not in helpers and e["platform"] not in platforms}
+            lamp = hierarchy["entities"]["light.stair_lamp"]
+            for i in range(extra):
+                hierarchy["entities"][f"light.extra_{i}"] = {**lamp, "entityId": f"light.extra_{i}", "name": f"Extra {i:02}", "deviceId": None}
             for kind in ["devices", "entities"]:
                 for item in hierarchy[kind].values():
                     item["areaId"] = None
@@ -301,13 +304,34 @@ class ControlBrowser(unittest.TestCase):
                 expect(page.get_by_role("heading", level=2, name="Media", exact=True)).to_be_visible()
                 expect(page.get_by_text(re.compile(r"^Not in a room"))).to_have_count(0)
                 expect(page.locator("[data-room]")).to_have_count(0)
-                expect(page.get_by_text(re.compile(r"^\d+ devices aren't in a room yet\. Taxis can suggest a room for \d+ of them\.$"))).to_be_visible()
+                expect(page.get_by_text("30 devices aren't in a room yet. Taxis can suggest a room for 14 of them.")).to_be_visible()
                 self.assertTrue(page.evaluate(FITS))
                 page.screenshot(path=str(screenshot_dir() / f"control-no-rooms-{width}.png"))
                 page.get_by_role("link", name="Put them in rooms").click()
-                expect(page.get_by_role("region", name="Unassigned items")).to_be_visible()
-                expect(page.get_by_role("button", name=re.compile("^Assign|^Suggested|Use ")).first).to_be_visible()
+                # Most of the suggestions are on the Entities tab, and one is for a lamp counted here.
+                entities = page.get_by_role("tab", name=re.compile(r"^Entities"))
+                expect(entities).to_have_attribute("aria-selected", "true")
+                expect(page.get_by_role("tabpanel")).to_contain_text(re.compile(r"Bathroom ceiling\s*Suggested · Bathroom"))
+                devices = page.get_by_role("tab", name=re.compile(r"^Devices"))
+                devices.click()
+                page.wait_for_url("**/#unassigned")
+                expect(devices).to_have_attribute("aria-selected", "true")
+                page.goto(BASE + "/#unassigned/entities")
+                expect(entities).to_have_attribute("aria-selected", "true")
+                page.go_back()
+                expect(devices).to_have_attribute("aria-selected", "true")
+                page.go_back()
+                expect(entities).to_have_attribute("aria-selected", "true")
                 page.screenshot(path=str(screenshot_dir() / f"control-no-rooms-target-{width}.png"))
+
+    def test_a_long_kind_shows_60_until_asked(self):
+        page = self.open(390, before=lambda p: self.without_rooms(p, extra=70))
+        stars = page.get_by_role("button", name=re.compile(r"^Add Extra \d+ to favourites$"))
+        more = page.get_by_role("button", name=re.compile(r"^Show all \d+$"))
+        expect(more).to_have_text("Show all 88")
+        expect(page.get_by_role("button", name="Add Extra 69 to favourites")).to_have_count(0)
+        more.click()
+        expect(stars).to_have_count(70)
 
     def test_with_room_cards_what_is_loose_stays_closed_below_them(self):
         page = self.open(390)
@@ -334,23 +358,27 @@ class ControlBrowser(unittest.TestCase):
                 manual = page.locator("[data-room]", has_text="Manual").first
                 room = manual.get_by_role("heading").inner_text()
                 manual.get_by_role("link").click()
-                expect(page.get_by_text("Nothing automatic runs here.")).to_be_visible()
+                expect(page.get_by_text("No automation runs just this room.")).to_be_visible()
                 expect(page.get_by_role("link", name="Set up this room")).to_have_count(1)
                 page.screenshot(path=str(screenshot_dir() / f"control-room-manual-{width}.png"))
 
-                calls = []
+                down = []
 
+                # The snapshot every time until the page has it (a first request can be dropped), then nothing.
                 def cut(route):
-                    calls.append(1)
-                    if len(calls) == 1:
+                    if not down:
                         route.fulfill(status=200, content_type="text/event-stream", body='event: snapshot\ndata: {"states":{}}\n\n')
                     else:
                         route.fulfill(status=503, body="no")
 
                 heading = page.get_by_role("heading", level=1, name=room, exact=True)
                 before = heading.bounding_box()
-                page.route("**/api/live", cut)
-                page.reload()
+                # A new page, so that the stream of the old one can't take the only snapshot.
+                page = self.open(width, "/#" + page.url.split("#")[1], before=lambda p: p.route("**/api/live", cut))
+                heading = page.get_by_role("heading", level=1, name=room, exact=True)
+                expect(page.get_by_role("heading", level=2, name="Lights", exact=True)).to_be_visible()
+                expect(page.get_by_text("Loading")).to_have_count(0)
+                down.append(True)
                 expect(page.get_by_text(re.compile(r"^Reconnecting\. What you see is from "))).to_be_visible()
                 self.assertEqual(heading.bounding_box()["y"], before["y"], "nothing moves for the notice")
                 self.assertTrue(page.evaluate(FITS))

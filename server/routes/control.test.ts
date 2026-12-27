@@ -194,14 +194,32 @@ describe("POST /api/control", () => {
     expect(res.body).toEqual({ ok: false, error: "light.a didn't respond. Home Assistant said: No such service" });
   });
 
-  it.each([[["light.a"]], [["light.a", "switch.a"]]])("says Home Assistant isn't answering when the connection is lost (%j)", async (entityIds) => {
+  const gone = () => new Unreachable("The connection to Home Assistant closed.");
+  const sentAndGone = () => Object.assign(gone(), { sent: true });
+  const dropped = "The connection to Home Assistant dropped. It may still have happened: check before you press again.";
+
+  it.each([
+    ["isn't answering when nothing was sent", gone, "Home Assistant isn't answering. Try again in a moment."],
+    ["may have done it when the call had gone out", sentAndGone, dropped],
+  ])("says Home Assistant %s", async (_, error, sentence) => {
+    for (const entityIds of [["light.a"], ["light.a", "switch.a"]]) {
+      const t = setup({
+        act: async () => {
+          throw error();
+        },
+      });
+      expect(await t.post({ intent: "on", entityIds })).toEqual({ status: 502, body: { ok: false, error: sentence } });
+    }
+  });
+
+  it("keeps counting when only some calls lost the connection", async () => {
     const t = setup({
-      act: async () => {
-        throw new Unreachable("Home Assistant closed the connection before it was ready.");
+      act: async (action) => {
+        if (action.domain === "switch") throw sentAndGone();
       },
     });
-    const res = await t.post({ intent: "on", entityIds });
-    expect(res).toEqual({ status: 502, body: { ok: false, error: "Home Assistant isn't answering. Try again in a moment." } });
+    const res = await t.post({ intent: "on", entityIds: ["light.a", "switch.a"] });
+    expect(res.body).toEqual({ ok: false, error: `1 of 2 devices: t${dropped.slice(1)}` });
   });
 
   it("words a slow service as maybe still happening, not as Home Assistant's answer", async () => {

@@ -103,7 +103,8 @@ going on (playing, heating, open). The automation line is one of:
 | Manual    | nothing automates it                                               |
 
 **Not in a room**: controls without an area, under the room page's headings. Closed below the
-rooms; open, with no summary to press, when there is no room card. A line counts what
+rooms; open, with no summary to press, when there is no room card; 60 of a kind until _Show all_.
+A line counts the devices (and entities without one)
 Taxis can suggest a room for (or, without room cards, says that rooms make the panel) and
 links to **Not in any area**. The panel assigns nothing.
 

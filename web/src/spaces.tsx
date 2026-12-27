@@ -833,7 +833,7 @@ export function SpaceView({
       <AreaList h={h} title="No floor" subtitle="Areas that aren't on any floor" areaIds={h.looseAreaIds} filters={filters} select={select} floorId={null} />
     );
   } else if (sel.kind === "unassigned") {
-    body = <UnassignedView h={h} first={sel.tab} filters={filters} edit={rows.edit} go={go} />;
+    body = <UnassignedView h={h} tab={sel.tab} filters={filters} edit={rows.edit} go={go} />;
   } else {
     body = <HomeView h={h} filters={filters} select={select} />;
   }
@@ -849,31 +849,32 @@ export function SpaceView({
 
 function UnassignedView({
   h,
-  first = "devices",
+  tab,
   filters,
   edit,
   go,
 }: {
   h: Hierarchy;
-  first?: "devices" | "entities";
+  tab?: "entities";
   filters: Filters;
   edit: (id: string) => void;
   go: (route: Route) => void;
 }) {
-  const [tab, setTab] = useState<"devices" | "entities">(first);
+  // The tab is in the address, so a link to either one works while the page is open.
+  const setTab = (to: "devices" | "entities") => go({ page: "areas", sel: { kind: "unassigned", ...(to === "entities" ? { tab: to } : {}) }, tab: "overview" });
   return (
     <section aria-label="Unassigned items" className="flex min-w-0 flex-col gap-3">
       <Heading
         title="Not in any area"
         subtitle={
-          tab === "devices"
+          !tab
             ? "Assign devices first; entities inherit their device's area unless they have their own. Assignments wait in Changes."
             : "Neither the entity nor its device has an area. Assign an entity separately, or place its device first."
         }
       />
       <Tabs
         label="Unassigned items"
-        value={tab}
+        value={tab ?? "devices"}
         onChange={setTab}
         tabs={[
           { key: "devices", label: `Devices (${unassignedDevices(h, filters.disabled).length})` },
@@ -881,7 +882,7 @@ function UnassignedView({
         ]}
       />
       <div id={tabPanelId("Unassigned items")} role="tabpanel">
-        {tab === "devices" ? (
+        {!tab ? (
           <UnassignedDevices h={h} showDisabled={filters.disabled} go={go} />
         ) : (
           <UnassignedEntities h={h} filters={filters} edit={edit} onDevices={() => setTab("devices")} go={go} />

@@ -1,11 +1,12 @@
 import { ArrowLeft } from "lucide-react";
+import { useState } from "react";
 
 import { shortName, type PanelControl, type PanelRoom, type RoomSummary, type Section } from "../../../shared/panel.ts";
 import { automationText, PauseButton } from "./automation-line.tsx";
 import { useNow, usePanel, useStatus } from "./hooks.ts";
 import { LiveStatus } from "./live-status.tsx";
 import { alertText, unavailable } from "./model.ts";
-import { Blocks, PanelSection, tileGrid } from "./parts.tsx";
+import { Blocks, PanelSection, Press, tileGrid } from "./parts.tsx";
 import { Readings } from "./readings.tsx";
 import { useRoom } from "./room-data.ts";
 import { ControlRow, ReadingRow } from "./row.tsx";
@@ -30,8 +31,26 @@ const KINDS: [Section, string][] = [
   ["scenes", "Scenes and scripts"],
 ];
 
-/** Controls under a heading for each kind, for one room or for what has none. */
-export const kindBlocks = (of: (kind: Section) => PanelControl[], room?: string) =>
+function KindList({ list, room, most = Infinity }: { list: PanelControl[]; room?: string; most?: number }) {
+  const [all, setAll] = useState(false);
+  return (
+    <>
+      <ul className={`${tileGrid} items-start`}>
+        {(all ? list : list.slice(0, most)).map((control) => (
+          <ControlRow key={control.entityId} control={control} room={room} star />
+        ))}
+      </ul>
+      {!all && list.length > most && (
+        <Press className="self-start" onClick={() => setAll(true)}>
+          Show all {list.length}
+        </Press>
+      )}
+    </>
+  );
+}
+
+/** Controls under a heading for each kind, for one room or for what has none; `most` of each until asked. */
+export const kindBlocks = (of: (kind: Section) => PanelControl[], room?: string, most?: number) =>
   KINDS.map(([kind, title]) => {
     const list = of(kind);
     return {
@@ -39,11 +58,7 @@ export const kindBlocks = (of: (kind: Section) => PanelControl[], room?: string)
       count: list.length,
       node: (
         <PanelSection title={title}>
-          <ul className={`${tileGrid} items-start`}>
-            {list.map((control) => (
-              <ControlRow key={control.entityId} control={control} room={room} star />
-            ))}
-          </ul>
+          <KindList list={list} room={room} most={most} />
         </PanelSection>
       ),
     };
@@ -54,7 +69,7 @@ const EXPLAINED: Record<RoomSummary["automation"], string> = {
   paused: "Taxis is waiting until you resume.",
   "by-hand": "You used a switch. Taxis waits, then takes over again.",
   "your-own": "Your own automations run this room.",
-  manual: "Nothing automatic runs here.",
+  manual: "No automation runs just this room.",
 };
 
 export function RoomPage({ room }: { room: PanelRoom }) {
