@@ -342,6 +342,16 @@ export function handoverRows(input: HandoverInput): HandoverRow[] {
       if (o.match !== "button" && (o.state === "on" || stoodDown) && initialOf(configOf(o.entityId)) === true)
         warnings.push(`“${o.name}” has initial_state: true in its settings, so a Home Assistant restart will switch it on again.`);
     }
+    // Switched on by hand, with the user's own still on: the two work against each other.
+    const doubled = !record && state === "on" ? others.filter((o) => o.match === "same-job" && o.state === "on").map((o) => `“${o.name}”`) : [];
+    if (doubled.length > 0) {
+      const what = recipe && LIGHT_RECIPES.has(recipe) ? "these lights" : "the same devices";
+      warnings.push(
+        doubled.length === 1
+          ? `${doubled[0]} also controls ${what} right now; both are on.`
+          : `${doubled.join(", ")} also control ${what} right now; they and this automation are all on.`,
+      );
+    }
     if (pendingAutomation(input.changes, item.id)) warnings.push("A change to this automation is waiting in Changes.");
     if (record?.state === "live" && state !== "on")
       warnings.push("This automation is not running, and the ones it replaced are still off. Hand back to switch them on again.");

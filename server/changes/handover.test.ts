@@ -76,6 +76,33 @@ describe("goLive", () => {
   });
 });
 
+describe("goLive rollback when Taxis can't be switched off again", () => {
+  // Taxis switches on, but that can't be read back: ten unreadable reads (the whole wait), or every one from then on.
+  it.each([
+    ["on", 10, ["one off", "two off", "taxis_x on"]],
+    ["unknown", Infinity, ["one off", "two off", "taxis_x on"]],
+  ])("leaves the others off and keeps the record (Taxis %s)", async (_, unreadable, calls) => {
+    const t = fake({ one: "on", two: "on", taxis_x: "off" });
+    t.broken.add("taxis_x:off");
+    const act = t.io.ha.act;
+    const readFresh = t.io.readFresh;
+    let blind = 0;
+    t.io.ha.act = async (action) => {
+      await act(action);
+      if (action.entityIds[0] === "automation.taxis_x") blind = unreadable;
+    };
+    t.io.readFresh = async (scope) => {
+      if (blind-- > 0) throw new Error("socket closed");
+      return readFresh(scope);
+    };
+    const result = await goLive(t.io, plan);
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("left off") });
+    expect(t.states).toEqual({ one: "off", two: "off", taxis_x: "on" });
+    expect(t.log.filter((l) => !l.startsWith("record"))).toEqual(calls);
+    expect(t.records).toMatchObject([{ state: "switching", stoodDown: [{ id: "one" }, { id: "two" }] }]);
+  });
+});
+
 describe("handBack", () => {
   it("switches Taxis off first, and leaves off what another hand-over holds", async () => {
     const t = fake({ one: "off", two: "off", taxis_x: "on" });

@@ -193,6 +193,30 @@ describe("POST /handover", () => {
     expect(t.configs.on_motion.initial_state).toBe(true);
   });
 
+  it("lets a Taxis automation switched on by hand go live, and warns until then", async () => {
+    const { t, rows, goLive } = setup();
+    t.states[TAXIS] = "on";
+    expect((await rows())[0]).toMatchObject({
+      status: "live",
+      warnings: ["“A on”, “B off” also control these lights right now; they and this automation are all on."],
+    });
+    expect((await goLive([])).status).toBe(409);
+    expect(t.calls).toEqual([]);
+    expect(await goLive()).toMatchObject({ status: 200, body: { ok: true, row: { status: "live", warnings: [] } } });
+    expect(t.calls).toEqual(["on_motion turn_off", "off_motion turn_off"]);
+    expect((await goLive([])).status).toBe(409); // With a record it is already live.
+  });
+
+  it("leaves a Taxis automation switched on by hand on when going live fails", async () => {
+    const { t, goLive } = setup();
+    t.states[TAXIS] = "on";
+    t.refuse.add("off_motion");
+    expect((await goLive()).body.ok).toBe(false);
+    expect(t.calls).toEqual(["on_motion turn_off", "off_motion turn_off", "on_motion turn_on"]);
+    expect(t.states).toMatchObject({ [TAXIS]: "on", on_motion: "on", off_motion: "on" });
+    expect(t.settings.handovers()).toEqual([]);
+  }, 20_000);
+
   it("switches a YAML automation without an id by its entity id", async () => {
     const { t, rows, goLive } = setup();
     t.states.yaml_one = "on";

@@ -97,12 +97,16 @@ export function handoverRoutes(ctx: AppContext): Hono {
         run = () => handBack(io, { id: row.automationId, name: row.name }, record);
       } else {
         if (row.token !== body.token) return no("Something changed since you reviewed this. Review it again.", 409);
-        if (row.status === "live") return no("This automation is already live.", 409);
+        // Switched on by hand (live, no record) it may still go live, to switch the others off.
+        const byHand = row.status === "live" && !record;
+        if (row.status === "live" && !byHand) return no("This automation is already live.", 409);
         if (row.status === "interrupted") return no("An earlier hand-over was interrupted. Hand it back first.", 409);
-        if (row.status === "blocked") return no(row.blockers[0], 409);
+        if (row.status === "blocked" || (byHand && row.blockers.length > 0)) return no(row.blockers[0], 409);
         const listed = new Map(row.others.filter((o) => o.match !== "button").map((o) => [handoverKey(o), o]));
         if (!body.standDown.every((id) => listed.has(id) && !id.startsWith("taxis_")))
           return no("Taxis can't switch off one of the chosen automations. Review it again.", 400);
+        if (byHand && !body.standDown.some((id) => listed.get(id)!.state === "on"))
+          return no("This automation is already on. Choose at least one of your automations to switch off.", 409);
         const heldElsewhere = settings.handovers().flatMap((r) => r.stoodDown);
         const held = row.others.flatMap((o) => (o.state === "off" ? heldElsewhere.filter((e) => e.id === handoverKey(o)).slice(0, 1) : []));
         run = () =>

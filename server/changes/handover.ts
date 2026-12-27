@@ -57,6 +57,15 @@ export async function goLive(io: HandoverIO, plan: GoLivePlan): Promise<Handover
   const stillSwitched = new Set<string>();
   for (const { entry, was } of touched.reverse()) {
     const back = await switchAutomation(io, entry.id, entry.name, was);
+    // As in handBack: while Taxis may still be on, the others stay off, so the two never run together.
+    if (entry.id === taxis.id && (back.state === "on" || back.state === "unknown")) {
+      steps.push(step(entry, "off", back));
+      return {
+        ok: false,
+        error: `Going live didn't work, and the Taxis automation could not be switched off again, so your automations were left off. Use Hand back. ${back.message}`,
+        steps,
+      };
+    }
     // One that never changed needs no second line.
     if (back.wrote || !back.ok)
       steps.push(step(entry, was ? "on" : "off", { ok: back.ok, message: back.ok ? `Switched ${was ? "on" : "off"} again.` : back.message }));
