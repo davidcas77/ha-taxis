@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Control panel.** Taxis now opens with a live panel for the whole house, built from your floors, areas and devices with nothing to set up. Control lights, climate, covers, media, locks, scenes and scripts, pin favourites, and see for each room whether its automations are running, paused or yours. Taxis calls Home Assistant services only when you press a control, from a fixed list.
+- **Go live.** See which Taxis automations are running and which are installed but off. Review which of your own automations do the same job and what they consider that the Taxis one doesn't. Then move a room over in one step, and hand it back just as easily. Your automations are switched off, never deleted, and your buttons keep working.
+- **Overview.** The former Home page is now Overview, and starts with how many Taxis automations are live.
+- **Recipes.** A recipe whose automation is off now says so instead of only "Installed".
+- **App store.** Taxis has an icon and a logo.
+
 ## 0.8.0
 
 - **Home diagnostics.** Start with a prioritized next check. See how integration outages affect inputs, helpers and automations, inspect available Home Assistant traces and review all rooms in one downloadable report.
