@@ -40,21 +40,21 @@ and Apply have no access to it, and a test keeps it so.
 The page never sends a service name. It sends an **intent**, and the server turns it
 into a service after checking the entity exists and is enabled:
 
-| Domain                 | Intents                                                                    |
-| ---------------------- | -------------------------------------------------------------------------- |
-| light                  | on, off, brightness (1 to 100), kelvin (within the light's own range)      |
-| switch, input_boolean  | on, off                                                                    |
-| fan                    | on, off, percentage                                                        |
-| humidifier             | on, off                                                                    |
-| cover                  | open, close, stop, position                                                |
-| climate                | temperature (within min and max), mode (one the thermostat offers)         |
-| media_player           | on, off, play_pause, next, previous, volume                                |
-| lock                   | lock, unlock\*                                                             |
-| valve                  | open\*, close                                                              |
-| vacuum                 | start, pause, dock                                                         |
-| scene, script          | run                                                                        |
-| input_button           | press                                                                      |
-| automation             | on, off                                                                    |
+| Domain                | Intents                                                               |
+| --------------------- | --------------------------------------------------------------------- |
+| light                 | on, off, brightness (1 to 100), kelvin (within the light's own range) |
+| switch, input_boolean | on, off                                                               |
+| fan                   | on, off, percentage                                                   |
+| humidifier            | on, off                                                               |
+| cover                 | open, close, stop, position                                           |
+| climate               | temperature (within min and max), mode (one the thermostat offers)    |
+| media_player          | on, off, play_pause, next, previous, volume                           |
+| lock                  | lock, unlock\*                                                        |
+| valve                 | open\*, close                                                         |
+| vacuum                | start, pause, dock                                                    |
+| scene, script         | run                                                                   |
+| input_button          | press                                                                 |
+| automation            | on, off                                                               |
 
 \* and opening a cover of class garage, gate or door: the page asks first, and the
 server refuses without `confirmed: true`.
@@ -94,13 +94,13 @@ server, so every phone shows the same.
 occupied, one light switch with brightness for the whole room, and what else is
 going on (playing, heating, open). The automation line is one of:
 
-| Line        | When                                                                     |
-| ----------- | ------------------------------------------------------------------------ |
-| Automatic   | a Taxis automation for the room is on, and the pause switch is off       |
-| Paused      | the room's pause switch is on; _Resume_ is next to it                    |
-| By hand     | the manual override timer is running, with the time left                 |
-| Your own    | no Taxis automation is on, but others control the room                   |
-| Manual      | nothing automates it                                                     |
+| Line      | When                                                               |
+| --------- | ------------------------------------------------------------------ |
+| Automatic | a Taxis automation for the room is on, and the pause switch is off |
+| Paused    | the room's pause switch is on; _Resume_ is next to it              |
+| By hand   | the manual override timer is running, with the time left           |
+| Your own  | no Taxis automation is on, but others control the room             |
+| Manual    | nothing automates it                                               |
 
 **A room** (`#control/<area>`): lights one by one, climate, covers, media, switches
 and fans, locks, scenes and scripts, readings, and its automations, each with a

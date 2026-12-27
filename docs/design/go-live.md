@@ -72,11 +72,11 @@ Compare what each automation **controls** (the targets of its actions, with
 groups expanded and scripts and scenes followed) with the outputs of the Taxis
 automation (its blueprint inputs that are controlled, not read).
 
-| Match      | When                                                     | Checkbox |
-| ---------- | -------------------------------------------------------- | -------- |
-| `same-job` | shares an output, started by motion, presence or a timer | on       |
+| Match      | When                                                     | Checkbox                                          |
+| ---------- | -------------------------------------------------------- | ------------------------------------------------- |
+| `same-job` | shares an output, started by motion, presence or a timer | on                                                |
 | `button`   | shares an output, only started by a button or remote     | not offered: a manual control should keep working |
-| `unsure`   | shares an output, started by anything else               | off      |
+| `unsure`   | shares an output, started by anything else               | off                                               |
 
 For recipes that are not about lights, a non-button automation that shares an
 output is `same-job` when a state, numeric state, time, sun, template, motion or

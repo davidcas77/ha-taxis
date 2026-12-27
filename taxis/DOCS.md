@@ -610,8 +610,7 @@ from your floors, areas and what each device is, and it follows when you change 
 
 - **The house**: who is home, how many lights are on, what is open or unlocked, and
   anything urgent such as a leak. Press a figure for the list behind it.
-- **Favourites**: open a room and press the star on a control or scene to pin it, up to
-  60. **Edit** changes their order. Everyone who opens Taxis sees the same favourites.
+- **Favourites**: open a room and press the star on a control or scene to pin it, up to 60. **Edit** changes their order. Everyone who opens Taxis sees the same favourites.
 - **Rooms**: one card each, with the temperature, whether the room is occupied, and a
   light switch with brightness for the whole room. A card glows when its lights are on.
   Open it for everything in the room, its automations included.
