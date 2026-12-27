@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_GENERAL, validateGeneral, type GeneralSettings } from "../shared/general-settings.ts";
 import { RECIPE_KEYS, isHouseRecipe, type AreaRecipeKey } from "../shared/blueprints.ts";
+import type { HandoverEntry, HandoverRecord } from "../shared/handover.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { EMPTY_GUIDE, validateGuide, type GuideSettings } from "../shared/guide.ts";
 import { DEFAULT_JEV, isJevKey, validateJev, type JevSettings, type JevView } from "../shared/jev.ts";
@@ -173,6 +174,18 @@ export function settingsStore(db: DatabaseSync) {
     saveGuide(s: GuideSettings): void {
       put.run("guide", JSON.stringify(s));
     },
+    // What "Go live" switched, to switch it back (shared/handover.ts).
+    handovers(): HandoverRecord[] {
+      const row = get.get("handovers") as { value: string } | undefined;
+      try {
+        return readHandovers(row ? JSON.parse(row.value) : []);
+      } catch {
+        return [];
+      }
+    },
+    saveHandovers(records: HandoverRecord[]): void {
+      put.run("handovers", JSON.stringify(records));
+    },
     jev(): JevSettings {
       const row = get.get("jev") as { value: string } | undefined;
       try {
@@ -262,6 +275,21 @@ export function settingsStore(db: DatabaseSync) {
 
 // Null when the settings are usable; otherwise what's wrong, in words.
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+// The hand-over records as stored. One that isn't readable is left out; the others stay.
+export function readHandovers(input: unknown): HandoverRecord[] {
+  const entry = (v: unknown): v is HandoverEntry => isRecord(v) && typeof v.id === "string" && typeof v.name === "string";
+  return (Array.isArray(input) ? input : []).filter(
+    (r): r is HandoverRecord =>
+      isRecord(r) &&
+      typeof r.automationId === "string" &&
+      typeof r.name === "string" &&
+      (r.state === "switching" || r.state === "live") &&
+      typeof r.at === "string" &&
+      Array.isArray(r.stoodDown) &&
+      r.stoodDown.every(entry),
+  );
+}
 
 // areaIds: the areas Home Assistant has; codes for any other id are dropped.
 export function validateNaming(

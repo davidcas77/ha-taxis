@@ -13,7 +13,9 @@ import { assertAutomationTracePayload } from "./trace-commands.ts";
 //
 // What may be sent is enforced here rather than by convention: command() sends
 // only READ_COMMANDS; write() sends only WRITE_COMMANDS, and only the Apply step
-// calls write(). Services are never called. Taxis never deletes a device or an
+// calls write(). A service is called only by act(), only when a user presses a
+// control, and only one of CONTROL_SERVICES, on the entities it names (today:
+// switching automations for "Go live"). Taxis never deletes a device or an
 // entity (they are only updated); it deletes floors, areas, labels and categories
 // only when you ask, through the change list. Registry edits are most of the writes. Besides
 // those, Apply edits the contents of dashboards (lovelace/config/save) and, via
@@ -181,6 +183,42 @@ export function assertWriteCommand(type: string, payload: Record<string, unknown
   if (type === "schedule/create" || type === "schedule/update") assertScheduleWrite(type, payload);
 }
 
+// What a control may do: "domain.service" -> the service_data it takes, with a
+// check per key. Nothing that isn't listed is sent.
+type ControlData = { required?: boolean; check: (value: unknown) => boolean };
+export const CONTROL_SERVICES: Readonly<Record<string, Readonly<Record<string, ControlData>>>> = {
+  "automation.turn_on": {},
+  "automation.turn_off": { stop_actions: { required: true, check: (value) => value === true } },
+};
+
+export type ControlAction = { domain: string; service: string; entityIds: string[]; data?: Record<string, unknown> };
+
+const MAX_CONTROL_ENTITIES = 100;
+const CONTROL_KEYS = new Set(["domain", "service", "entityIds", "data"]);
+
+// A control names its entities one by one: never an area, device, floor or label.
+export function assertControlAction(action: ControlAction): void {
+  const stray = Object.keys(action).find((k) => !CONTROL_KEYS.has(k));
+  if (stray) throw new Error(`Refusing to call a service with "${stray.slice(0, 40)}": it isn't something Taxis sends.`);
+  const { domain, service, entityIds, data = {} } = action;
+  const name = `${String(domain)}.${String(service)}`;
+  if (!Object.hasOwn(CONTROL_SERVICES, name)) throw new Error(`Refusing to call "${name.slice(0, 80)}": it isn't one of Taxis's controls.`);
+  const own = new RegExp(`^${domain}\\.[a-z0-9_]+$`);
+  if (
+    !Array.isArray(entityIds) ||
+    entityIds.length === 0 ||
+    entityIds.length > MAX_CONTROL_ENTITIES ||
+    !entityIds.every((id) => typeof id === "string" && own.test(id))
+  )
+    throw new Error(`Refusing to call "${name}": it needs 1 to ${MAX_CONTROL_ENTITIES} ${domain} entity ids.`);
+  const allowed = CONTROL_SERVICES[name];
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error(`Refusing to call "${name}" with data that isn't readable.`);
+  for (const [key, value] of Object.entries(data))
+    if (!Object.hasOwn(allowed, key) || !allowed[key].check(value)) throw new Error(`Refusing to call "${name}" with that "${key.slice(0, 40)}".`);
+  const missing = Object.keys(allowed).find((key) => allowed[key].required && !Object.hasOwn(data, key));
+  if (missing) throw new Error(`Refusing to call "${name}" without "${missing}".`);
+}
+
 // The subset of the WebSocket API this client uses, so tests can pass a fake.
 export interface SocketLike {
   readyState: number;
@@ -340,6 +378,13 @@ export class HaSocket {
   async write<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
     assertWriteCommand(type, payload);
     return this.send<T>(type, payload);
+  }
+
+  /** Calls one of CONTROL_SERVICES. Only for a control the user pressed. */
+  async act(action: ControlAction): Promise<void> {
+    assertControlAction(action);
+    const { domain, service, entityIds, data } = action;
+    await this.send("call_service", { domain, service, target: { entity_id: [...entityIds] }, ...(data ? { service_data: { ...data } } : {}) });
   }
 
   private async send<T>(type: string, payload: Record<string, unknown>): Promise<T> {

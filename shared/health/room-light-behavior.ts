@@ -34,7 +34,7 @@ const fixedTriggers = new Set([
   "zone",
 ]);
 
-function triggerKinds(c: Ctx, value: unknown): LightRuleTrigger[] {
+export function triggerKinds(c: Ctx, value: unknown): LightRuleTrigger[] {
   if (!isObject(value)) return ["unclear"];
   if (value.enabled === false) return [];
   if (!availableStep(value)) return ["unclear"];
@@ -87,7 +87,7 @@ function ruleState(c: Ctx, id: string | null): LightRuleState {
   return state === "on" ? "enabled" : state === "off" ? "disabled" : "unverified";
 }
 
-function* actionSteps(value: unknown): Generator<Record<string, unknown>> {
+export function* actionSteps(value: unknown): Generator<Record<string, unknown>> {
   for (const step of list(value).filter(availableStep)) {
     yield step;
     if (typeof step.stop === "string") break;

@@ -20,7 +20,8 @@ import type { settingsStore } from "./settings.ts";
 // from the environment; a test builds fakes. Nothing in app.ts or the routes
 // reads process.env, opens a database or connects anywhere by itself.
 
-export type HaClient = Pick<HaSocket, "command" | "write">;
+// `act` calls a service (socket.ts, CONTROL_SERVICES); only what offers a control needs it.
+export type HaClient = Pick<HaSocket, "command" | "write"> & Partial<Pick<HaSocket, "act">>;
 export type RestClient = Pick<HaRest, "request" | "get" | "post">;
 export type SettingsStore = ReturnType<typeof settingsStore>;
 export type ApplyHistory = ReturnType<typeof applyHistory>;

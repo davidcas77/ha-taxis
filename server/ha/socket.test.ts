@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { aqaraH2Probe } from "./aqara-h2-probe.ts";
 
-import { HaSocket, READ_COMMANDS, WRITE_COMMANDS, assertReadCommand, assertWriteCommand, type SocketLike } from "./socket.ts";
+import {
+  assertControlAction,
+  assertReadCommand,
+  assertWriteCommand,
+  HaSocket,
+  READ_COMMANDS,
+  WRITE_COMMANDS,
+  type ControlAction,
+  type SocketLike,
+} from "./socket.ts";
 
 // A fake Home Assistant on the other end of the socket. `answer` decides how it
 // replies to each command; everything sent is recorded.
@@ -452,5 +461,48 @@ describe("allowlists for renames", () => {
     const client = new HaSocket("ws://x", "good", ha.factory);
     const error = await client.command("lovelace/config", { url_path: "auto" }).catch((e: Error) => e);
     expect(error).toMatchObject({ message: "No config found.", code: "config_not_found" });
+  });
+});
+
+describe("act", () => {
+  const off: ControlAction = { domain: "automation", service: "turn_off", entityIds: ["automation.a"], data: { stop_actions: true } };
+  const on: ControlAction = { domain: "automation", service: "turn_on", entityIds: ["automation.a"] };
+
+  it("sends call_service for the named entities, and nothing through command() or write()", async () => {
+    const ha = fakeHa();
+    const socket = new HaSocket("ws://ha.test", "good", ha.factory);
+    await socket.act(off);
+    await socket.act(on);
+    expect(ha.sent.slice(1)).toEqual([
+      {
+        id: expect.any(Number),
+        type: "call_service",
+        domain: "automation",
+        service: "turn_off",
+        target: { entity_id: ["automation.a"] },
+        service_data: { stop_actions: true },
+      },
+      { id: expect.any(Number), type: "call_service", domain: "automation", service: "turn_on", target: { entity_id: ["automation.a"] } },
+    ]);
+    await expect(socket.command("call_service", {})).rejects.toThrow("isn't a read");
+    await expect(socket.write("call_service", {})).rejects.toThrow("doesn't make that change");
+    expect(READ_COMMANDS.has("call_service") || WRITE_COMMANDS.has("call_service")).toBe(false);
+  });
+
+  it.each([
+    ["another service", { ...on, service: "trigger" }],
+    ["another domain", { ...on, domain: "light", entityIds: ["light.a"] }],
+    ["an inherited name", { ...on, domain: "constructor", service: "name" }],
+    ["no entities", { ...on, entityIds: [] }],
+    ["too many", { ...on, entityIds: Array.from({ length: 101 }, (_, i) => `automation.a${i}`) }],
+    ["another domain's entity", { ...on, entityIds: ["light.a"] }],
+    ["all", { ...on, entityIds: ["all"] }],
+    ["an area", { ...on, areaId: "study" } as ControlAction],
+    ["a target in the data", { ...on, data: { area_id: "study" } }],
+    ["data turn_on doesn't take", { ...on, data: { stop_actions: true } }],
+    ["no stop_actions", { ...off, data: undefined }],
+    ["stop_actions false", { ...off, data: { stop_actions: false } }],
+  ])("refuses %s", (_, action) => {
+    expect(() => assertControlAction(action)).toThrow("Refusing");
   });
 });

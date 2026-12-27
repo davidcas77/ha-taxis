@@ -897,6 +897,14 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
         ),
       );
     }
+    // The two services Taxis's controls call: switching automations.
+    case "call_service": {
+      const service = `${String(p.domain)}.${String(p.service)}`;
+      if (service !== "automation.turn_on" && service !== "automation.turn_off") return fail(`Mock HA does not know ${service}.`);
+      const ids = (p.target as { entity_id?: unknown } | undefined)?.entity_id;
+      for (const s of home.states) if (Array.isArray(ids) && ids.includes(s.entity_id)) s.state = p.service === "turn_on" ? "on" : "off";
+      return ok({ context: {} });
+    }
     case "blueprint/save": {
       if ((p.domain !== "automation" && p.domain !== "script") || typeof p.path !== "string" || typeof p.yaml !== "string")
         return fail("Invalid blueprint request");

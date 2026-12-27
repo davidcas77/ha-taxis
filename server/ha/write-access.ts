@@ -18,6 +18,9 @@ export function readOnlyHa(client: HaClient): HaClient {
     write: async () => {
       throw new Error(HA_READ_ONLY);
     },
+    act: async () => {
+      throw new Error(HA_READ_ONLY);
+    },
   };
 }
 

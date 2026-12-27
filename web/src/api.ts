@@ -6,6 +6,7 @@ import type { AutomationExplanationResponse, AutomationRunResponse } from "../..
 import type { NeonPlanChoicesResponse, NeonPlanReadResponse, NightRouteRulesResponse } from "../../shared/floor-plan.ts";
 import type { FloorPlanLinkHistoryResponse } from "../../shared/floor-plan-link-history.ts";
 import type { GroupSettings } from "../../shared/groups.ts";
+import type { HandoverActionResponse, HandoverResponse } from "../../shared/handover.ts";
 import type { GuideResponse, GuideSettings } from "../../shared/guide.ts";
 import type { JevReviewInput, JevReviewResponse, JevSave, JevSettingsResponse, JevTestResponse, JevUsageResponse } from "../../shared/jev.ts";
 import type { JevCheckAutoResponse, JevCheckSubject } from "../../shared/jev-checks.ts";
@@ -260,4 +261,10 @@ export const api = {
   // `only`: the ids of the changes to apply; the server adds the ones they need.
   apply: (version: string, only?: number[]) =>
     call<ApplyResponse>("api/apply", { method: "POST", body: JSON.stringify({ version, ...(only ? { only } : {}) }) }),
+  // Go live: which automations Taxis made are live, and handing a room over or back.
+  handover: (refresh = false) => call<HandoverResponse>(`api/handover${refresh ? "?refresh=1" : ""}`, { cache: "no-store" }),
+  goLive: (automationId: string, standDown: string[], token: string) =>
+    call<HandoverActionResponse>("api/handover", { method: "POST", body: JSON.stringify({ action: "go-live", automationId, standDown, token }) }),
+  handBack: (automationId: string) =>
+    call<HandoverActionResponse>("api/handover", { method: "POST", body: JSON.stringify({ action: "hand-back", automationId }) }),
 };

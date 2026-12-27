@@ -521,3 +521,16 @@ describe("button demo", () => {
     expect(hit[0].trigger.type).toBe("remote_button_short_press");
   });
 });
+
+describe("call_service", () => {
+  it("switches the named automations, and knows no other service", () => {
+    const home = buildMockRegistry();
+    const automation = home.states.find((s) => s.entity_id.startsWith("automation."))!;
+    const call = (service: string) => ({ domain: "automation", service, target: { entity_id: [automation.entity_id] } });
+    ok(home, "call_service", call("turn_off"));
+    expect(automation.state).toBe("off");
+    ok(home, "call_service", call("turn_on"));
+    expect(automation.state).toBe("on");
+    expect(fails(home, "call_service", call("reload"))).toContain("does not know");
+  });
+});
