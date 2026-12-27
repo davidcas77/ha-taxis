@@ -614,6 +614,10 @@ from your floors, areas and what each device is, and it follows when you change 
 - **Rooms**: one card each, with the temperature, whether the room is occupied, and a
   light switch with brightness for the whole room. A card glows when its lights are on.
   Open it for everything in the room, its automations included.
+- **Devices without a room** are listed by kind (Lights, Climate, Media and so on), open
+  when the panel has no room card yet. When Taxis can suggest a room for some of them it says
+  how many, and **Put them in rooms** opens the page where you review them; the panel assigns
+  nothing itself.
 - **Who is in charge**: each card says _Automatic_, _Paused_, _By hand_ (you used a
   switch, and the automation waits), _Your own_ (your automations, not Taxis's) or
   _Manual_. You can pause and resume a room from its card.

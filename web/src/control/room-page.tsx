@@ -1,8 +1,9 @@
 import { ArrowLeft } from "lucide-react";
 
-import { shortName, type PanelControl, type PanelRoom } from "../../../shared/panel.ts";
+import { shortName, type PanelControl, type PanelRoom, type RoomSummary, type Section } from "../../../shared/panel.ts";
 import { automationText, PauseButton } from "./automation-line.tsx";
-import { useNow, usePanel } from "./hooks.ts";
+import { useNow, usePanel, useStatus } from "./hooks.ts";
+import { LiveStatus } from "./live-status.tsx";
 import { alertText, unavailable } from "./model.ts";
 import { Blocks, PanelSection, tileGrid } from "./parts.tsx";
 import { Readings } from "./readings.tsx";
@@ -18,21 +19,58 @@ export const BackToControl = () => (
   </a>
 );
 
+const KINDS: [Section, string][] = [
+  ["lights", "Lights"],
+  ["climate", "Climate"],
+  ["covers", "Covers"],
+  ["media", "Media"],
+  ["switches", "Switches"],
+  ["locks", "Locks and valves"],
+  ["vacuums", "Vacuums"],
+  ["scenes", "Scenes and scripts"],
+];
+
+/** Controls under a heading for each kind, for one room or for what has none. */
+export const kindBlocks = (of: (kind: Section) => PanelControl[], room?: string) =>
+  KINDS.map(([kind, title]) => {
+    const list = of(kind);
+    return {
+      key: title,
+      count: list.length,
+      node: (
+        <PanelSection title={title}>
+          <ul className={`${tileGrid} items-start`}>
+            {list.map((control) => (
+              <ControlRow key={control.entityId} control={control} room={room} star />
+            ))}
+          </ul>
+        </PanelSection>
+      ),
+    };
+  });
+
+const EXPLAINED: Record<RoomSummary["automation"], string> = {
+  automatic: "Taxis runs this room.",
+  paused: "Taxis is waiting until you resume.",
+  "by-hand": "You used a switch. Taxis waits, then takes over again.",
+  "your-own": "Your own automations run this room.",
+  manual: "Nothing automatic runs here.",
+};
+
 export function RoomPage({ room }: { room: PanelRoom }) {
   const { h } = usePanel();
   const { states, summary } = useRoom(room);
   const now = useNow();
+  const loaded = useStatus().loaded;
+  // Not "Manual" while the user's own automations are still being looked up.
+  const unsaid = summary.automation === "manual" && room.unsure;
+  const manual = loaded && !unsaid && summary.automation === "manual";
+  const setUp = (className: string) => (
+    <a href={`#guide/${encodeURIComponent(room.areaId)}`} className={`${link} ${className}`}>
+      Set up this room
+    </a>
+  );
   const name = (id: string) => shortName(h.entities[id]?.name ?? id, room.name);
-  const sections: [string, PanelControl[]][] = [
-    ["Lights", room.lights],
-    ["Climate", room.climate],
-    ["Covers", room.covers],
-    ["Media", room.media],
-    ["Switches", room.switches],
-    ["Locks and valves", room.locks],
-    ["Vacuums", room.vacuums],
-    ["Scenes and scripts", room.scenes],
-  ];
   // What can't be reached goes last in its section.
   const last = <T,>(list: T[], id: (item: T) => string) => [...list].sort((a, b) => Number(unavailable(states[id(a)])) - Number(unavailable(states[id(b)])));
   const readings = last([...new Set([...room.readings.openings, ...room.readings.alerts, ...room.readings.illuminance])], (id) => id);
@@ -46,14 +84,22 @@ export function RoomPage({ room }: { room: PanelRoom }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <BackToControl />
+        {/* Shares the link's row, which is tall enough for two lines: nothing below moves. */}
+        <div className="flex items-center gap-3">
+          <BackToControl />
+          <LiveStatus className="min-w-0 flex-1 text-right text-[13px] leading-5" />
+        </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="text-xl font-semibold tracking-tight">{room.name}</h1>
           <Readings summary={summary} />
           <div className="flex items-center gap-2">
-            {!(summary.automation === "manual" && room.unsure) && <p className="text-[13px] text-muted tabular-nums">{automationText(summary, now)}</p>}
+            {!unsaid && <p className="text-[13px] text-muted tabular-nums">{automationText(summary, now)}</p>}
             <PauseButton room={room} summary={summary} states={states} />
           </div>
+        </div>
+        <div className="flex min-h-5 flex-wrap items-center gap-x-2 text-[13px] leading-5 text-muted">
+          {loaded && !unsaid && <p>{EXPLAINED[summary.automation]}</p>}
+          {manual && setUp("-my-3 min-w-11")}
         </div>
         {summary.alerts.map((id) => (
           <p key={id} className="font-medium text-danger">
@@ -63,19 +109,7 @@ export function RoomPage({ room }: { room: PanelRoom }) {
       </div>
       <Blocks
         blocks={[
-          ...sections.map(([title, list]) => ({
-            key: title,
-            count: list.length,
-            node: (
-              <PanelSection title={title}>
-                <ul className={`${tileGrid} items-start`}>
-                  {last(list, (c) => c.entityId).map((control) => (
-                    <ControlRow key={control.entityId} control={control} room={room.name} star />
-                  ))}
-                </ul>
-              </PanelSection>
-            ),
-          })),
+          ...kindBlocks((kind) => last(room[kind], (c) => c.entityId), room.name),
           {
             key: "Readings",
             count: readings.length,
@@ -112,9 +146,7 @@ export function RoomPage({ room }: { room: PanelRoom }) {
           },
         ].filter((block) => block.count > 0)}
       />
-      <a href={`#guide/${encodeURIComponent(room.areaId)}`} className={link}>
-        Set up this room
-      </a>
+      {!manual && setUp("")}
     </div>
   );
 }

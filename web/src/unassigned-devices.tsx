@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { suggestAreaPlacement } from "../../shared/area-suggestion.ts";
+import { deviceSuggestion } from "../../shared/area-suggestion.ts";
 import { sortRows } from "../../shared/sort.ts";
 import { deviceAreaAssignments, unassignedDevices } from "../../shared/unassigned-devices.ts";
 import type { DeviceItem, Hierarchy } from "../../shared/types.ts";
@@ -113,7 +113,7 @@ export function UnassignedDevices({ h, showDisabled, go }: { h: Hierarchy; showD
       minWidth: 190,
       maxWidth: 260,
       cell: (device) => {
-        const suggestion = suggestAreaPlacement({ deviceName: device.name }, Object.values(h.areas));
+        const suggestion = deviceSuggestion(h, device);
         return (
           <div className="flex min-w-0 items-center gap-1.5">
             <div className="w-28 min-w-0 max-w-[50%] shrink-0">

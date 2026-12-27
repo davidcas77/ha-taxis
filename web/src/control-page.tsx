@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { buildPanel, type Panel } from "../../shared/panel.ts";
+import { suggestedEntities } from "../../shared/area-suggestion.ts";
+import { buildPanel, SECTION, type Panel } from "../../shared/panel.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import { Favourites } from "./control/favourites.tsx";
-import { asking, createAct, favourites, message, PanelContext, useLiveStream, usePanel, useStatus } from "./control/hooks.ts";
+import { asking, createAct, favourites, message, PanelContext, useLiveStream, usePanel } from "./control/hooks.ts";
 import { House } from "./control/house.tsx";
+import { LiveStatus } from "./control/live-status.tsx";
 import { Blocks, Press, tileGrid } from "./control/parts.tsx";
 import { RoomCard } from "./control/room-card.tsx";
-import { BackToControl, RoomPage } from "./control/room-page.tsx";
-import { ControlRow } from "./control/row.tsx";
+import { BackToControl, kindBlocks, RoomPage } from "./control/room-page.tsx";
 import { SearchBox, SearchResults } from "./control/search.tsx";
 import { useTaxis } from "./state.tsx";
 import { pageMainClass } from "./ui.tsx";
@@ -69,20 +70,40 @@ export function ControlPage({ h, areaId }: { h: Hierarchy; areaId: string | null
 
 function Home({ panel }: { panel: Panel }) {
   const { h } = usePanel();
-  const status = useStatus();
   const [query, setQuery] = useState("");
   const [unplaced, setUnplaced] = useState(false);
+  const cards = panel.rooms.length > 0;
+  const loose = panel.unplaced.length;
+  const found = useMemo(() => {
+    const ids = panel.unplaced.map((c) => c.entityId);
+    return suggestedEntities(h, ids);
+  }, [h, panel.unplaced]);
+  const suggested = found.all.length;
+  const looseList = () => (
+    <div className="flex flex-col gap-3">
+      {(suggested > 0 || !cards) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p>
+            {suggested
+              ? `${loose === 1 ? "1 device isn't" : `${loose} devices aren't`} in a room yet. Taxis can suggest a room for ${loose === 1 ? "it" : `${suggested} of them`}.`
+              : "Your devices aren't in rooms yet. Rooms make this panel."}
+          </p>
+          <a
+            href={suggested && !found.onDevices.length ? "#unassigned/entities" : "#unassigned"}
+            className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-accent hover:bg-sunken"
+          >
+            Put them in rooms
+          </a>
+        </div>
+      )}
+      <Blocks blocks={kindBlocks((kind) => panel.unplaced.filter((c) => SECTION[c.domain] === kind)).filter((block) => block.count > 0)} />
+    </div>
+  );
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 className="text-xl font-semibold tracking-tight">{h.home.name}</h1>
-        <p role="status" className="order-last w-full text-sm text-muted empty:hidden sm:order-none sm:w-auto">
-          {status.state === "stale" && status.since !== null
-            ? `Reconnecting. What you see is from ${new Date(status.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
-            : !status.loaded
-              ? "Connecting…"
-              : ""}
-        </p>
+        <LiveStatus className="order-last w-full text-sm sm:order-none sm:w-auto" />
         <SearchBox panel={panel} query={query} setQuery={setQuery} />
       </div>
       {query.trim() ? (
@@ -90,7 +111,7 @@ function Home({ panel }: { panel: Panel }) {
       ) : (
         <>
           <House panel={panel} />
-          <Favourites panel={panel} />
+          <Favourites panel={panel} stars={cards || loose > 0} />
           <Blocks
             blocks={panel.floors.map((floor) => {
               const rooms = panel.rooms.filter((r) => r.floorId === floor.id);
@@ -110,18 +131,15 @@ function Home({ panel }: { panel: Panel }) {
               };
             })}
           />
-          {panel.unplaced.length > 0 && (
-            <details onToggle={(e) => setUnplaced(e.currentTarget.open)}>
-              <summary className="min-h-11 cursor-pointer py-3 font-medium">Not in a room ({panel.unplaced.length})</summary>
-              {unplaced && (
-                <ul className={tileGrid}>
-                  {panel.unplaced.map((control) => (
-                    <ControlRow key={control.entityId} control={control} star />
-                  ))}
-                </ul>
-              )}
-            </details>
-          )}
+          {loose > 0 &&
+            (cards ? (
+              <details onToggle={(e) => setUnplaced(e.currentTarget.open)}>
+                <summary className="min-h-11 cursor-pointer py-3 font-medium">Not in a room ({loose})</summary>
+                {unplaced && looseList()}
+              </details>
+            ) : (
+              looseList()
+            ))}
         </>
       )}
     </>

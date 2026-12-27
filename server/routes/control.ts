@@ -11,7 +11,7 @@ import {
 } from "../../shared/control.ts";
 import type { AppContext } from "../context.ts";
 import type { Read } from "../ha/reader.ts";
-import { SlowService } from "../ha/socket.ts";
+import { SlowService, Unreachable } from "../ha/socket.ts";
 
 // POST /api/control   { intent, entityIds, value?, confirmed? }
 //
@@ -24,6 +24,7 @@ const MAX_ENTITIES = 500;
 const MAX_IN_FLIGHT = 20;
 const KEYS = new Set(["intent", "entityIds", "value", "confirmed"]);
 const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const UNREACHABLE = "Home Assistant isn't answering. Try again in a moment.";
 
 function readBody(input: unknown): ControlRequest | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
@@ -82,7 +83,7 @@ export function controlRoutes(ctx: AppContext): Hono {
 
       const planWith = (read: Read) => {
         const entities = lookUp(read, body.entityIds);
-        return { entities, plan: controlCalls(body, entities) };
+        return { entities, plan: controlCalls(body, entities), live: read.live.entities };
       };
       // Opening a cover asks first only if it is a garage, gate or door, so that
       // is never judged from an old read: at most the cache's age, or none.
@@ -92,7 +93,7 @@ export function controlRoutes(ctx: AppContext): Hono {
       let made = known && planWith(known);
       // Nothing read yet, or an earlier read says no: look once, then decide.
       if (!made || (!made.plan.ok && recent?.cached !== false)) made = planWith((await reader.read(true)).read);
-      const { entities, plan } = made;
+      const { entities, plan, live } = made;
       if (!plan.ok) return no(plan.error, 400);
       if (!body.confirmed && body.entityIds.some((id) => needsConfirm(body.intent, entities[id], body.value)))
         return no("This unlocks or opens something. Confirm to go ahead.", 409, true);
@@ -103,27 +104,31 @@ export function controlRoutes(ctx: AppContext): Hono {
       let failed = 0;
       let slow = 0;
       let reason = "";
+      let lost = false;
       results.forEach((result, i) => {
         if (result.status !== "rejected") return;
         if (result.reason instanceof SlowService) slow += plan.calls[i].entityIds.length;
         else {
           failed += plan.calls[i].entityIds.length;
           reason ||= ctx.errorText(result.reason);
+          lost ||= result.reason instanceof Unreachable;
         }
       });
       if (failed || slow) {
-        const of = (n: number) => `${n} of ${body.entityIds.length} devices`;
+        // One device is called by its name; several are counted.
+        const one = body.entityIds.length === 1;
+        const of = (n: number) => (one ? live[body.entityIds[0]].name : `${n} of ${body.entityIds.length} devices`);
         const error = [
           ...(failed ? [`${of(failed)} didn't respond. Home Assistant said: ${reason}`] : []),
-          ...(slow ? [`${of(slow)} are taking long. It may still happen.`] : []),
+          ...(slow ? [`${of(slow)} ${one ? "is" : "are"} taking long. It may still happen.`] : []),
         ].join(" ");
         ctx.logger.error("A control failed", error);
-        return no(error, 502);
+        return no(lost ? UNREACHABLE : error, 502);
       }
       return c.json<ControlResponse>({ ok: true });
     } catch (e) {
       ctx.logger.error("A control failed", ctx.errorText(e));
-      return no(ctx.errorText(e), 502);
+      return no(e instanceof Unreachable ? UNREACHABLE : ctx.errorText(e), 502);
     } finally {
       inFlight -= 1;
     }

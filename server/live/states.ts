@@ -17,7 +17,7 @@ import type { HaSocket } from "../ha/socket.ts";
 export const LINGER_MS = 30_000;
 export const JOIN_MS = 100;
 export const CHECK_MS = 30_000;
-export const MAX_BACKOFF_MS = 30_000;
+export const MAX_BACKOFF_MS = 10_000;
 
 export type LiveEvent = ({ type: "snapshot" } & LiveSnapshot) | ({ type: "delta" } & LiveDelta) | ({ type: "stale" } & LiveStale);
 export type LiveListener = (event: LiveEvent) => void;

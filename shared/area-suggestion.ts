@@ -1,3 +1,5 @@
+import type { DeviceItem, EntityItem, Hierarchy } from "./types.ts";
+
 // Suggestions use exact words, never fuzzy spelling or a list of home-specific
 // names. A suggestion is only a proposal; accepting it still queues Changes.
 type AreaName = { id: string; name: string };
@@ -70,4 +72,32 @@ export function suggestAreaPlacement(subject: { entityName?: string; entityId?: 
   if (ids.size > 1) return { kind: "ambiguous" };
   const areaId = ids.values().next().value;
   return areaId ? { kind: "suggestion", areaId, evidence: matched } : { kind: "none" };
+}
+
+// What each tab of "Not in any area" offers, for the tabs and for those who count them.
+export const deviceSuggestion = (h: Hierarchy, device: DeviceItem) => suggestAreaPlacement({ deviceName: device.name }, Object.values(h.areas));
+
+export function entitySuggestion(h: Hierarchy, entity: EntityItem) {
+  const deviceName = entity.deviceId ? (h.devices[entity.deviceId]?.name ?? entity.deviceId) : "";
+  return suggestAreaPlacement({ entityName: entity.name, entityId: entity.entityId, deviceName }, Object.values(h.areas));
+}
+
+/** Why the Entities tab can't assign this one, or null. */
+export const entityAssignBlock = (e: EntityItem) =>
+  !e.inRegistry ? "Not in the entity registry" : e.needsOwnName && !e.customName ? "Assign its device in Devices first." : null;
+
+/** Of these entities without a room, those either tab offers a room for, and which of them the Devices tab does. */
+export function suggestedEntities(h: Hierarchy, ids: readonly string[]): { onDevices: string[]; all: string[] } {
+  const onDevices: string[] = [];
+  const all = ids.filter((id) => {
+    const entity = h.entities[id];
+    if (!entity) return false;
+    const device = entity.deviceId ? h.devices[entity.deviceId] : undefined;
+    if (device && device.areaId === null && !device.disabled && deviceSuggestion(h, device).kind === "suggestion") {
+      onDevices.push(id);
+      return true;
+    }
+    return !entityAssignBlock(entity) && entitySuggestion(h, entity).kind === "suggestion";
+  });
+  return { onDevices, all };
 }

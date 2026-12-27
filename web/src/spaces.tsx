@@ -35,7 +35,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ROLE_ORDER, displayRole } from "../../shared/roles.ts";
-import { suggestAreaPlacement } from "../../shared/area-suggestion.ts";
+import { entityAssignBlock, entitySuggestion } from "../../shared/area-suggestion.ts";
 import { AssignmentSuggestion } from "./assignment-suggestion.tsx";
 import { JevCheck } from "./jev-check.tsx";
 import { unassignedDevices } from "../../shared/unassigned-devices.ts";
@@ -833,7 +833,7 @@ export function SpaceView({
       <AreaList h={h} title="No floor" subtitle="Areas that aren't on any floor" areaIds={h.looseAreaIds} filters={filters} select={select} floorId={null} />
     );
   } else if (sel.kind === "unassigned") {
-    body = <UnassignedView h={h} filters={filters} edit={rows.edit} go={go} />;
+    body = <UnassignedView h={h} first={sel.tab} filters={filters} edit={rows.edit} go={go} />;
   } else {
     body = <HomeView h={h} filters={filters} select={select} />;
   }
@@ -847,8 +847,20 @@ export function SpaceView({
   );
 }
 
-function UnassignedView({ h, filters, edit, go }: { h: Hierarchy; filters: Filters; edit: (id: string) => void; go: (route: Route) => void }) {
-  const [tab, setTab] = useState<"devices" | "entities">("devices");
+function UnassignedView({
+  h,
+  first = "devices",
+  filters,
+  edit,
+  go,
+}: {
+  h: Hierarchy;
+  first?: "devices" | "entities";
+  filters: Filters;
+  edit: (id: string) => void;
+  go: (route: Route) => void;
+}) {
+  const [tab, setTab] = useState<"devices" | "entities">(first);
   return (
     <section aria-label="Unassigned items" className="flex min-w-0 flex-col gap-3">
       <Heading
@@ -922,15 +934,8 @@ function UnassignedEntities({
   }, [matches, sort, h]);
   const paging = usePagination(sorted.length, JSON.stringify([query, filters, sort]));
   const shown = sorted.slice(paging.start, paging.end);
-  const rooms = Object.values(h.areas);
-  const suggestions = new Map(
-    shown.map((entity) => [
-      entity.entityId,
-      suggestAreaPlacement({ entityName: entity.name, entityId: entity.entityId, deviceName: deviceName(entity) }, rooms),
-    ]),
-  );
-  const reasonFor = (e: EntityItem) =>
-    !e.inRegistry ? "Not in the entity registry" : e.needsOwnName && !e.customName ? "Assign its device in Devices first." : null;
+  const suggestions = new Map(shown.map((entity) => [entity.entityId, entitySuggestion(h, entity)]));
+  const reasonFor = entityAssignBlock;
   const suggestionFor = (e: EntityItem) => {
     const suggestion = suggestions.get(e.entityId);
     return suggestion?.kind === "suggestion" ? (

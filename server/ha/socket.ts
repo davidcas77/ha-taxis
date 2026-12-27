@@ -250,6 +250,9 @@ export function assertSubscribeCommand(type: string, payload: Record<string, unk
     throw new Error(`Refusing to send "${type}" with anything but a list of entity ids.`);
 }
 
+/** Home Assistant can't be reached, or stopped answering. */
+export class Unreachable extends Error {}
+
 /** A service still running when the wait ran out. */
 export class SlowService extends Error {
   constructor(service: string) {
@@ -334,7 +337,7 @@ export class HaSocket {
     try {
       socket = this.factory(this.url);
     } catch (e) {
-      return Promise.reject(new Error(`Could not open a connection to Home Assistant: ${(e as Error).message}`));
+      return Promise.reject(new Unreachable(`Could not open a connection to Home Assistant: ${(e as Error).message}`));
     }
     this.conn = this.open(socket);
     return this.conn.ready;
@@ -351,7 +354,7 @@ export class HaSocket {
         reject(err);
       };
       const timer = setTimeout(() => {
-        fail(new Error(`Home Assistant did not answer within ${this.timeoutMs / 1000}s.`));
+        fail(new Unreachable(`Home Assistant did not answer within ${this.timeoutMs / 1000}s.`));
         socket.close();
       }, this.timeoutMs);
 
@@ -389,17 +392,17 @@ export class HaSocket {
       };
       socket.onerror = () => {
         clearTimeout(timer);
-        fail(new Error(`The connection to Home Assistant at ${hostOf(this.url)} failed.`));
+        fail(new Unreachable(`The connection to Home Assistant at ${hostOf(this.url)} failed.`));
       };
       socket.onclose = () => {
         clearTimeout(timer);
-        fail(new Error("Home Assistant closed the connection before it was ready."));
+        fail(new Unreachable("Home Assistant closed the connection before it was ready."));
         this.forget(conn);
         this.dropSubscriptions(conn);
         for (const p of conn.pending.values()) {
           clearTimeout(p.timer);
           // `sent`: what was asked may still happen.
-          p.reject(Object.assign(new Error("The connection to Home Assistant closed."), { sent: true }));
+          p.reject(Object.assign(new Unreachable("The connection to Home Assistant closed."), { sent: true }));
         }
         conn.pending.clear();
       };
@@ -471,7 +474,7 @@ export class HaSocket {
   private async send<T>(type: string, payload: Record<string, unknown>, sending?: (conn: Connection, id: number) => void): Promise<T> {
     await this.connect();
     const conn = this.conn;
-    if (!conn || conn.socket.readyState !== OPEN) throw new Error("The connection to Home Assistant closed.");
+    if (!conn || conn.socket.readyState !== OPEN) throw new Unreachable("The connection to Home Assistant closed.");
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -479,7 +482,7 @@ export class HaSocket {
         // A slow service is not a dead connection: don't cut everything else.
         if (type === "call_service") return reject(new SlowService(`${payload.domain}.${payload.service}`));
         conn.subs.delete(id);
-        reject(new Error(`Home Assistant did not answer "${type}" within ${this.timeoutMs / 1000}s.`));
+        reject(new Unreachable(`Home Assistant did not answer "${type}" within ${this.timeoutMs / 1000}s.`));
         // A connection that stops answering may be half-open: drop it so the
         // next request starts a fresh one instead of waiting again.
         this.forget(conn);

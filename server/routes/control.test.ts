@@ -10,7 +10,7 @@ import { applyHistory } from "../changes/history.ts";
 import { changeStore } from "../changes/store.ts";
 import type { AppContext } from "../context.ts";
 import { HaReader } from "../ha/reader.ts";
-import { assertControlAction, CONTROL_SERVICES, SlowService, type ControlAction } from "../ha/socket.ts";
+import { assertControlAction, CONTROL_SERVICES, SlowService, Unreachable, type ControlAction } from "../ha/socket.ts";
 import { settingsStore } from "../settings.ts";
 import { controlRoutes } from "./control.ts";
 
@@ -182,6 +182,26 @@ describe("POST /api/control", () => {
     expect(JSON.stringify(res.body)).not.toContain(TOKEN);
     expect(JSON.stringify(t.logger.error.mock.calls)).not.toContain(TOKEN);
     expect(t.sent).toHaveLength(2);
+  });
+
+  it("names the one device that did not respond, without a count", async () => {
+    const t = setup({
+      act: async () => {
+        throw new Error("No such service");
+      },
+    });
+    const res = await t.post({ intent: "on", entityIds: ["light.a"] });
+    expect(res.body).toEqual({ ok: false, error: "light.a didn't respond. Home Assistant said: No such service" });
+  });
+
+  it.each([[["light.a"]], [["light.a", "switch.a"]]])("says Home Assistant isn't answering when the connection is lost (%j)", async (entityIds) => {
+    const t = setup({
+      act: async () => {
+        throw new Unreachable("Home Assistant closed the connection before it was ready.");
+      },
+    });
+    const res = await t.post({ intent: "on", entityIds });
+    expect(res).toEqual({ status: 502, body: { ok: false, error: "Home Assistant isn't answering. Try again in a moment." } });
   });
 
   it("words a slow service as maybe still happening, not as Home Assistant's answer", async () => {

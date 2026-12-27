@@ -104,3 +104,10 @@ describe("the home page", () => {
     expect(parseHash("#health/bogus")).toEqual({ page: "health" });
   });
 });
+
+describe("the Entities tab of what is in no area", () => {
+  it("has its own link and leaves the plain one as it was", () => {
+    expect(toHash(parseHash("#unassigned/entities"))).toBe("#unassigned/entities");
+    expect(toHash(parseHash("#unassigned"))).toBe("#unassigned");
+  });
+});

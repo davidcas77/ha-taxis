@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { suggestAreaPlacement, suggestEntityArea } from "./area-suggestion.ts";
+import { suggestAreaPlacement, suggestedEntities, suggestEntityArea } from "./area-suggestion.ts";
+import type { Hierarchy } from "./types.ts";
 
 const areas = [
   { id: "bed", name: "Bedroom" },
@@ -63,5 +64,28 @@ describe("area placement evidence", () => {
     const greek = [{ id: "bibliothiki", name: "Βιβλιοθήκη" }];
     expect(suggestAreaPlacement({ entityId: "light.bibliothiki_rack" }, greek)).toMatchObject({ kind: "suggestion", areaId: "bibliothiki" });
     expect(suggestAreaPlacement({ deviceName: "Library desk" }, greek)).toEqual({ kind: "none" });
+  });
+});
+
+describe("counting what can be suggested", () => {
+  const entity = (entityId: string, name: string, extra = {}) => ({ entityId, name, deviceId: null, inRegistry: true, needsOwnName: false, ...extra });
+  const h = {
+    areas: { hall: { id: "hall", name: "Hall" } },
+    devices: { d: { id: "d", name: "Hall sensor", areaId: null, disabled: false } },
+    entities: {
+      "light.a": entity("light.a", "Hall lamp"),
+      "light.b": entity("light.b", "Lamp"),
+      // Named by its device: only the Devices tab can place it.
+      "light.c": entity("light.c", "Hall sensor", { deviceId: "d", needsOwnName: true }),
+      // Neither tab can.
+      "light.d": entity("light.d", "Hall strip", { inRegistry: false }),
+    },
+  } as unknown as Hierarchy;
+
+  it("counts what either tab offers, once", () => {
+    expect(suggestedEntities(h, ["light.a", "light.b", "light.c", "light.d", "light.gone"])).toEqual({
+      onDevices: ["light.c"],
+      all: ["light.a", "light.c"],
+    });
   });
 });

@@ -102,9 +102,15 @@ going on (playing, heating, open). The automation line is one of:
 | Your own  | no Taxis automation is on, but others control the room             |
 | Manual    | nothing automates it                                               |
 
+**Not in a room**: controls without an area, under the room page's headings. Closed below the
+rooms; open, with no summary to press, when there is no room card. A line counts what
+Taxis can suggest a room for (or, without room cards, says that rooms make the panel) and
+links to **Not in any area**. The panel assigns nothing.
+
 **A room** (`#control/<area>`): lights one by one, climate, covers, media, switches
 and fans, locks, scenes and scripts, readings, and its automations, each with a
-switch. Only the sections it has.
+switch. Only the sections it has. One sentence under the name explains the automation state,
+and the page says when what it shows may be old.
 
 What is shown comes from the same inventory as everything else: hidden, disabled,
 configuration and diagnostic entities stay out, and so do Taxis's own helpers.

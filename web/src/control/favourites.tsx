@@ -98,7 +98,7 @@ const tiles = "grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(200p
 const small = "flex size-11 items-center justify-center rounded-lg border border-line hover:bg-sunken aria-disabled:opacity-40";
 
 /** What was starred, the same on every phone. */
-export function Favourites({ panel }: { panel: Panel }) {
+export function Favourites({ panel, stars }: { panel: Panel; stars: boolean }) {
   const list = useSyncExternalStore(favourites.view.subscribe, favourites.view.get);
   const [editing, setEditing] = useState(false);
   const [hidden, setHidden] = useStoredFlag("taxis:panel:hide-favourites-hint");
@@ -120,10 +120,10 @@ export function Favourites({ panel }: { panel: Panel }) {
   const gone = list.filter((id) => !Object.hasOwn(h.entities, id));
   if (!visible.length && !gone.length) {
     const scenes = panel.rooms.some((r) => r.scenes.length) || panel.unplaced.some((c) => RUNS.has(c.domain));
-    if (hidden || !scenes) return null;
+    if (hidden || !scenes || !stars) return null;
     return (
       <p className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
-        Press a star in a room to keep it here.
+        Press a star to keep something here.
         <button type="button" onClick={() => setHidden(true)} className="-my-2 min-h-11 min-w-11 font-medium text-accent hover:underline">
           Hide
         </button>

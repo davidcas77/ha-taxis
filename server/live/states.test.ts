@@ -79,14 +79,14 @@ describe("live states store", () => {
     expect(one.heard[1]).toEqual({ type: "delta", set: { "light.a": { s: "off", a: { brightness: 1 }, c: 2000 } }, gone: ["sensor.b"] });
   });
 
-  it("says stale at once on a drop, retries 1s doubling to 30s, then sends everything again", async () => {
+  it("says stale at once on a drop, retries 1s doubling to 10s, then sends everything again", async () => {
     const t = setup();
     const one = await t.listen();
     t.subs[0].event(ALL);
     t.control.fail = true;
     t.subs[0].close();
     expect(one.heard.at(-1)).toMatchObject({ type: "stale" });
-    for (const delay of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+    for (const delay of [1000, 2000, 4000, 8000, 10000, 10000]) {
       const before = one.heard.length;
       await t.advance(delay - 1);
       expect(one.heard).toHaveLength(before);

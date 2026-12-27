@@ -58,8 +58,8 @@ export type Panel = {
   unplacedLights: string[];
 };
 
-type Section = "lights" | "climate" | "covers" | "media" | "switches" | "locks" | "vacuums" | "scenes";
-const SECTION: Record<string, Section> = {
+export type Section = "lights" | "climate" | "covers" | "media" | "switches" | "locks" | "vacuums" | "scenes";
+export const SECTION: Record<string, Section> = {
   light: "lights",
   climate: "climate",
   cover: "covers",

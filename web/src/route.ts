@@ -74,7 +74,12 @@ export type Route =
   | { page: "settings"; tab: SettingsTab; focus?: "jev" };
 
 export type Selection =
-  { kind: "home" } | { kind: "floor"; id: string } | { kind: "area"; id: string } | { kind: "space"; id: string } | { kind: "unassigned" } | { kind: "loose" };
+  | { kind: "home" }
+  | { kind: "floor"; id: string }
+  | { kind: "area"; id: string }
+  | { kind: "space"; id: string }
+  | { kind: "unassigned"; tab?: "entities" }
+  | { kind: "loose" };
 
 // Shortcuts for the links the pages make to each other.
 export const CONTROL: Route = { page: "control", areaId: null };
@@ -140,7 +145,7 @@ export function parseHash(hash: string): Route {
     case "areas":
       return AREAS_HOME;
     case "unassigned":
-      return { page: "areas", sel: { kind: "unassigned" }, tab: "overview" };
+      return { page: "areas", sel: { kind: "unassigned", ...(a === "entities" ? { tab: a } : {}) }, tab: "overview" };
     case "loose":
       return { page: "areas", sel: { kind: "loose" }, tab: "overview" };
     default:
@@ -174,7 +179,7 @@ export function toHash(r: Route): string {
       if (s.kind === "area") return r.tab === "overview" ? `#area/${enc(s.id)}` : `#area/${enc(s.id)}/${r.tab}`;
       if (s.kind === "floor") return `#floor/${enc(s.id)}`;
       if (s.kind === "space") return `#space/${enc(s.id)}`;
-      return `#${s.kind}`;
+      return s.kind === "unassigned" && s.tab ? `#unassigned/${s.tab}` : `#${s.kind}`;
     }
   }
 }

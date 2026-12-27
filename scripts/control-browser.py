@@ -269,6 +269,93 @@ class ControlBrowser(unittest.TestCase):
         expect(stale).to_have_count(0, timeout=20000)
         expect(self.lights(page, "Kitchen")).to_be_enabled()
 
+    def without_rooms(self, page):
+        """The same home, before any device is in a room."""
+
+        def strip(route):
+            reply = route.fetch()
+            body = reply.json()
+            hierarchy = body["hierarchy"]
+            # Such a home has no automations or helpers of its own for a room yet, which would make a card.
+            helpers = ("automation", "timer", "input_boolean")
+            platforms = ("group", "template", "min_max")
+            hierarchy["entities"] = {k: e for k, e in hierarchy["entities"].items() if e["domain"] not in helpers and e["platform"] not in platforms}
+            for kind in ["devices", "entities"]:
+                for item in hierarchy[kind].values():
+                    item["areaId"] = None
+            for area in hierarchy["areas"].values():
+                area["entityIds"] = []
+            hierarchy["unassignedEntityIds"] = list(hierarchy["entities"])
+            route.fulfill(response=reply, json=body)
+
+        page.route("**/api/hierarchy*", strip)
+
+    def test_a_house_before_devices_are_in_rooms(self):
+        for width in [390, 1360]:
+            with self.subTest(width=width):
+                page = self.open(width, before=self.without_rooms)
+                self.save_favourites(page, [])
+                page.reload()
+                expect(page.get_by_text("Press a star to keep something here.")).to_be_visible()
+                expect(page.get_by_role("heading", level=2, name="Lights", exact=True)).to_be_visible()
+                expect(page.get_by_role("heading", level=2, name="Media", exact=True)).to_be_visible()
+                expect(page.get_by_text(re.compile(r"^Not in a room"))).to_have_count(0)
+                expect(page.locator("[data-room]")).to_have_count(0)
+                expect(page.get_by_text(re.compile(r"^\d+ devices aren't in a room yet\. Taxis can suggest a room for \d+ of them\.$"))).to_be_visible()
+                self.assertTrue(page.evaluate(FITS))
+                page.screenshot(path=str(screenshot_dir() / f"control-no-rooms-{width}.png"))
+                page.get_by_role("link", name="Put them in rooms").click()
+                expect(page.get_by_role("region", name="Unassigned items")).to_be_visible()
+                expect(page.get_by_role("button", name=re.compile("^Assign|^Suggested|Use ")).first).to_be_visible()
+                page.screenshot(path=str(screenshot_dir() / f"control-no-rooms-target-{width}.png"))
+
+    def test_with_room_cards_what_is_loose_stays_closed_below_them(self):
+        page = self.open(390)
+        expect(self.lights(page, "Kitchen")).to_be_enabled()
+        summary = page.get_by_text(re.compile(r"^Not in a room \(\d+\)$"))
+        expect(summary).to_be_visible()
+        expect(page.get_by_text("Taxis can suggest a room")).to_have_count(0)
+        expect(page.get_by_role("link", name="Put them in rooms")).to_have_count(0)
+        summary.click()
+        expect(page.locator("details h2").first).to_be_visible()
+
+    def test_the_room_page_says_who_is_in_charge_and_when_it_is_old(self):
+        for width in [390, 1360]:
+            with self.subTest(width=width):
+                page = self.open(width, "/#control/kitchen")
+                expect(page.get_by_text("Taxis runs this room.")).to_be_visible()
+                page.get_by_role("button", name="Pause Kitchen automation").click()
+                expect(page.get_by_text("Taxis is waiting until you resume.")).to_be_visible()
+                page.get_by_role("button", name="Resume Kitchen automation").click()
+                expect(page.get_by_text("Taxis runs this room.")).to_be_visible()
+                page.screenshot(path=str(screenshot_dir() / f"control-room-explained-{width}.png"))
+
+                page.goto(BASE + "/#control")
+                manual = page.locator("[data-room]", has_text="Manual").first
+                room = manual.get_by_role("heading").inner_text()
+                manual.get_by_role("link").click()
+                expect(page.get_by_text("Nothing automatic runs here.")).to_be_visible()
+                expect(page.get_by_role("link", name="Set up this room")).to_have_count(1)
+                page.screenshot(path=str(screenshot_dir() / f"control-room-manual-{width}.png"))
+
+                calls = []
+
+                def cut(route):
+                    calls.append(1)
+                    if len(calls) == 1:
+                        route.fulfill(status=200, content_type="text/event-stream", body='event: snapshot\ndata: {"states":{}}\n\n')
+                    else:
+                        route.fulfill(status=503, body="no")
+
+                heading = page.get_by_role("heading", level=1, name=room, exact=True)
+                before = heading.bounding_box()
+                page.route("**/api/live", cut)
+                page.reload()
+                expect(page.get_by_text(re.compile(r"^Reconnecting\. What you see is from "))).to_be_visible()
+                self.assertEqual(heading.bounding_box()["y"], before["y"], "nothing moves for the notice")
+                self.assertTrue(page.evaluate(FITS))
+                page.screenshot(path=str(screenshot_dir() / f"control-room-stale-{width}.png"))
+
     def test_keyboard_only_through_a_room(self):
         page = self.open(1360)
         self.set_room(page, "Kitchen", False)
