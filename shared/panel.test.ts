@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+
+import { buildHierarchy, type RawRegistry } from "../server/model/hierarchy.ts";
+import { EMPTY_INVENTORY } from "./inventory.ts";
+import type { LiveStates } from "./live.ts";
+import { DEFAULT_NAMING, houseGroupId } from "./naming.ts";
+import { buildPanel, houseSummary, roomSummary, type PanelRoom } from "./panel.ts";
+import { EMPTY_PARAMETERS } from "./parameters.ts";
+
+type Spec = { area?: string; state?: string; cls?: string; platform?: string; name?: string; members?: string[]; hidden?: boolean; diagnostic?: boolean };
+
+function home(specs: Record<string, Spec>) {
+  const raw = {
+    config: { location_name: "Home", version: "1" },
+    floors: [{ floor_id: "ground", name: "Ground", level: 0 }],
+    areas: [
+      { area_id: "kitchen", name: "Kitchen", floor_id: "ground" },
+      { area_id: "hall", name: "Hall" },
+      { area_id: "empty", name: "Empty" },
+    ],
+    devices: [],
+    entities: Object.entries(specs).map(([entity_id, s]) => ({
+      entity_id,
+      platform: s.platform ?? "demo",
+      area_id: s.area ?? null,
+      hidden_by: s.hidden ? "user" : null,
+      entity_category: s.diagnostic ? "diagnostic" : null,
+    })),
+    labels: [],
+    categories: { automation: [], script: [], scene: [], helpers: [] },
+    states: Object.entries(specs).map(([entity_id, s]) => ({
+      entity_id,
+      state: s.state ?? "off",
+      attributes: { device_class: s.cls, friendly_name: s.name, ...(s.members ? { entity_id: s.members } : {}) },
+    })),
+  } as unknown as RawRegistry;
+  return buildHierarchy(raw, "2026-12-27T00:00:00Z");
+}
+
+const k = "kitchen";
+const SPECS: Record<string, Spec> = {
+  "light.kitchen_ceiling": { area: k, name: "Kitchen ceiling" },
+  "light.kitchen_counter": { area: k, name: "Kitchenette counter" },
+  "light.kitchen_pair": { area: k, platform: "group", members: ["light.kitchen_ceiling", "light.kitchen_counter"] },
+  "light.kitchen_all": { area: k, platform: "group", members: ["light.kitchen_ceiling"] },
+  "light.kitchen_hidden": { area: k, hidden: true },
+  "light.kitchen_setting": { area: k, diagnostic: true },
+  "sensor.kitchen_t1": { area: k, cls: "temperature", state: "20" },
+  "sensor.kitchen_t2": { area: k, cls: "temperature", state: "unavailable" },
+  "sensor.kitchen_t3": { area: k, cls: "temperature", state: "23" },
+  "binary_sensor.kitchen_window": { area: k, cls: "window", state: "on" },
+  "binary_sensor.kitchen_smoke": { area: k, cls: "smoke" },
+  "binary_sensor.kitchen_occupied": { area: k, platform: "template", state: "unknown" },
+  "input_boolean.kitchen_paused": { area: k },
+  "timer.kitchen_override": { area: k, state: "idle" },
+  "lock.kitchen_door": { area: k, state: "unlocked" },
+  "automation.kitchen_motion_lights_taxis": { name: "Kitchen – Motion lights (Taxis)", state: "on" },
+  "automation.mine": { area: k, state: "on" },
+  [houseGroupId(DEFAULT_NAMING)]: { platform: "group", members: ["light.kitchen_ceiling"] },
+  "light.porch": { state: "on" },
+  "input_boolean.taxis_away": {},
+  "person.ann": { state: "home" },
+  "sensor.remote_battery": { cls: "battery", state: "7", diagnostic: true },
+};
+
+const panel = buildPanel(home(SPECS), EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, ["light.porch", "light.gone", "light.kitchen_ceiling"]);
+const kitchen = panel.rooms[0];
+const states = (over: Record<string, string> = {}): LiveStates =>
+  Object.fromEntries(
+    Object.entries(SPECS).map(([id, s]) => [id, { s: over[id] ?? s.state ?? "off", a: id === "light.kitchen_ceiling" ? { brightness: 128 } : {}, c: 0 }]),
+  );
+const ids = (list: PanelRoom["lights"]) => list.map((c) => c.entityId);
+
+describe("control panel model", () => {
+  it("builds rooms without hidden, diagnostic or Taxis entities, and leaves empty rooms out", () => {
+    expect(panel.rooms.map((r) => r.areaId)).toEqual(["kitchen"]);
+    expect(panel.floors).toEqual([{ id: "ground", name: "Ground" }]);
+    expect(ids(kitchen.lights)).toEqual(["light.kitchen_ceiling", "light.kitchen_counter"]);
+    expect(kitchen.lights.map((l) => l.name)).toEqual(["Ceiling", "Kitchenette counter"]);
+    expect(kitchen.lightGroup).toBe("light.kitchen_all");
+    expect(kitchen.switches).toEqual([]);
+    expect(kitchen.readings).toMatchObject({
+      openings: ["binary_sensor.kitchen_window"],
+      alerts: ["binary_sensor.kitchen_smoke"],
+      occupied: "binary_sensor.kitchen_occupied",
+    });
+    expect([kitchen.pause, kitchen.override]).toEqual(["input_boolean.kitchen_paused", "timer.kitchen_override"]);
+    expect(kitchen.automations.map((a) => [a.entityId, a.taxis])).toEqual([
+      ["automation.mine", false],
+      ["automation.kitchen_motion_lights_taxis", true],
+    ]);
+  });
+
+  it("fills the house, the favourites in order and what is in no area", () => {
+    expect(panel.house).toEqual({
+      people: ["person.ann"],
+      modes: [{ key: "away", entityId: "input_boolean.taxis_away" }],
+      alarms: [],
+      batteries: ["sensor.remote_battery"],
+      alerts: [],
+    });
+    expect(panel.favourites.map((f) => f.entityId)).toEqual(["light.porch", "light.kitchen_ceiling"]);
+    expect(ids(panel.unplaced)).toEqual(["light.porch"]);
+  });
+
+  it("uses the canonical thermometer when there is one", () => {
+    const h = home({ ...SPECS, "sensor.kitchen_temperature": { area: k, cls: "temperature", platform: "min_max", state: "19" } });
+    const room = buildPanel(h, EMPTY_INVENTORY, DEFAULT_NAMING, EMPTY_PARAMETERS, []).rooms[0];
+    expect(room.readings.temperature).toEqual(["sensor.kitchen_temperature"]);
+  });
+
+  it("summarises a room and the house, never counting unavailable as on or open", () => {
+    expect(roomSummary(kitchen, states({ "light.kitchen_ceiling": "on", "light.kitchen_counter": "unavailable" }))).toEqual({
+      temperature: 21.5,
+      humidity: null,
+      occupied: null,
+      lightsOn: 1,
+      lightsTotal: 2,
+      brightness: 50,
+      open: ["binary_sensor.kitchen_window"],
+      playing: [],
+      heating: false,
+      alerts: [],
+      automation: "automatic",
+      overrideEndsAt: null,
+    });
+    expect(houseSummary(panel, states({ "binary_sensor.kitchen_window": "unavailable" }))).toEqual({
+      home: ["person.ann"],
+      lightsOn: ["light.porch"],
+      open: [],
+      unlocked: ["lock.kitchen_door"],
+      alerts: [],
+      lowBatteries: ["sensor.remote_battery"],
+    });
+  });
+
+  it("says who is in charge: paused, by hand, automatic, your own, manual", () => {
+    const line = (over: Record<string, string>) => roomSummary(kitchen, states(over)).automation;
+    const mine = "automation.kitchen_motion_lights_taxis";
+    expect(line({ "input_boolean.kitchen_paused": "on", "timer.kitchen_override": "active" })).toBe("paused");
+    expect(line({ "timer.kitchen_override": "active" })).toBe("by-hand");
+    expect(line({})).toBe("automatic");
+    expect(line({ [mine]: "off" })).toBe("your-own");
+    expect(line({ [mine]: "off", "automation.mine": "off" })).toBe("manual");
+    const timed = states({ "timer.kitchen_override": "active" });
+    timed["timer.kitchen_override"].a.finishes_at = "2026-12-27T10:00:00+00:00";
+    expect(roomSummary(kitchen, timed).overrideEndsAt).toBe(Date.parse("2026-12-27T10:00:00Z"));
+  });
+});

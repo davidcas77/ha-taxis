@@ -181,6 +181,21 @@ export function assertWriteCommand(type: string, payload: Record<string, unknown
   if (type === "schedule/create" || type === "schedule/update") assertScheduleWrite(type, payload);
 }
 
+// Subscriptions have their own list: they keep sending until they are ended, so
+// they go through subscribe(), never command(). Only the live states use it.
+export const SUBSCRIBE_COMMANDS = new Set(["subscribe_entities"]);
+const SUBSCRIBED_ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+export function assertSubscribeCommand(type: string, payload: Record<string, unknown> = {}): void {
+  if (!SUBSCRIBE_COMMANDS.has(type)) throw new Error(`Refusing to subscribe to "${type}" on Home Assistant: it isn't a subscription Taxis makes.`);
+  const ids = payload.entity_ids;
+  if (
+    Reflect.ownKeys(payload).some((k) => k !== "entity_ids") ||
+    (ids !== undefined && (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && SUBSCRIBED_ENTITY_ID.test(id))))
+  )
+    throw new Error(`Refusing to send "${type}" with anything but a list of entity ids.`);
+}
+
 // The subset of the WebSocket API this client uses, so tests can pass a fake.
 export interface SocketLike {
   readyState: number;
@@ -206,7 +221,10 @@ type Incoming = {
   result?: unknown;
   error?: { code?: string; message?: string };
   message?: string;
+  event?: unknown;
 };
+
+type Subscription = { onEvent: (event: unknown) => void; onClose: () => void };
 
 // One physical connection. Commands are tracked per connection, so a late
 // close event from an old socket can never fail commands sent on a new one.
@@ -215,6 +233,7 @@ type Connection = {
   ready: Promise<void>;
   authed: boolean;
   pending: Map<number, Pending>;
+  subs: Map<number, Subscription>;
 };
 
 const OPEN = 1;
@@ -261,7 +280,7 @@ export class HaSocket {
   }
 
   private open(socket: SocketLike): Connection {
-    const conn: Connection = { socket, ready: Promise.resolve(), authed: false, pending: new Map() };
+    const conn: Connection = { socket, ready: Promise.resolve(), authed: false, pending: new Map(), subs: new Map() };
     conn.ready = new Promise<void>((resolve, reject) => {
       let settled = false;
       const fail = (err: Error) => {
@@ -296,6 +315,8 @@ export class HaSocket {
           this.authFailure = { at: this.now(), error: err };
           fail(err);
           socket.close();
+        } else if (msg.type === "event" && typeof msg.id === "number") {
+          conn.subs.get(msg.id)?.onEvent(msg.event);
         } else if (msg.type === "result" && typeof msg.id === "number") {
           const p = conn.pending.get(msg.id);
           if (!p) return;
@@ -313,6 +334,10 @@ export class HaSocket {
         clearTimeout(timer);
         fail(new Error("Home Assistant closed the connection before it was ready."));
         this.forget(conn);
+        // A subscription still waiting for its result fails through subscribe() instead.
+        const dropped = [...conn.subs].filter(([id]) => !conn.pending.has(id));
+        conn.subs.clear();
+        for (const [, s] of dropped) s.onClose();
         for (const p of conn.pending.values()) {
           clearTimeout(p.timer);
           p.reject(new Error("The connection to Home Assistant closed."));
@@ -342,7 +367,31 @@ export class HaSocket {
     return this.send<T>(type, payload);
   }
 
-  private async send<T>(type: string, payload: Record<string, unknown>): Promise<T> {
+  /**
+   * Starts one subscription and resolves with what ends it. Events may arrive
+   * before this resolves. onClose is called once if the connection drops.
+   */
+  async subscribe(type: string, payload: Record<string, unknown>, onEvent: (event: unknown) => void, onClose: () => void): Promise<() => void> {
+    assertSubscribeCommand(type, payload);
+    let conn: Connection | undefined;
+    let id = 0;
+    try {
+      await this.send(type, payload, (c, sent) => {
+        conn = c;
+        id = sent;
+        c.subs.set(sent, { onEvent, onClose });
+      });
+    } catch (e) {
+      conn?.subs.delete(id);
+      throw e;
+    }
+    return () => {
+      if (!conn?.subs.delete(id) || conn.socket.readyState !== OPEN) return;
+      conn.socket.send(JSON.stringify({ id: this.nextId++, type: "unsubscribe_events", subscription: id }));
+    };
+  }
+
+  private async send<T>(type: string, payload: Record<string, unknown>, sending?: (conn: Connection, id: number) => void): Promise<T> {
     await this.connect();
     const conn = this.conn;
     if (!conn || conn.socket.readyState !== OPEN) throw new Error("The connection to Home Assistant closed.");
@@ -350,6 +399,7 @@ export class HaSocket {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         conn.pending.delete(id);
+        conn.subs.delete(id);
         reject(new Error(`Home Assistant did not answer "${type}" within ${this.timeoutMs / 1000}s.`));
         // A connection that stops answering may be half-open: drop it so the
         // next request starts a fresh one instead of waiting again.
@@ -357,6 +407,7 @@ export class HaSocket {
         conn.socket.close();
       }, this.timeoutMs);
       conn.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
+      sending?.(conn, id);
       conn.socket.send(JSON.stringify({ ...payload, id, type }));
     });
   }

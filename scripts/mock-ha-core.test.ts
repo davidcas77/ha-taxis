@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildMockRegistry, containsEntityId, handleMock, handleMockRest, withButtonDemo, withSmartDemo } from "./mock-ha-core.ts";
+import { buildMockRegistry, containsEntityId, handleMock, handleMockRest, mockEntitySubscription, withButtonDemo, withSmartDemo } from "./mock-ha-core.ts";
 import { discoverButtons } from "../server/buttons/discovery.ts";
 import { buildHierarchy, type RawConfigEntry } from "../server/model/hierarchy.ts";
 import { diagnose } from "../shared/entity-diagnosis.ts";
@@ -519,5 +519,23 @@ describe("button demo", () => {
     const hit = mqtt.gestures.filter((g) => mqtt.existing[g.key].some((a) => a.id === "demo_mqtt_ui"));
     expect(hit.map((g) => g.trigger.subtype)).toEqual(["1"]);
     expect(hit[0].trigger.type).toBe("remote_button_short_press");
+  });
+});
+
+describe("subscribe_entities", () => {
+  it("sends every wanted state first, then only what changed", () => {
+    const home = buildMockRegistry();
+    const [one, two] = home.states;
+    const sub = mockEntitySubscription(home, [one.entity_id, two.entity_id], () => 5000);
+    expect(Object.keys(sub.next()!.a!)).toEqual([one.entity_id, two.entity_id]);
+    expect(sub.next()).toBeNull();
+    one.state = "changed";
+    two.attributes = { added: 1 } as object as typeof two.attributes;
+    const event = sub.next()!;
+    expect(event.c![one.entity_id]["+"]).toEqual({ s: "changed", lc: 5 });
+    expect(event.c![two.entity_id]["+"]).toEqual({ lu: 5, a: { added: 1 } });
+    expect(event.c![two.entity_id]["-"]!.a).toContain("friendly_name");
+    home.states.splice(0, 1);
+    expect(sub.next()).toEqual({ r: [one.entity_id] });
   });
 });

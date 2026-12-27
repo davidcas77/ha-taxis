@@ -454,3 +454,105 @@ describe("allowlists for renames", () => {
     expect(error).toMatchObject({ message: "No config found.", code: "config_not_found" });
   });
 });
+
+describe("subscriptions", () => {
+  // Events are pushed by hand; `first` arrives before the result.
+  function subscribingHa(first?: unknown, answer = true) {
+    const fake = fakeHa();
+    let sock!: SocketLike;
+    const factory = () => {
+      sock = fake.factory();
+      const send = sock.send.bind(sock);
+      sock.send = (data) => {
+        const msg = JSON.parse(data) as { id: number; type: string };
+        if (msg.type !== "subscribe_entities") return send(data);
+        fake.sent.push(msg);
+        queueMicrotask(() => {
+          if (first) sock.onmessage?.({ data: JSON.stringify({ id: msg.id, type: "event", event: first }) });
+          if (answer) sock.onmessage?.({ data: JSON.stringify({ id: msg.id, type: "result", success: true, result: null }) });
+          else sock.close();
+        });
+      };
+      return sock;
+    };
+    const push = (id: number, event: unknown) => sock.onmessage?.({ data: JSON.stringify({ id, type: "event", event }) });
+    return { factory, sent: fake.sent, push, drop: () => sock.close() };
+  }
+
+  it("subscribes only to entity states, with nothing but entity ids", async () => {
+    const ha = subscribingHa();
+    const client = new HaSocket("ws://x", "good", ha.factory);
+    for (const type of ["subscribe_events", "call_service", "get_states"])
+      await expect(
+        client.subscribe(
+          type,
+          {},
+          () => {},
+          () => {},
+        ),
+      ).rejects.toThrow(/subscription Taxis makes/);
+    for (const payload of [{ event_type: "x" }, { entity_ids: "light.a" }, { entity_ids: ["light"] }, { entity_ids: [1] }])
+      await expect(
+        client.subscribe(
+          "subscribe_entities",
+          payload,
+          () => {},
+          () => {},
+        ),
+      ).rejects.toThrow(/entity ids/);
+    expect(ha.sent).toEqual([]);
+    await expect(client.command("subscribe_entities")).rejects.toThrow(/isn.t a read/);
+    await expect(client.write("subscribe_entities")).rejects.toThrow(/doesn't make that change/);
+  });
+
+  it("passes events on, also one before the result, until unsubscribed", async () => {
+    const ha = subscribingHa("early");
+    const client = new HaSocket("ws://x", "good", ha.factory);
+    const heard: unknown[] = [];
+    let closed = 0;
+    const end = await client.subscribe(
+      "subscribe_entities",
+      { entity_ids: ["light.a"] },
+      (e) => heard.push(e),
+      () => closed++,
+    );
+    const id = ha.sent.at(-1)!.id as number;
+    ha.push(id, "later");
+    end();
+    end();
+    ha.push(id, "after");
+    expect(heard).toEqual(["early", "later"]);
+    expect(ha.sent.filter((m) => m.type === "unsubscribe_events")).toEqual([{ id: id + 1, type: "unsubscribe_events", subscription: id }]);
+    ha.drop();
+    expect(closed).toBe(0);
+  });
+
+  it("says once that the connection dropped, and only for a subscription that started", async () => {
+    const ha = subscribingHa();
+    const client = new HaSocket("ws://x", "good", ha.factory);
+    let closed = 0;
+    const end = await client.subscribe(
+      "subscribe_entities",
+      {},
+      () => {},
+      () => closed++,
+    );
+    ha.drop();
+    ha.drop();
+    end();
+    expect(closed).toBe(1);
+    expect(ha.sent.some((m) => m.type === "unsubscribe_events")).toBe(false);
+
+    const failing = subscribingHa(undefined, false);
+    let other = 0;
+    await expect(
+      new HaSocket("ws://x", "good", failing.factory).subscribe(
+        "subscribe_entities",
+        {},
+        () => {},
+        () => other++,
+      ),
+    ).rejects.toThrow(/closed/);
+    expect(other).toBe(0);
+  });
+});

@@ -5,7 +5,17 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_NAMING } from "../shared/naming.ts";
 import { buildMockRegistry } from "../scripts/mock-ha-core.ts";
 import { buildHierarchy } from "./model/hierarchy.ts";
-import { checkAreaCodes, settingsStore, validateGroups, validateInventory, validateNaming, validateNamingIgnores, validateParameters } from "./settings.ts";
+import { testStore } from "./ai/test-store.ts";
+import {
+  checkAreaCodes,
+  settingsStore,
+  validateGroups,
+  validateInventory,
+  validateNaming,
+  validateNamingIgnores,
+  validatePanel,
+  validateParameters,
+} from "./settings.ts";
 
 const base = { idPattern: DEFAULT_NAMING.idPattern, namePattern: DEFAULT_NAMING.namePattern };
 
@@ -773,5 +783,24 @@ describe("area recipe preferences", () => {
       ok: true,
       value: { entities: {}, areas: { garden: { recipePreferences: { occupancy: true } } } },
     });
+  });
+});
+
+describe("panel favourites", () => {
+  it("keeps the order, drops repeats and refuses what isn't 60 entity ids at most", () => {
+    expect(validatePanel({ favourites: ["scene.b", "light.a", "scene.b"] })).toEqual({ ok: true, value: { favourites: ["scene.b", "light.a"] } });
+    for (const bad of [null, {}, { favourites: "light.a" }, { favourites: ["Light"] }, { favourites: Array.from({ length: 61 }, (_, i) => `light.a${i}`) }])
+      expect(validatePanel(bad).ok).toBe(false);
+  });
+
+  it("stores them, and reads a damaged row as none", () => {
+    const { store, close } = testStore();
+    const settings = settingsStore(store.db);
+    expect(settings.panel()).toEqual({ favourites: [] });
+    settings.savePanel({ favourites: ["light.gone"] });
+    expect(settings.panel()).toEqual({ favourites: ["light.gone"] });
+    store.db.prepare("UPDATE settings SET value = 'x' WHERE key = 'panel'").run();
+    expect(settings.panel()).toEqual({ favourites: [] });
+    close();
   });
 });

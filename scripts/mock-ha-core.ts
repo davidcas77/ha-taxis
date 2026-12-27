@@ -3,6 +3,7 @@
 // Taxis uses and applies the registry edits it sends, keeping the same shapes
 // and ids Home Assistant would.
 
+import type { EntitiesEvent } from "../shared/live.ts";
 import { isFloorPlanLinkHistoryPath } from "../server/ha/floor-plan-link-history.ts";
 import { isRoomWalkthroughHistoryPath } from "../server/ha/room-walkthrough-history.ts";
 import type { RawCategory, RawRegistry, RawState } from "../server/model/hierarchy.ts";
@@ -680,6 +681,54 @@ function entitiesMentioning(home: Partial<MockHome> & RawRegistry, domain: strin
     if (own) out.push(own);
   }
   return out;
+}
+
+// subscribe_entities: each call of next() gives the event for what has changed
+// since the last one (the first holds every state), or null. It compares the
+// states, so whatever changed them is noticed.
+export function mockEntitySubscription(reg: MockHome | RawRegistry, entityIds?: readonly string[], now: () => number = Date.now) {
+  // Like Home Assistant, an empty list means every entity.
+  const wanted = entityIds?.length ? new Set(entityIds) : null;
+  const sent = new Map<string, { s: string; a: Record<string, unknown>; lc: number }>();
+  let started = false;
+  return {
+    next(): EntitiesEvent | null {
+      const add: NonNullable<EntitiesEvent["a"]> = {};
+      const change: NonNullable<EntitiesEvent["c"]> = {};
+      const seen = new Set<string>();
+      for (const st of reg.states) {
+        if (wanted && !wanted.has(st.entity_id)) continue;
+        seen.add(st.entity_id);
+        const s = String(st.state);
+        const a = structuredClone((st.attributes ?? {}) as Record<string, unknown>);
+        const before = sent.get(st.entity_id);
+        if (!before) {
+          const lc = (Date.parse(st.last_changed ?? "") || now()) / 1000;
+          add[st.entity_id] = { s, a, lc };
+          sent.set(st.entity_id, { s, a, lc });
+          continue;
+        }
+        const set = Object.fromEntries(Object.entries(a).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before.a[k])));
+        const gone = Object.keys(before.a).filter((k) => !(k in a));
+        if (s === before.s && !gone.length && !Object.keys(set).length) continue;
+        const time = now() / 1000;
+        change[st.entity_id] = {
+          "+": { ...(s === before.s ? { lu: time } : { s, lc: time }), ...(Object.keys(set).length ? { a: set } : {}) },
+          ...(gone.length ? { "-": { a: gone } } : {}),
+        };
+        sent.set(st.entity_id, { s, a, lc: s === before.s ? before.lc : time });
+      }
+      const removed = [...sent.keys()].filter((id) => !seen.has(id));
+      for (const id of removed) sent.delete(id);
+      const event: EntitiesEvent = {
+        ...(Object.keys(add).length || !started ? { a: add } : {}),
+        ...(Object.keys(change).length ? { c: change } : {}),
+        ...(removed.length ? { r: removed } : {}),
+      };
+      started = true;
+      return Object.keys(event).length ? event : null;
+    },
+  };
 }
 
 // One command, answered (and for writes, applied) like Home Assistant would.

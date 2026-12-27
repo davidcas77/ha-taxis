@@ -22,6 +22,7 @@ import type { NightRouteHistoryRequest, NightRouteHistoryResponse } from "../../
 import type { NightRouteReviewRequest, NightRouteReviewResponse } from "../../shared/night-route-review.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
+import type { PanelSettings, PanelSettingsResponse } from "../../shared/panel.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
 import type { RecipesResponse } from "../../shared/recipes.ts";
 import type { HomeMotionLightResponse, RoomMotionLightHours, RoomMotionLightResponse } from "../../shared/room-motion-light.ts";
@@ -202,6 +203,8 @@ export const api = {
   saveNaming: (naming: NamingSettings) => call<NamingResponse>("api/settings/naming", { method: "PUT", body: JSON.stringify(naming) }),
   namingIgnores: () => call<NamingIgnoresResponse>("api/settings/naming-ignores"),
   saveNamingIgnores: (ignores: NamingIgnores) => call<NamingIgnoresResponse>("api/settings/naming-ignores", { method: "PUT", body: JSON.stringify(ignores) }),
+  panelSettings: () => call<PanelSettingsResponse>("api/settings/panel"),
+  savePanelSettings: (panel: PanelSettings) => call<PanelSettingsResponse>("api/settings/panel", { method: "PUT", body: JSON.stringify(panel) }),
   groups: () => call<GroupsResponse>("api/settings/groups"),
   saveGroups: (groups: GroupSettings) => call<GroupsResponse>("api/settings/groups", { method: "PUT", body: JSON.stringify(groups) }),
   inventory: () => call<InventoryResponse>("api/settings/inventory"),
