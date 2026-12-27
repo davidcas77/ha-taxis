@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildMockRegistry, containsEntityId, handleMock, handleMockRest, withButtonDemo, withSmartDemo } from "./mock-ha-core.ts";
+import { buildMockRegistry, containsEntityId, handleMock, handleMockRest, mockEntitySubscription, withButtonDemo, withSmartDemo } from "./mock-ha-core.ts";
 import { discoverButtons } from "../server/buttons/discovery.ts";
 import { buildHierarchy, type RawConfigEntry } from "../server/model/hierarchy.ts";
 import { diagnose } from "../shared/entity-diagnosis.ts";
@@ -545,5 +545,23 @@ describe("call_service for the panel's controls", () => {
     expect(light).toMatchObject({ state: "on", attributes: { brightness_pct: 40 } });
     call("turn_off");
     expect(light.state).toBe("off");
+  });
+});
+
+describe("subscribe_entities", () => {
+  it("sends every wanted state first, then only what changed", () => {
+    const home = buildMockRegistry();
+    const [one, two] = home.states;
+    const sub = mockEntitySubscription(home, [one.entity_id, two.entity_id], () => 5000);
+    expect(Object.keys(sub.next()!.a!)).toEqual([one.entity_id, two.entity_id]);
+    expect(sub.next()).toBeNull();
+    one.state = "changed";
+    two.attributes = { added: 1 } as object as typeof two.attributes;
+    const event = sub.next()!;
+    expect(event.c![one.entity_id]["+"]).toEqual({ s: "changed", lc: 5 });
+    expect(event.c![two.entity_id]["+"]).toEqual({ lu: 5, a: { added: 1 } });
+    expect(event.c![two.entity_id]["-"]!.a).toContain("friendly_name");
+    home.states.splice(0, 1);
+    expect(sub.next()).toEqual({ r: [one.entity_id] });
   });
 });
