@@ -227,6 +227,8 @@ export const api = {
   aiUsage: () => call<AiUsageResponse>("api/ai/usage"),
   // What Home Assistant holds that recipes need: blueprints, their automations, timers.
   recipesState: (refresh = false) => call<RecipesResponse>(`api/recipes/state${refresh ? "?refresh=1" : ""}`),
+  // The same, with what each automation controls: the control panel's.
+  recipesControls: () => call<RecipesResponse>("api/recipes/state?controls=1"),
   helperConsumers: (entityId: string, refresh = false) =>
     call<HelperConsumersResponse>(`api/health/helper-consumers/${encodeURIComponent(entityId)}${refresh ? "?refresh=1" : ""}`),
   roomLightControllers: (areaId: string) => call<RoomLightControllersResponse>(`api/health/room-light-controllers?area=${encodeURIComponent(areaId)}`),

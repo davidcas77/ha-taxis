@@ -27,7 +27,7 @@ export function ControlPage({ h, areaId }: { h: Hierarchy; areaId: string | null
   const [controls, setControls] = useState<Record<string, string[]> | null>(null);
   useEffect(() => {
     let current = true;
-    void api.recipesState().then((answer) => {
+    void api.recipesControls().then((answer) => {
       if (current && answer.ok && answer.controls) setControls(answer.controls);
     });
     return () => void (current = false);

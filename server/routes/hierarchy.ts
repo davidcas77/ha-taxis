@@ -51,22 +51,24 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
         canonicalLightGroups(read.live, settings.naming()),
         areaThermostats(read.live),
       );
-      // For the control panel. Failing here leaves the recipes' answer as it is.
+      // For the control panel only, which asks: every config takes a while to read.
+      // Failing here leaves the recipes' answer as it is.
       let controls: Record<string, string[]> | undefined;
-      try {
-        // Configs only: no dashboard is asked for. What other pages read is reused.
-        const snap = await snapshot({ ha: { command: async <T>() => null as T }, rest: reader.configs.view(refresh) }, read.raw.states, read.raw.entities);
-        controls = automationControls({
-          snapshot: healthSnapshot(read.raw, read.live, snap, null),
-          inventory: settings.inventory(),
-          naming: settings.naming(),
-          parameters: settings.parameters(),
-          changes: [],
-          now: ctx.clock(),
-        });
-      } catch (e) {
-        logger.warn(`Working out what the automations control failed: ${ctx.errorText(e)}`);
-      }
+      if (c.req.query("controls") === "1")
+        try {
+          // Configs only: no dashboard is asked for. What other pages read is reused.
+          const snap = await snapshot({ ha: { command: async <T>() => null as T }, rest: reader.configs.view(refresh) }, read.raw.states, read.raw.entities);
+          controls = automationControls({
+            snapshot: healthSnapshot(read.raw, read.live, snap, null),
+            inventory: settings.inventory(),
+            naming: settings.naming(),
+            parameters: settings.parameters(),
+            changes: [],
+            now: ctx.clock(),
+          });
+        } catch (e) {
+          logger.warn(`Working out what the automations control failed: ${ctx.errorText(e)}`);
+        }
       return c.json<RecipesResponse>({ ok: true, installed, controls, fetchedAt: read.live.fetchedAt });
     } catch (e) {
       const message = ctx.errorText(e);
