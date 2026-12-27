@@ -197,6 +197,7 @@ export function buildHierarchy(raw: RawRegistry, fetchedAt: string): Hierarchy {
       deviceClass,
       deviceClassOverride: text(reg?.device_class),
       state: st ? String(st.state) : null,
+      ...(domain === "automation" ? { automationId: text(reg?.unique_id) ?? text(st?.attributes?.id) } : {}),
       ...(domain === "timer" ? { timerDuration: parseDuration(st?.attributes?.duration) } : {}),
       unit: text(st?.attributes?.unit_of_measurement),
       icon: text(reg?.icon),

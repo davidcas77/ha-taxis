@@ -40,6 +40,9 @@ export type EntityItem = {
   // The class the user chose in the registry (null: the integration's own).
   deviceClassOverride: string | null;
   state: string | null;
+  // An automation's config id (what Home Assistant's editor knows it by). Its
+  // entity id comes from its name and needn't resemble it. Automations only.
+  automationId?: string | null;
   // Configured timer duration in seconds, when Home Assistant reports it.
   timerDuration?: number | null;
   unit: string | null;

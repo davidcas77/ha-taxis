@@ -334,10 +334,7 @@ export class HaSocket {
         clearTimeout(timer);
         fail(new Error("Home Assistant closed the connection before it was ready."));
         this.forget(conn);
-        // A subscription still waiting for its result fails through subscribe() instead.
-        const dropped = [...conn.subs].filter(([id]) => !conn.pending.has(id));
-        conn.subs.clear();
-        for (const [, s] of dropped) s.onClose();
+        this.dropSubscriptions(conn);
         for (const p of conn.pending.values()) {
           clearTimeout(p.timer);
           p.reject(new Error("The connection to Home Assistant closed."));
@@ -349,6 +346,13 @@ export class HaSocket {
     // as an unhandled rejection.
     conn.ready.catch(() => {});
     return conn;
+  }
+
+  private dropSubscriptions(conn: Connection) {
+    // A subscription still waiting for its result fails through subscribe() instead.
+    const dropped = [...conn.subs].filter(([id]) => !conn.pending.has(id));
+    conn.subs.clear();
+    for (const [, s] of dropped) s.onClose();
   }
 
   private forget(conn: Connection) {
@@ -405,6 +409,8 @@ export class HaSocket {
         // next request starts a fresh one instead of waiting again.
         this.forget(conn);
         conn.socket.close();
+        // A half-open socket may take long to report the close.
+        this.dropSubscriptions(conn);
       }, this.timeoutMs);
       conn.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       sending?.(conn, id);

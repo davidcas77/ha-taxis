@@ -16,6 +16,7 @@ import type { HaSocket } from "../ha/socket.ts";
 
 export const LINGER_MS = 30_000;
 export const JOIN_MS = 100;
+export const CHECK_MS = 30_000;
 export const MAX_BACKOFF_MS = 30_000;
 
 export type LiveEvent = ({ type: "snapshot" } & LiveSnapshot) | ({ type: "delta" } & LiveDelta) | ({ type: "stale" } & LiveStale);
@@ -23,6 +24,9 @@ export type LiveListener = (event: LiveEvent) => void;
 
 export type LiveDeps = {
   subscribe: HaSocket["subscribe"];
+  // A small read. A half-open connection sends no events and no close, so this is
+  // what notices: its timeout drops the connection, which ends the subscription.
+  check: () => Promise<unknown>;
   // The entities to follow: those of the current hierarchy that aren't disabled.
   entityIds: () => Promise<string[]>;
   errorText: (e: unknown) => string;
@@ -48,6 +52,7 @@ export function liveStates(deps: LiveDeps) {
   let linger: unknown = null;
   let retry: unknown = null;
   let flush: unknown = null;
+  let alive: unknown = null;
 
   const emit = (event: LiveEvent) => {
     for (const l of listeners) l(event);
@@ -61,8 +66,8 @@ export function liveStates(deps: LiveDeps) {
     ready = false;
     states.clear();
     changed.clear();
-    for (const t of [retry, flush]) if (t !== null) clearTimer(t);
-    retry = flush = null;
+    for (const t of [retry, flush, alive]) if (t !== null) clearTimer(t);
+    retry = flush = alive = null;
   }
 
   function sendChanges() {
@@ -120,6 +125,14 @@ export function liveStates(deps: LiveDeps) {
     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
 
+  function keepChecking() {
+    alive = setTimer(() => {
+      // A failure shows as the subscription closing.
+      deps.check().catch(() => {});
+      keepChecking();
+    }, CHECK_MS);
+  }
+
   async function start(known?: string[]) {
     release();
     running = true;
@@ -141,7 +154,10 @@ export function liveStates(deps: LiveDeps) {
         },
       );
       if (mine !== generation) end();
-      else unsubscribe = end;
+      else {
+        unsubscribe = end;
+        keepChecking();
+      }
     } catch (e) {
       if (mine === generation) failed(deps.errorText(e));
     }

@@ -5,7 +5,7 @@ import { HOUSE_PAUSE_ID } from "./climate.ts";
 import { areaInventory, type Capability, type InventorySettings } from "./inventory.ts";
 import { areaCodes, floorCodes, houseGroupId, type NamingSettings } from "./naming.ts";
 import { resolveIn, type ParameterSettings } from "./parameters.ts";
-import { RECIPES, automationAlias, automationIdFor, runtimeIds } from "./recipes.ts";
+import { RECIPES, automationIdFor, runtimeIds } from "./recipes.ts";
 import { resolveSpaces, spaceIds } from "./spaces.ts";
 import type { AreaNode, EntityItem, Hierarchy } from "./types.ts";
 
@@ -195,13 +195,11 @@ export function buildPanel(
     out.pause = usable(ids.switch);
     out.override = usable(ids.override);
 
-    // A Taxis automation is told by its id or its name: the hierarchy holds
-    // neither the config id nor, for it, an area.
-    const native = new Set(RECIPES.map((r) => `automation.${automationIdFor(r.key, code)}`));
-    const aliases = new Set(RECIPES.map((r) => automationAlias(area.name, r.key)));
+    // A Taxis automation is told by its config id; it needs no area of its own.
+    const native = new Set<string>(RECIPES.map((r) => automationIdFor(r.key, code)));
     for (const e of Object.values(h.entities)) {
       if (e.domain !== "automation" || !shown(e)) continue;
-      const taxis = Boolean(code) && (native.has(e.entityId) || aliases.has(e.name));
+      const taxis = Boolean(code) && native.has(e.automationId ?? "");
       if (taxis || e.areaId === area.id) out.automations.push({ entityId: e.entityId, name: shortName(e.name, area.name), taxis });
     }
     out.automations.sort(byName);

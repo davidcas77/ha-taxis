@@ -107,6 +107,12 @@ describe("strict night route coverage", () => {
     });
   });
 
+  it("knows the proposal's automation by its config id when its name gave it another entity id", () => {
+    const { add, run } = fixture();
+    add("automation.hall_to_bedroom_taxis", null, "automation", "off", { id: "taxis_night_route_bedroom_strip" });
+    expect(run()).toMatchObject({ opaque: [], controllers: [{ entityId: "automation.hall_to_bedroom_taxis" }] });
+  });
+
   it("withholds complete coverage for nested unknown light groups, dynamic actions, and YAML rules without IDs", () => {
     const { add, run } = fixture([
       automation("group_runner", turnsOn({ entity_id: "light.outer" })),

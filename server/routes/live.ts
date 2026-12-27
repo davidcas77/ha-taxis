@@ -11,12 +11,13 @@ export const PING_MS = 20_000;
 // GET /api/live: the home's states as Server-Sent Events. Read-only. The page
 // uses EventSource, which sends no custom header; a page elsewhere can't read
 // the stream, since no CORS header lets it.
-export function liveRoutes(ctx: AppContext, ha: Pick<HaSocket, "subscribe"> | null, pingMs = PING_MS): Hono {
+export function liveRoutes(ctx: AppContext, ha: Pick<HaSocket, "subscribe" | "command"> | null, pingMs = PING_MS): Hono {
   const app = new Hono();
   const store =
     ha &&
     liveStates({
       subscribe: ha.subscribe.bind(ha),
+      check: () => ha.command("get_config"),
       entityIds: async () => {
         const { read } = await ctx.reader.read(false);
         return Object.values(read.live.entities)
@@ -32,6 +33,8 @@ export function liveRoutes(ctx: AppContext, ha: Pick<HaSocket, "subscribe"> | nu
   let open = 0;
 
   app.get("/live", (c) => {
+    // Another site's page can't read the stream, but mustn't hold one open either.
+    if (c.req.header("sec-fetch-site") === "cross-site") return c.json({ ok: false, error: "Open Taxis itself to follow the home." }, 403);
     if (!store) return c.json({ ok: false, error: ctx.notConfigured }, 503);
     if (open >= MAX_STREAMS) return c.json({ ok: false, error: "Too many pages are following the home. Close one and try again." }, 503);
     open += 1;

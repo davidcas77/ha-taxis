@@ -21,6 +21,7 @@ function setup(pingMs?: number) {
     liveRoutes(
       ctx,
       {
+        command: async <T>() => ({}) as T,
         subscribe: async (_type, payload, event) => {
           asked.push(payload);
           push = event;
@@ -52,6 +53,15 @@ describe("GET /api/live", () => {
     expect(text).toContain('event: snapshot\ndata: {"states":{"light.a":{"s":"on","a":{},"c":1000}}}');
     expect(asked).toEqual([{ entity_ids: ["light.a"] }]);
     await reader.cancel();
+  });
+
+  it("refuses a page on another site", async () => {
+    const { app, asked } = setup();
+    expect((await app.request("/api/live", { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+    expect(asked).toEqual([]);
+    const own = await app.request("/api/live", { headers: { "Sec-Fetch-Site": "same-origin" } });
+    expect(own.status).toBe(200);
+    await own.body!.cancel();
   });
 
   it("allows 20 streams and frees one when a page leaves", async () => {

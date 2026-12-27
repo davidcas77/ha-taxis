@@ -194,7 +194,7 @@ export function reviewNightRoute(input: HealthInput, request: NightRouteReviewRe
     const { domain, entityId, name } = item;
     if (known.has(entityId) || (domain !== "automation" && domain !== "script" && domain !== "scene")) continue;
     const info = row({ id: entityId, entityId, name }, domain);
-    (entityId === `automation.${automationId}` ? controllers : opaque).push(info);
+    (item.automationId === automationId || entityId === `automation.${automationId}` ? controllers : opaque).push(info);
   }
   const sorted = (items: NightRouteController[]) => items.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).slice(0, 30);
   const issues = nightRouteSignalIssues(c.h, request, input.now);
