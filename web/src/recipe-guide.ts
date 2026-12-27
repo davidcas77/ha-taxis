@@ -242,7 +242,7 @@ export const RECIPE_GUIDE: Record<RecipeKey, RecipeGuide> = {
       "After it has been empty for the selected time, away mode turns on unless guest mode is on; it can optionally end on return.",
     ],
     flow: [
-      "Areas contribute to occupancy; people also contribute in the legacy scope.",
+      "Areas set occupancy; the legacy scope adds people.",
       "The selected scope stays unoccupied for the delay.",
       "Away mode starts unless guest mode prevents it.",
       "On return, away mode can optionally turn off.",
