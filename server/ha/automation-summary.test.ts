@@ -282,7 +282,7 @@ describe("nothing left out without a word", () => {
     const onlyIf = (condition: unknown) => says({ triggers: [motion], conditions: [condition], actions: [lights] }).onlyIf.map(plain);
     expect(onlyIf({ condition: "or", conditions: [byTrigger, off] })).toEqual(["one of 2 conditions is met"]);
     expect(onlyIf({ condition: "or", conditions: [{ condition: "and", conditions: [byTrigger, off] }, off] })).toEqual([
-      "either depending on what started it and Hall lights is off or Hall lights is off",
+      "either a condition on what started it is met and Hall lights is off or Hall lights is off",
     ]);
   });
 
@@ -355,5 +355,30 @@ describe("nothing left out without a word", () => {
   it("keeps a wait inside a branch to that branch", () => {
     const actions = [{ choose: [{ conditions: [], sequence: [{ delay: 5 }] }] }, lights];
     expect(then({ actions })).toBe("When Hall motion turns on, turn on Hall lights.");
+  });
+});
+
+describe("what may be a code", () => {
+  it("refuses attributes named like one, by whole parts for pin and pass", () => {
+    const attribute = (name: string) => summarize({ triggers: [{ trigger: "state", entity_id: "light.hall", attribute: name, to: "on" }], actions: [lights] });
+    for (const name of ["pin", "pin_entry", "door_pin", "passphrase", "passcode", "pass"]) expect(attribute(name).triggers[0].attribute).toBeUndefined();
+    for (const name of ["spinning", "passive", "mapping"]) expect(attribute(name).triggers[0].attribute).toBe(name);
+  });
+
+  it("refuses digit groups on their own", () => {
+    const to = (value: string) => summarize({ triggers: [{ trigger: "state", entity_id: "light.hall", to: value }], actions: [lights] }).triggers[0].to;
+    for (const value of ["12 34", "12_34", "1-2-3-4"]) expect(to(value)).toBeUndefined();
+    for (const value of ["button 1", "1_single"]) expect(to(value)).toEqual([value]);
+  });
+
+  it("says a nested condition on what started it as a condition", () => {
+    const onlyIf = (kind: string) =>
+      describeAutomation(
+        summarize({ triggers: [motion], conditions: [{ condition: kind, conditions: [{ condition: "trigger", id: "a" }] }], actions: [lights] }),
+        look,
+      ).onlyIf.map(plain);
+    expect(onlyIf("and")).toEqual(["depending on what started it"]);
+    expect(onlyIf("or")).toEqual(["a condition on what started it is met"]);
+    expect(onlyIf("not")).toEqual(["a condition on what started it is not met"]);
   });
 });

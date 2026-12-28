@@ -273,6 +273,8 @@ function triggerCore(t: AutomationTrigger, look: Lookup): Phrase {
 }
 
 const STARTED_BY = "depending on what started it";
+// Inside an "and", "or" or "not" it is one condition among others.
+const ON_START = "a condition on what started it is";
 
 // Null when an "and" holds nothing.
 function conditionWords(c: AutomationCondition, look: Lookup): Phrase | null {
@@ -337,7 +339,7 @@ function conditionCore(c: AutomationCondition, look: Lookup): Phrase | null {
     }
     case "and": {
       const children = kids.flatMap((child) => {
-        const words = conditionWords(child, look);
+        const words = child.kind === "trigger" ? [`${ON_START} met`] : conditionWords(child, look);
         return words ? [words] : [];
       });
       if (!children.length) return cut ? ["more conditions are met"] : null;
@@ -345,7 +347,7 @@ function conditionCore(c: AutomationCondition, look: Lookup): Phrase | null {
     }
     case "or":
     case "not": {
-      if (kids.length && kids.every((child) => child.kind === "trigger")) return [`${STARTED_BY}${more}`];
+      if (kids.length && kids.every((child) => child.kind === "trigger")) return [`${ON_START} ${c.kind === "not" ? "not met" : "met"}${more}`];
       const children = kids.flatMap((child) => {
         const words = child.kind === "trigger" ? null : conditionWords(child, look);
         return words ? [words] : [];

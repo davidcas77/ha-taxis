@@ -79,7 +79,8 @@ const STATE_DOMAINS = new Set([
 // "button_1_long". Longer, mixed or punctuated text is not shown.
 const WORD = /^(?=.{1,32}$)(?:[A-Za-z]{1,16}|\d{1,4})(?:[ _-](?:[A-Za-z]{1,16}|\d{1,4})){0,3}$/;
 const EVENT_TYPE = /^(?=.{1,48}$)[a-z]{1,16}(?:[._](?:[a-z]{1,16}|\d{1,4})){0,5}$/;
-const SECRET_NAME = /token|key|secret|password|code/;
+// "pin" and "pass" only as whole parts of a name: not in "spinning" or "passive".
+const SECRET_NAME = /token|key|secret|password|passphrase|code|(?:^|_)(?:pin|pass)(?:_|$)/;
 const CLOCK = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const TARGET_KINDS = ["entity", "device", "area", "floor", "label"] as const;
@@ -178,7 +179,9 @@ const attributeName = (value: unknown, ctx: Projection): string | null => {
 // Letters-only words, or a press; never a long bare number, which may be a code.
 const word = (value: unknown, ctx: Projection): string | null => {
   const text = safe(typeof value === "number" ? String(value) : value, WORD, ctx);
-  return text && (pressOf(text) || !/(?<!\d)\d{3,}(?!\d)/.test(text)) ? text : null;
+  // Groups of digits alone ("12 34") may be a code written apart.
+  if (!text || /^\d+(?:[ _-]\d+)+$/.test(text)) return null;
+  return pressOf(text) || !/(?<!\d)\d{3,}(?!\d)/.test(text) ? text : null;
 };
 
 // Which values of these targets' states may be shown. Free text (a sensor's or
