@@ -41,6 +41,8 @@ export type PossibilityRow = {
   detail: string;
   note?: string;
   action: { label: string; target: RowTarget };
+  // A quieter second button: set it up although an own automation looks to do it.
+  second?: { label: string; target: RowTarget };
 };
 export type RoomPossibilities = {
   areaId: string;
@@ -226,7 +228,9 @@ function targets(context: RoomContext, areaId: string, key: PossibilityKey): str
   }
 }
 
-export type OwnAutomation = { entityId: string; name: string; on: boolean };
+// known: the page's read has it. One it has not is taken to be on, but never
+// named and never taken to do a job.
+export type OwnAutomation = { entityId: string; name: string; on: boolean; known: boolean };
 
 // The user's own automations that control any of these entities, directly or
 // through a group.
@@ -249,7 +253,7 @@ function ownControlling(context: RoomContext, controls: OwnControls, ids: readon
     const entity = h.entities[entityId];
     if (entity?.automationId?.startsWith("taxis_")) return [];
     const on = !entity || (!entity.disabled && entity.state !== "off" && entity.state !== "unavailable");
-    return [{ entityId, name: entity?.name ?? entityId, on }];
+    return [{ entityId, name: entity?.name ?? "a new automation", on, known: Boolean(entity) }];
   });
 }
 
@@ -295,9 +299,13 @@ const CONTROLLED: Partial<Record<PossibilityKey, string>> = {
 };
 function alsoNote(key: PossibilityKey, others: readonly OwnAutomation[]): string | null {
   if (!others.length) return null;
-  const shown = [...others.slice(0, 2).map((item) => `“${item.name}”`), ...(others.length > 2 ? [`${others.length - 2} more`] : [])];
+  const known = others.filter((item) => item.known).map((item) => `“${item.name}”`);
+  const unseen = others.length - known.length;
+  const added = unseen === 1 ? "a new automation" : `${unseen} new automations`;
+  const shown = [...known.slice(0, 2), ...(known.length > 2 ? [`${known.length - 2} more`] : []), ...(unseen ? [added] : [])];
   const one = others.length === 1;
-  return `Your ${one ? "automation" : "automations"} ${list(shown)} also ${one ? "controls" : "control"} ${CONTROLLED[key]}. Both would act.`;
+  const who = known.length ? `Your ${one ? "automation" : "automations"} ${list(shown)}` : `${added[0].toUpperCase()}${added.slice(1)}`;
+  return `${who} also ${one ? "controls" : "control"} ${CONTROLLED[key]}. Both would act.`;
 }
 
 // A hub most of whose devices are not answering: the health page's rule, without
@@ -421,8 +429,11 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
         ? ownControlling(context, controls, controlled, knownControllers(context, areaId, key)).filter((item) => item.on)
         : [];
     const classes = JOB_STARTS[key];
+    // Unknown is not on: only one the page knows to be on can look like it does it.
     const doing =
-      classes && typeof controls !== "string" ? own.filter((item) => controls.starts[item.entityId]?.some((from) => looksAt(h, from, classes))) : [];
+      classes && typeof controls !== "string"
+        ? own.filter((item) => h.entities[item.entityId]?.state === "on" && controls.starts[item.entityId]?.some((from) => looksAt(h, from, classes)))
+        : [];
     const also = alsoNote(
       key,
       own.filter((item) => !doing.includes(item)),
@@ -447,38 +458,44 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
                 : "The automation is installed. Its state is unknown.";
       result.have.push({
         ...base,
-        detail: [state, ...(pending ? ["An update is waiting in Changes."] : []), ...own.map((item) => `Your automation “${item.name}” also acts here.`)].join(
-          " ",
-        ),
+        detail: [
+          state,
+          ...(pending ? ["An update is waiting in Changes."] : []),
+          ...own.map((item) => (item.known ? `Your automation “${item.name}” also acts here.` : "A new automation of yours also acts here.")),
+        ].join(" "),
         action: { label: "Check", target: pending ? { type: "changes" } : detailTarget(key, "review") },
       });
       if (record?.recipes.some((recipe) => recipe.key === "occupancy")) usesOccupancy.add(key);
       continue;
     }
-    if (doing.length) {
-      result.have.push({
-        ...base,
-        detail: `Your ${doing.length === 1 ? "automation" : "automations"} ${list([
-          ...doing.slice(0, 3).map((item) => `“${item.name}”`),
-          ...(doing.length > 3 ? [`${doing.length - 3} more`] : []),
-        ])} ${doing.length === 1 ? "does" : "do"} this.`,
-        action: { label: "Check", target: { type: "automation", entityId: doing[0].entityId } },
-      });
-      continue;
-    }
+    // Their triggers and actions are not tied together, so it only looks like it.
+    // Set up stays possible, and what is missing or silent is still reported.
+    const theirs: PossibilityRow | null = doing.length
+      ? {
+          ...base,
+          detail: `Your ${doing.length === 1 ? "automation" : "automations"} ${list([
+            ...doing.slice(0, 3).map((item) => `“${item.name}”`),
+            ...(doing.length > 3 ? [`${doing.length - 3} more`] : []),
+          ])} ${doing.length === 1 ? "looks" : "look"} like ${doing.length === 1 ? "it does" : "they do"} this.`,
+          action: { label: "Check", target: { type: "automation", entityId: doing[0].entityId } },
+        }
+      : null;
+    if (theirs) result.have.push(theirs);
     if (!relevant.has(key)) continue;
     if (preferences[key] === false) {
-      result.off.push(TITLE[key]);
+      if (!theirs) result.off.push(TITLE[key]);
       continue;
     }
     if (pending) {
-      result.now.push({
-        ...base,
-        detail: "Waiting in Changes until you apply it.",
-        ...noted(also),
-        action: { label: "Open Changes", target: { type: "changes" } },
-      });
-      if (recipesFor(context, area, key).includes("occupancy")) usesOccupancy.add(key);
+      if (theirs) theirs.detail += " A Taxis one is waiting in Changes.";
+      else
+        result.now.push({
+          ...base,
+          detail: "Waiting in Changes until you apply it.",
+          ...noted(also),
+          action: { label: "Open Changes", target: { type: "changes" } },
+        });
+      if (!theirs && recipesFor(context, area, key).includes("occupancy")) usesOccupancy.add(key);
       continue;
     }
 
@@ -534,6 +551,7 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
     const title = climateAlone ? "Climate on a schedule" : TITLE[key];
     let row: PossibilityRow;
     if (!installed) {
+      if (theirs) continue;
       const uses = record?.required.flatMap((item) => item.usableEntityIds) ?? [];
       row = {
         ...base,
@@ -553,6 +571,10 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
         continue;
       }
       if (!plan.inputs.length) continue;
+      if (theirs) {
+        theirs.second = { label: "Set up anyway", target: { type: "setup", key } };
+        continue;
+      }
       row = {
         ...base,
         title,

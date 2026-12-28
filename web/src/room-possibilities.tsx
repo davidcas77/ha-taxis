@@ -110,12 +110,12 @@ export function PossibilityGroups({
             <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
               {(key === "check" && !allChecks ? rows.slice(0, 5) : rows).map((row) => (
                 <li key={row.id} className="min-w-0 p-3">
-                  <Row row={row} expanded={setup === row.id} onAction={() => follow(row.action.target)} />
-                  {setup === row.id && row.action.target.type === "setup" && (
+                  <Row row={row} expanded={setup === row.id} onAction={follow} />
+                  {setup === row.id && [row.action, row.second].some((action) => action?.target.type === "setup") && (
                     <SetupPanel
                       context={context}
                       area={area}
-                      possibility={row.action.target.key}
+                      possibility={setup}
                       title={row.title}
                       controls={controls}
                       go={go}
@@ -150,7 +150,7 @@ function OwnCheck({ controls, retry }: { controls: OwnControls; retry: () => voi
   );
 }
 
-function Row({ row, expanded, onAction }: { row: PossibilityRow; expanded: boolean; onAction: () => void }) {
+function Row({ row, expanded, onAction }: { row: PossibilityRow; expanded: boolean; onAction: (target: RowTarget) => void }) {
   const Icon = ICONS[row.icon];
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
@@ -160,15 +160,28 @@ function Row({ row, expanded, onAction }: { row: PossibilityRow; expanded: boole
         <p className="wrap-anywhere text-xs text-muted">{row.detail}</p>
         {row.note && <p className="text-xs text-warn">{row.note}</p>}
       </div>
-      <Button
-        tone={row.action.target.type === "setup" ? "primary" : "plain"}
-        className="ml-8 min-h-9 sm:ml-auto"
-        aria-label={`${row.action.label}: ${row.title}`}
-        aria-expanded={row.action.target.type === "setup" ? expanded : undefined}
-        onClick={onAction}
-      >
-        {row.action.label}
-      </Button>
+      <div className="ml-8 flex flex-wrap gap-2 sm:ml-auto">
+        {row.second && (
+          <Button
+            tone="ghost"
+            className="min-h-9"
+            aria-label={`${row.second.label}: ${row.title}`}
+            aria-expanded={row.second.target.type === "setup" ? expanded : undefined}
+            onClick={() => onAction(row.second!.target)}
+          >
+            {row.second.label}
+          </Button>
+        )}
+        <Button
+          tone={row.action.target.type === "setup" ? "primary" : "plain"}
+          className="min-h-9"
+          aria-label={`${row.action.label}: ${row.title}`}
+          aria-expanded={row.action.target.type === "setup" ? expanded : undefined}
+          onClick={() => onAction(row.action.target)}
+        >
+          {row.action.label}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -252,7 +265,7 @@ function SetupPanel({
         <p className="text-warn">{OWN_UNKNOWN[controls]}</p>
       ) : acting.length > 0 ? (
         <div>
-          <p className="font-semibold">Your automations that control the same devices:</p>
+          <p className="font-semibold">Your automations that also control the same devices:</p>
           <ul className="ml-4 list-disc">
             {acting.map((item) => (
               <li key={item.entityId} className="wrap-anywhere">
@@ -261,6 +274,7 @@ function SetupPanel({
               </li>
             ))}
           </ul>
+          {acting.some((item) => item.on) && <p className="text-warn">Both would act.</p>}
         </div>
       ) : (
         <p className="text-muted">None of your automations control these devices.</p>

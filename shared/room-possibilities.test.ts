@@ -74,7 +74,7 @@ describe("what a room can do", () => {
     home.add("living_room", "automation.evening", "on");
     const controls = own({ "automation.evening": ["light.living_lamp"] }, { "automation.evening": ["binary_sensor.living_pir"] });
     const room = possibilities(home, { controls }).get("living_room")!;
-    expect(room.have.find((row) => row.id === "motion_lights")!.detail).toBe("Your automation “evening” does this.");
+    expect(room.have.find((row) => row.id === "motion_lights")!.detail).toBe("Your automation “evening” looks like it does this.");
     expect(ids(room.now)).not.toContain("motion_lights");
   });
 
@@ -112,6 +112,41 @@ describe("what a room can do", () => {
     const installed = { ...NOTHING_INSTALLED, controllers: { "light.living_all": [{ entityId: "automation.evening", name: "evening" }] } };
     const room = possibilities(home, { installed: installed as unknown as RecipeInstalled }).get("living_room")!;
     expect(ids(room.have)).not.toContain("motion_lights");
+  });
+
+  it("only says it looks done when motion and the sun both start it, and still offers Set up", () => {
+    const home = furnished();
+    home.add("living_room", "automation.evening", "on");
+    home.add("living_room", "automation.night", "on");
+    const controls = own(
+      { "automation.evening": ["light.living_lamp"], "automation.night": ["light.living_ceiling"] },
+      { "automation.evening": ["binary_sensor.living_pir", "sun.sun"], "automation.night": ["binary_sensor.living_pir"] },
+    );
+    const room = possibilities(home, { controls }).get("living_room")!;
+    const row = room.have.find((item) => item.id === "motion_lights")!;
+    expect(row.detail).toBe("Your automations “evening” and “night” look like they do this.");
+    expect(row.action.label).toBe("Check");
+    expect(row.second).toEqual({ label: "Set up anyway", target: { type: "setup", key: "motion_lights" } });
+    expect(ids(room.now)).not.toContain("motion_lights");
+  });
+
+  it("has no second button where Set up is blocked, and still reports why", () => {
+    const home = furnished();
+    home.add("living_room", "automation.evening", "on");
+    home.raw.states.find((state) => state.entity_id === "binary_sensor.living_pir")!.state = "unavailable";
+    const controls = own({ "automation.evening": ["light.living_lamp"] }, { "automation.evening": ["binary_sensor.living_pir"] });
+    const room = possibilities(home, { controls }).get("living_room")!;
+    const row = room.have.find((item) => item.id === "motion_lights")!;
+    expect(row.second).toBeUndefined();
+    expect(room.check.map((item) => item.title)).toEqual(["Check living pir"]);
+    expect(room.check[0].detail).toContain("Used by: Lights with motion.");
+  });
+
+  it("never takes an automation the page does not know for one that does it", () => {
+    const controls = own({ "automation.fresh": ["light.living_lamp"] }, { "automation.fresh": ["binary_sensor.living_pir"] });
+    const room = possibilities(furnished(), { controls }).get("living_room")!;
+    expect(ids(room.have)).not.toContain("motion_lights");
+    expect(room.now.find((item) => item.id === "motion_lights")!.note).toBe("A new automation also controls these lights. Both would act.");
   });
 
   it("names two of the other automations and counts the rest", () => {

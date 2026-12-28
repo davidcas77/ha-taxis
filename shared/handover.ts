@@ -172,14 +172,26 @@ function pressedBlueprint(c: Ctx, f: Foreign): boolean {
 // started only by a button or remote, which puts no room in charge. What can't
 // be told apart still counts.
 export function automationControls(input: Omit<HandoverInput, "related" | "unanswered" | "records">): Record<string, string[]> {
+  return automationJobs(input).controls;
+}
+
+// The same, and for each of them the entities its triggers look at: every config
+// is described once.
+export function automationJobs(input: Omit<HandoverInput, "related" | "unanswered" | "records">): {
+  controls: Record<string, string[]>;
+  starts: Record<string, string[]>;
+} {
   const c = context(input);
   const out: Record<string, string[]> = {};
+  const starts: Record<string, string[]> = {};
   for (const f of foreignItems(c).map((item) => describe(c, item))) {
     if (!f.item.entityId || pressOnly(f) || pressedBlueprint(c, f)) continue;
     const ids = [...f.controls].filter((id) => SHOWN_DOMAINS.has(id.split(".")[0]) && c.exists(id));
-    if (ids.length) out[f.item.entityId] = ids;
+    if (!ids.length) continue;
+    out[f.item.entityId] = ids;
+    starts[f.item.entityId] = triggersOf(c, f.item);
   }
-  return out;
+  return { controls: out, starts };
 }
 
 // For the loop check of a draft: what every automation controls and what starts
@@ -195,30 +207,37 @@ export function automationLinks(input: Omit<HandoverInput, "related" | "unanswer
   return [...listed, ...unlisted].map((item): AutomationLinks => {
     const entityId = item.entityId ?? "";
     const base = { id: item.id, entityId, name: item.name, on: stateOfAutomation(c, entityId) === "on" };
-    if (isTaxisItem(item)) {
-      const { input: inputs } = blueprintUse(item);
-      const recipe = recipeOf(item);
-      const outputs = recipe ? HANDOVER_OUTPUTS[recipe] : [];
-      const others = Object.entries(inputs).filter(([key]) => !outputs.includes(key));
-      const triggers = [...entityIdsIn(Object.fromEntries(others), c.domains)];
-      return { ...base, controls: [...expand(c, outputsOf(item))], triggers, unreadable: recipe === null };
-    }
+    const triggers = triggersOf(c, item);
+    if (isTaxisItem(item)) return { ...base, controls: [...expand(c, outputsOf(item))], triggers, unreadable: recipeOf(item) === null };
     const f = describe(c, item);
-    const config = isObject(item.config) ? item.config : {};
-    const triggers = new Set<string>();
-    // Someone else's blueprint is not in the graph at all.
-    const blueprint = isObject(config.use_blueprint);
-    for (const t of blueprint ? [] : list(live(config.triggers ?? config.trigger))) {
-      if (!isObject(t)) continue;
-      for (const id of entityIdsIn(t, c.domains)) triggers.add(id);
-      for (const id of targetsIn(c, t.target)) triggers.add(id);
-      // A device trigger may write its entity as a registry id: then the device's.
-      if (typeof t.device_id === "string" && typeof t.domain === "string" && !strings(t.entity_id).some((id) => c.h.entities[id]))
-        for (const id of c.h.devices[t.device_id]?.entityIds ?? []) if (id.startsWith(`${t.domain}.`)) triggers.add(id);
-    }
+    const blueprint = isObject(item.config) && isObject(item.config.use_blueprint);
     const controls = blueprint ? [] : [...f.controls];
-    return { ...base, controls, runs: blueprint ? [] : [...f.runs], triggers: [...triggers], unreadable: f.unreadable || f.hidden || f.blind.size > 0 };
+    return { ...base, controls, runs: blueprint ? [] : [...f.runs], triggers, unreadable: f.unreadable || f.hidden || f.blind.size > 0 };
   });
+}
+
+// The entities that start an automation. A recipe is started by its entity
+// inputs that are not its outputs; for the others only triggers count.
+function triggersOf(c: Ctx, item: HealthItem): string[] {
+  if (isTaxisItem(item)) {
+    const recipe = recipeOf(item);
+    const outputs = recipe ? HANDOVER_OUTPUTS[recipe] : [];
+    const others = Object.entries(blueprintUse(item).input).filter(([key]) => !outputs.includes(key));
+    return [...entityIdsIn(Object.fromEntries(others), c.domains)];
+  }
+  const config = isObject(item.config) ? item.config : {};
+  // Someone else's blueprint is not in the graph at all.
+  if (isObject(config.use_blueprint)) return [];
+  const triggers = new Set<string>();
+  for (const t of list(live(config.triggers ?? config.trigger))) {
+    if (!isObject(t)) continue;
+    for (const id of entityIdsIn(t, c.domains)) triggers.add(id);
+    for (const id of targetsIn(c, t.target)) triggers.add(id);
+    // A device trigger may write its entity as a registry id: then the device's.
+    if (typeof t.device_id === "string" && typeof t.domain === "string" && !strings(t.entity_id).some((id) => c.h.entities[id]))
+      for (const id of c.h.devices[t.device_id]?.entityIds ?? []) if (id.startsWith(`${t.domain}.`)) triggers.add(id);
+  }
+  return [...triggers];
 }
 
 // What search/related has to be asked about: nothing when Taxis can see every target.

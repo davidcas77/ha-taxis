@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 
-import { automationControls, automationLinks } from "../../shared/handover.ts";
+import { automationJobs } from "../../shared/handover.ts";
 import { areaThermostats, canonicalLightGroups, type RecipesResponse } from "../../shared/recipes.ts";
 import type { HierarchyResponse } from "../../shared/types.ts";
 import { readBlueprintInventory } from "../blueprints.ts";
@@ -59,18 +59,15 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
         try {
           // Configs only: no dashboard is asked for. What other pages read is reused.
           const snap = await snapshot({ ha: { command: async <T>() => null as T }, rest: reader.configs.view(refresh) }, read.raw.states, read.raw.entities);
-          const input = {
+          // What starts each of them too: the same lights are not yet the same job.
+          ({ controls, starts } = automationJobs({
             snapshot: healthSnapshot(read.raw, read.live, snap, null),
             inventory: settings.inventory(),
             naming: settings.naming(),
             parameters: settings.parameters(),
             changes: [],
             now: ctx.clock(),
-          };
-          const controlled = automationControls(input);
-          // What starts each of them: the same lights are not yet the same job.
-          starts = Object.fromEntries(automationLinks(input).flatMap((a) => (controlled[a.entityId] ? [[a.entityId, a.triggers]] : [])));
-          controls = controlled;
+          }));
         } catch (e) {
           logger.warn(`Working out what the automations control failed: ${ctx.errorText(e)}`);
         }

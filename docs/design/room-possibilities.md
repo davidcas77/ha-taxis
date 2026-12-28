@@ -12,14 +12,21 @@ It is not a dashboard and controls no device.
 Each row has an icon, a title, one line of detail and one button.
 
 1. **You have it already.** A Taxis automation is installed (on, off, can't be
-   loaded, out of date), or one of the user's own automations does the same job:
-   it is on, it controls the possibility's targets and it is started by the right
+   loaded, out of date), or one of the user's own automations "looks like it does
+   this": it is known to be on, it controls the possibility's targets and it is started by the right
    kind of thing. For motion lights, climate and music off that is a trigger on a
    motion, presence or occupancy sensor (or a group with one); for the fan, a
    humidity sensor. Outdoor lights and blinds are never claimed, a button, time,
    sun or start-up never counts, and triggers that can't be read prove nothing.
    Controlling the same lights is not doing the same job, and neither is being
    listed as a controller by the recipes' read. Their own is never called Taxis.
+   A trigger and an action of the same automation are not tied together (motion
+   may only send a message while a time trigger switches the lights), which is why
+   it only "looks like" it. The row keeps **Check**, and when Set up could be done
+   (same plan and blockers as below) it also has a quiet **Set up anyway**, whose
+   panel says that both would act. Otherwise what is missing or silent is still
+   reported under check or more. An automation the page does not know yet is
+   never taken to do the job; in a warning it is "a new automation".
 2. **You can have it now.** Every required input is reporting, it is not installed
    and no own automation does it. The line names up to three entities and counts
    the helpers and automations from the real plan. Queued work says so. A night

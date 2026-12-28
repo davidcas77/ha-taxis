@@ -1121,9 +1121,10 @@ what needs a check, with a total for the house. No room type is needed.
 A room page starts with four groups:
 
 - **You have it already.** A Taxis automation that is installed (with its state),
-  or one of your own automations that does the same job: it is on, controls the
-  same lights, thermostat, fan or players, and starts from a motion or presence
-  sensor (a humidity sensor for the fan).
+  or one of your own automations that looks like it does the same job: it is on,
+  controls the same lights, thermostat, fan or players, and starts from a motion
+  or presence sensor (a humidity sensor for the fan). **Set up anyway** is there
+  when you want the Taxis one too.
 - **You can have it now.** Everything it needs is there. **Set up** shows what will
   be made and which of your automations control the same devices, then adds the helpers and
   automations to **Changes** in one press. Nothing is written to Home Assistant
