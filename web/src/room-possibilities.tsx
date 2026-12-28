@@ -1,18 +1,4 @@
-import {
-  Blinds,
-  ChevronRight,
-  DoorOpen,
-  Droplets,
-  Fan,
-  Gauge,
-  Lightbulb,
-  Music,
-  Thermometer,
-  Trees,
-  UserRound,
-  WashingMachine,
-  type LucideIcon,
-} from "lucide-react";
+import { Blinds, DoorOpen, Droplets, Fan, Gauge, Lightbulb, Music, Thermometer, Trees, UserRound, WashingMachine, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AreaGuideChoice, AreaReadiness } from "../../shared/guide.ts";
 import { recipeWanted, setRecipeWanted } from "../../shared/inventory.ts";
@@ -140,7 +126,7 @@ export function PossibilityGroups({
   );
 }
 
-function OwnCheck({ controls, retry }: { controls: OwnControls; retry: () => void }) {
+export function OwnCheck({ controls, retry }: { controls: OwnControls; retry: () => void }) {
   if (typeof controls !== "string") return null;
   return (
     <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-warn">
@@ -298,58 +284,6 @@ function SetupPanel({
           Cancel
         </Button>
       </div>
-    </div>
-  );
-}
-
-export function HouseSummary({
-  areas,
-  possibilities,
-  installed,
-  controls,
-  retry,
-  go,
-}: {
-  areas: readonly AreaReadiness[];
-  possibilities: ReadonlyMap<string, RoomPossibilities>;
-  installed: boolean;
-  controls: OwnControls;
-  retry: () => void;
-  go: Go;
-}) {
-  const rooms = areas.flatMap((area) => {
-    const result = possibilities.get(area.areaId);
-    return result ? [{ area, have: result.have.length, now: result.now.length, check: result.check.length }] : [];
-  });
-  rooms.sort((a, b) => Number(b.now + b.check > 0) - Number(a.now + a.check > 0));
-  const total = (key: "have" | "now" | "check") => rooms.reduce((sum, room) => sum + room[key], 0);
-  const counts = (have: number, now: number, check: number) =>
-    [have && `${have} already there`, now && `${now} you can have now`, check && `${check} to check`].filter(Boolean).join(" · ") || "Nothing to set up yet";
-  if (!rooms.length) return <p className="rounded-lg border border-line bg-surface p-3 text-[13px] text-muted">Your rooms appear here.</p>;
-  return (
-    <div className="grid gap-2">
-      <p className="text-[13px]">In the whole house: {counts(total("have"), total("now"), total("check"))}.</p>
-      {!installed && <p className="text-xs text-warn">Taxis hasn't checked what is installed yet.</p>}
-      <OwnCheck controls={controls} retry={retry} />
-      <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-        {rooms.map(({ area, have, now, check }) => (
-          <li key={area.areaId}>
-            <button
-              type="button"
-              onClick={() => go({ page: "guide", areaId: area.areaId })}
-              className="flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-1.5 text-left hover:bg-accent-soft"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block wrap-anywhere text-[13px] font-semibold">
-                  {area.name} <span className="font-normal text-muted">· {area.floor}</span>
-                </span>
-                <span className="block text-xs text-muted">{counts(have, now, check)}</span>
-              </span>
-              <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

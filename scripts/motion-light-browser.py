@@ -201,15 +201,16 @@ class MotionLightBrowser(unittest.TestCase):
         self.page.route("**/api/health/home-motion-light", monitor_status)
         self.page.clock.install()
         self.page.goto(f"{BASE}/#guide")
-        health = self.page.get_by_role("region", name="What needs attention")
+        health = self.page.get_by_role("region", name="Needs attention")
         error = health.get_by_text("Could not read the motion and light monitor. Retrying in 30 seconds.", exact=True)
         expect(error).to_be_visible()
         self.assertEqual(attempts, 1)
 
         self.page.clock.fast_forward(30_000)
-        expect(health.get_by_text("Waiting for the first check", exact=True).filter(visible=True)).to_be_visible()
         expect(error).to_have_count(0)
         self.assertEqual(attempts, 2)
+        self.page.goto(f"{BASE}/#health/background")
+        expect(self.page.get_by_role("main").get_by_text("Waiting for the first check", exact=True).filter(visible=True)).to_be_visible()
 
     def test_supervised_opt_in_and_home_observations(self):
         preferences = {"ok": True, "available": True, "enabled": False}
@@ -257,9 +258,13 @@ class MotionLightBrowser(unittest.TestCase):
                   "rotation": {**found["rotation"], "pairPosition": 2}}
         status.update(snapshot=latest, finding=found, lastAttemptAt="2026-03-08T10:00:00.000Z")
         self.page.goto(f"{BASE}/#guide")
-        health = self.page.get_by_role("region", name="What needs attention")
+        line = self.page.get_by_role("region", name="Needs attention").get_by_role("paragraph").filter(has_text="Motion and light monitor")
+        expect(line).to_contain_text("Kitchen · ")
+        line.get_by_role("link", name="Motion and light monitor").click()
+        expect(self.page).to_have_url(f"{BASE}/#health/background")
+        health = self.page.get_by_role("main")
         health.get_by_text("Motion and light monitor", exact=True).click()
-        monitor = health.locator("details").filter(has=self.page.get_by_text("Motion and light monitor", exact=True))
+        monitor = health.locator("details").filter(has=self.page.get_by_text("Motion and light monitor", exact=True)).last
         pattern = monitor.get_by_role("region", name="Latest pattern")
         sample = monitor.get_by_role("region", name="Latest observation")
         expect(pattern).to_contain_text("10 motion starts about 1 h 15 min apart")

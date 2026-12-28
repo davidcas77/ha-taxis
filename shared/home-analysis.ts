@@ -141,7 +141,7 @@ export type HomeAnalysisResponse =
 export const HOME_ANALYSIS_CASES = 8;
 export const HOME_ANALYSIS_FRESH_MS = 5 * 60 * 1000;
 
-export function homeDiagnosisLinks(h: Hierarchy, issue: HomeDiagnosis) {
+export function homeDiagnosisLinks(h: Hierarchy, issue: Pick<HomeDiagnosis, "findings">) {
   const areas = new Set<string>();
   const helpers = new Set<string>();
   for (const finding of issue.findings) {

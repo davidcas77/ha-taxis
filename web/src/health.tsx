@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, HeartPulse, Loader2, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   HEALTH_CHECKS,
@@ -12,13 +12,20 @@ import {
   type HealthTarget,
   type Severity,
 } from "../../shared/health.ts";
+import { homeDiagnosisLinks } from "../../shared/home-analysis.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import { RECIPES, SETTINGS, useTaxis, type Route } from "./state.tsx";
 import { DataTable, type Column } from "./data-table.tsx";
-import { groupMissingReferences, HEALTH_SEVERITY_RANK, homeAssistantFindingPath, type FindingRow } from "./health-findings.ts";
+import { groupMissingReferences, HEALTH_SEVERITY_RANK, homeAssistantFindingPath, rowNextSteps, type FindingRow } from "./health-findings.ts";
 import { useHealth } from "./health-provider.tsx";
 import { HealthRepairsPanel, useHealthRepairs } from "./health-repairs.tsx";
+import { HomeInvestigationCard } from "./home-investigation.tsx";
+import { HomeMotionLightStatus } from "./home-motion-light.tsx";
+import { HomeObserverStatus } from "./home-observer.tsx";
+import { IntegrationIncidentCard } from "./integration-incident.tsx";
+import { integrationIncidents } from "./integration-incidents.ts";
+import type { HealthPart } from "./route.ts";
 import { SeverityBadge } from "./health-severity.tsx";
 import { MissingReferenceComparison, type MissingReferenceEvidence } from "./missing-reference-review.tsx";
 import { timeAgo } from "./time.ts";
@@ -66,6 +73,8 @@ export function FindingsTable({
   showArea = true,
   search,
   referenceEvidence,
+  linked,
+  ready = true,
 }: {
   h: Hierarchy;
   findings: HealthFinding[];
@@ -73,8 +82,14 @@ export function FindingsTable({
   showArea?: boolean;
   search?: { value: string; onChange: (value: string) => void; placeholder?: string; label?: string };
   referenceEvidence?: MissingReferenceEvidence & { findings: readonly HealthFinding[] };
+  // The row a link asked for: opened and scrolled into view.
+  linked?: string;
+  // The page above the table has its content.
+  ready?: boolean;
 }) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(linked ? [linked] : []));
+  const table = useRef<HTMLDivElement>(null);
+  useScrollToLink(Boolean(linked), ready, () => table.current?.querySelector("tr[data-linked]")?.scrollIntoView({ block: "center" }));
   const rows = useMemo(() => groupMissingReferences(findings), [findings]);
   const flip = (id: string) =>
     setOpen((o) => {
@@ -175,50 +190,108 @@ export function FindingsTable({
     },
   ];
   return (
-    <DataTable
-      id={showArea ? "health-findings" : "health-findings-area"}
-      label="Findings"
-      search={search}
-      rows={rows}
-      rowKey={(f) => f.id}
-      columns={columns}
-      defaultSort={{ key: "severity", dir: "asc" }}
-      empty={<EmptyState>Nothing here.</EmptyState>}
-      rowDetail={(f) =>
-        open.has(f.id) ? (
-          <div className="bg-sunken/50 px-3 pb-3 pt-1">
-            {f.related && f.entity && referenceEvidence && f.related.some((finding) => finding.referenceReview?.[f.entity!]) ? (
-              <MissingReferenceComparison
-                key={h.fetchedAt + ":" + referenceEvidence.reportRead + ":" + f.entity}
-                h={h}
-                id={f.entity}
-                findings={referenceEvidence.findings}
-                evidence={referenceEvidence}
-                go={go}
-              />
-            ) : f.related ? (
-              <div className="flex max-w-[80ch] flex-col gap-2">
-                <p>{f.detail}</p>
-                <ul aria-label="Affected items" className="divide-y divide-line">
-                  {f.related.map((finding) => (
-                    <li key={finding.id} className="flex flex-col gap-2 py-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <SeverityBadge severity={finding.severity} />
-                        <span className="font-medium">{finding.item?.name}</span>
-                        {finding.area && h.areas[finding.area] && <span className="text-xs text-muted">{h.areas[finding.area].name}</span>}
-                      </div>
-                      <FindingDetail h={h} f={finding} go={go} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <FindingDetail h={h} f={f} go={go} />
-            )}
-          </div>
-        ) : null
-      }
-    />
+    <div ref={table} className="min-w-0">
+      <DataTable
+        rowAttrs={(f) => (f.id === linked ? { "data-linked": "" } : {})}
+        id={showArea ? "health-findings" : "health-findings-area"}
+        label="Findings"
+        search={search}
+        rows={rows}
+        rowKey={(f) => f.id}
+        columns={columns}
+        defaultSort={{ key: "severity", dir: "asc" }}
+        empty={<EmptyState>Nothing here.</EmptyState>}
+        rowDetail={(f) =>
+          open.has(f.id) ? (
+            <div className="bg-sunken/50 px-3 pb-3 pt-1">
+              {f.related && f.entity && referenceEvidence && f.related.some((finding) => finding.referenceReview?.[f.entity!]) ? (
+                <MissingReferenceComparison
+                  key={h.fetchedAt + ":" + referenceEvidence.reportRead + ":" + f.entity}
+                  h={h}
+                  id={f.entity}
+                  findings={referenceEvidence.findings}
+                  evidence={referenceEvidence}
+                  go={go}
+                />
+              ) : f.related ? (
+                <div className="flex max-w-[80ch] flex-col gap-2">
+                  <p>{f.detail}</p>
+                  <ul aria-label="Affected items" className="divide-y divide-line">
+                    {f.related.map((finding) => (
+                      <li key={finding.id} className="flex flex-col gap-2 py-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <SeverityBadge severity={finding.severity} />
+                          <span className="font-medium">{finding.item?.name}</span>
+                          {finding.area && h.areas[finding.area] && <span className="text-xs text-muted">{h.areas[finding.area].name}</span>}
+                        </div>
+                        <FindingDetail h={h} f={finding} go={go} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <FindingDetail h={h} f={f} go={go} />
+              )}
+              {showArea && (
+                <FindingLinks
+                  h={h}
+                  row={f}
+                  rows={rows}
+                  go={go}
+                  details={Boolean(f.related && f.entity && referenceEvidence && f.related.some((finding) => finding.referenceReview?.[f.entity!]))}
+                />
+              )}
+            </div>
+          ) : null
+        }
+      />
+    </div>
+  );
+}
+
+// The next step, the rooms and the helpers behind a row. `details` repeats each
+// item's own words where the comparison does not show them.
+function FindingLinks({ h, row, rows, go, details }: { h: Hierarchy; row: FindingRow; rows: readonly FindingRow[]; go: (r: Route) => void; details: boolean }) {
+  const findings = [...(row.related ?? [row])];
+  const links = homeDiagnosisLinks(h, { findings });
+  const steps = rowNextSteps(row, rows);
+  const groups = [
+    { label: "Rooms", ids: links.areas, name: (id: string) => h.areas[id].name, to: (id: string): Route => ({ page: "guide", areaId: id }) },
+    {
+      label: "Affected helpers",
+      ids: links.helpers,
+      name: (id: string) => h.entities[id].name,
+      to: (id: string): Route => ({ page: "organize", type: "helpers", id }),
+    },
+  ];
+  return (
+    <div className="mt-2 grid max-w-[80ch] gap-1">
+      {steps.map((step) => (
+        <p key={step}>Next step: {step}</p>
+      ))}
+      {details && (
+        <ul className="grid gap-0.5 text-xs text-muted">
+          {findings.map((finding) => (
+            <li key={finding.id} className="wrap-anywhere">
+              {finding.detail || finding.title}
+            </li>
+          ))}
+        </ul>
+      )}
+      {groups.map(
+        ({ label, ids, name, to }) =>
+          ids.length > 0 && (
+            <div key={label} role="group" aria-label={label} className="flex flex-wrap items-baseline gap-2 text-xs">
+              <span className="text-muted">{label}</span>
+              {ids.map((id) => (
+                <button key={id} type="button" className="wrap-anywhere text-left font-medium text-accent hover:underline" onClick={() => go(to(id))}>
+                  {name(id)}
+                </button>
+              ))}
+            </div>
+          ),
+      )}
+    </div>
   );
 }
 
@@ -238,21 +311,20 @@ function FindingDetail({ h, f, go }: { h: Hierarchy; f: HealthFinding; go: (r: R
             {f.item.kind[0].toUpperCase() + f.item.kind.slice(1)} “{f.item.name}”{f.item.entityId && <code className="ml-1 font-mono">{f.item.entityId}</code>}.
             {!haPath && " Edit it in Home Assistant."}
           </span>
-          {haPath ? (
+          {haPath && (
             <a className="text-accent hover:underline" href={haPath} target="_blank" rel="noreferrer" aria-label={`Open ${f.item.name} in Home Assistant`}>
               Open in Home Assistant
             </a>
-          ) : (
-            itemEntity && (
-              <button
-                type="button"
-                className="text-accent hover:underline"
-                onClick={() => go({ page: "organize", type: organizeEntityType(itemEntity), id: itemEntity.entityId })}
-                aria-label={`Find ${f.item.name} in Taxis`}
-              >
-                Find in Taxis
-              </button>
-            )
+          )}
+          {itemEntity && (
+            <button
+              type="button"
+              className="text-accent hover:underline"
+              onClick={() => go({ page: "organize", type: organizeEntityType(itemEntity), id: itemEntity.entityId })}
+              aria-label={`Find ${f.item.name} in Taxis`}
+            >
+              Find in Taxis
+            </button>
           )}
         </div>
       )}
@@ -300,7 +372,19 @@ function FindingDetail({ h, f, go }: { h: Hierarchy; f: HealthFinding; go: (r: R
 const NOTE =
   "Rule-based checks over what Taxis reads from Home Assistant: no AI, and nothing here changes anything. Some findings offer a fix, which only adds changes to the list for you to review and apply.";
 
-export function HealthPage({ h, go, initialCheck = "all" }: { h: Hierarchy; go: (r: Route) => void; initialCheck?: HealthCheck | "all" }) {
+export function HealthPage({
+  h,
+  go,
+  initialCheck = "all",
+  finding,
+  part,
+}: {
+  h: Hierarchy;
+  go: (r: Route) => void;
+  initialCheck?: HealthCheck | "all";
+  finding?: string;
+  part?: HealthPart;
+}) {
   const { report, loading, error, options, setOptions, refresh } = useHealth();
   const { result: repairs, loading: repairsLoading, refresh: refreshRepairs } = useHealthRepairs();
   const [severity, setSeverity] = useState<Severity | "all">("all");
@@ -351,6 +435,8 @@ export function HealthPage({ h, go, initialCheck = "all" }: { h: Hierarchy; go: 
       />
 
       <HealthRepairsPanel result={repairs} loading={repairsLoading} />
+
+      <HealthBackground h={h} go={go} part={part} ready={report !== null && repairs !== null} />
 
       {error && (
         <p role="alert" className="text-[13px] text-danger">
@@ -425,19 +511,106 @@ export function HealthPage({ h, go, initialCheck = "all" }: { h: Hierarchy; go: 
               go={go}
               search={{ value: query, onChange: setQuery, label: "Search health findings", placeholder: "Name or entity id" }}
               referenceEvidence={{ reportRead: report.readAt, checking: loading || Boolean(error), findings }}
+              linked={finding}
+              ready={repairs !== null}
             />
-          )}
-
-          {report.notes.length > 0 && (
-            <ul className="flex flex-col gap-1 text-xs text-muted">
-              {report.notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
           )}
         </>
       )}
     </Page>
+  );
+}
+
+// What the Overview only counts or names, folded: the failing integrations, the
+// background checks and what the scan could see.
+function HealthBackground({ h, go, part, ready }: { h: Hierarchy; go: (r: Route) => void; part?: HealthPart; ready: boolean }) {
+  const { report, loading, error } = useHealth();
+  const { incidents, missingEntryCount } = useMemo(() => integrationIncidents(h), [h]);
+  const noEntries = Object.keys(h.configEntries).length === 0;
+  const unchecked = noEntries || missingEntryCount > 0;
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      {incidents.length > 0 && (
+        <Fold title={`Integrations with a problem (${incidents.length})`} linked={part === "integrations"} ready={ready}>
+          <section aria-label="Integration issues" className="grid gap-2">
+            {report && Date.parse(report.readAt) > Date.parse(h.fetchedAt) && (
+              <p className="text-xs text-warn">Integration evidence uses an earlier Home Assistant read. Use Refresh to update the home inventory.</p>
+            )}
+            {incidents.map((incident) => (
+              <IntegrationIncidentCard key={incident.entry.id} incident={incident} h={h} go={go} />
+            ))}
+          </section>
+        </Fold>
+      )}
+      <Fold title="Background checks" linked={part === "background"} ready={ready}>
+        <p className="text-muted">The supervised Taxis app runs these on its own.</p>
+        <HomeInvestigationCard go={go} healthReadAt={!error && !loading ? report?.readAt : undefined} />
+        <HomeObserverStatus go={go} />
+        <HomeMotionLightStatus h={h} go={go} />
+      </Fold>
+      {report && (
+        <Fold
+          title={
+            <>
+              What was checked
+              {(report.notes.length > 0 || unchecked) && <span className="ml-2 font-normal text-warn">Some evidence could not be checked</span>}
+            </>
+          }
+          ready={ready}
+        >
+          {unchecked && (
+            <p>
+              {noEntries
+                ? "Home Assistant returned no integration status entries."
+                : `Home Assistant did not provide status for ${missingEntryCount} linked integration ${missingEntryCount === 1 ? "entry" : "entries"}.`}
+            </p>
+          )}
+          {report.notes.length > 0 && (
+            <ul className="list-disc space-y-1 pl-4">
+              {report.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
+          <p>This scan checks configuration and reporting state. Run decisions require Home Assistant trace evidence.</p>
+        </Fold>
+      )}
+    </div>
+  );
+}
+
+// Brings what a link asked for into view, and again when the page above it has its
+// content, which moves it. Never once the person has scrolled or used the page.
+function useScrollToLink(linked: boolean, ready: boolean, scroll: () => void) {
+  const taken = useRef(false);
+  useEffect(() => {
+    if (!linked) return;
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const take = () => {
+      taken.current = true;
+    };
+    for (const event of events) window.addEventListener(event, take, { capture: true, passive: true });
+    return () => {
+      for (const event of events) window.removeEventListener(event, take, { capture: true });
+    };
+  }, [linked]);
+  useEffect(() => {
+    if (!linked || taken.current) return;
+    const frame = requestAnimationFrame(scroll);
+    return () => cancelAnimationFrame(frame);
+  }, [linked, ready]);
+}
+
+// A closed block that a link can open. Its content is read only while open.
+function Fold({ title, linked = false, ready, children }: { title: ReactNode; linked?: boolean; ready: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(linked);
+  const ref = useRef<HTMLDetailsElement>(null);
+  useScrollToLink(linked, ready, () => ref.current?.scrollIntoView({ block: "start" }));
+  return (
+    <details ref={ref} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="min-w-0 rounded-lg border border-line bg-surface">
+      <summary className="cursor-pointer rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-sunken">{title}</summary>
+      {open && <div className="grid min-w-0 gap-2 px-3 pb-3 text-xs">{children}</div>}
+    </details>
   );
 }
 

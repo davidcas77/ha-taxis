@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A compact Overview.** Rooms are listed one per line on the left and problems on the right, so it fits about one screen. A problem opens its own finding in Health, which now also holds the integration details, the background checks and what was checked.
+
 ## 0.8.3
 
 - **One page for automations.** Automations now shows every automation in your home: what needs attention, what is on and what is off, whose it is and what it controls, with one button to make a new one. Go live, Buttons, Describe and the ready-made ones are tabs beside it. Recipes is now called Ready-made and is one of those tabs; old links to it still work.

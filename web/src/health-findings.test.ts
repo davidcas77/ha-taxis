@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HealthFinding } from "../../shared/health.ts";
-import { groupMissingReferences, homeAssistantFindingPath } from "./health-findings.ts";
+import { groupHomeHealth } from "../../shared/home-analysis.ts";
+import { groupMissingReferences, healthRowId, homeAssistantFindingPath, rowNextSteps } from "./health-findings.ts";
 
 const reference = (kind: "automation" | "dashboard" | "script", id: string, entities: string[]): HealthFinding => ({
   id: `references:${kind}:${id}`,
@@ -56,5 +57,58 @@ describe("groupMissingReferences", () => {
   it("does not group repeated mentions within one affected item or across inactive filters", () => {
     const visible = reference("dashboard", "overview", ["light.gone", "light.gone"]);
     expect(groupMissingReferences([visible])).toEqual([visible]);
+  });
+});
+
+describe("healthRowId", () => {
+  const rows = (findings: HealthFinding[]) => groupHomeHealth(findings).map((issue) => [issue.id, healthRowId(findings, issue)]);
+
+  it("opens the group of a shared missing entity and the finding itself otherwise", () => {
+    const shared = [reference("automation", "reading", ["light.gone"]), reference("script", "music", ["light.gone"])];
+    const single = reference("script", "wake", ["switch.gone"]);
+    const offline: HealthFinding = { id: "unavailable:device:x", check: "unavailable", severity: "warning", title: "Offline", detail: "" };
+    expect(rows([...shared, single, offline])).toEqual([
+      ["missing:light.gone", "missing-reference:light.gone"],
+      ["missing:switch.gone", single.id],
+      [offline.id, offline.id],
+    ]);
+  });
+
+  it("opens the group that holds a finding which names a second missing entity", () => {
+    const both = reference("automation", "reading", ["light.gone", "switch.missing"]);
+    const findings = [both, reference("script", "music", ["light.gone"])];
+    expect(rows(findings).map(([, row]) => row)).toEqual(["missing-reference:light.gone", "missing-reference:light.gone"]);
+  });
+
+  it("has no row for an issue Health does not list", () => {
+    expect(healthRowId([], { findings: [reference("script", "music", ["light.gone"])], missingEntity: "light.gone" })).toBeNull();
+  });
+});
+
+describe("rowNextSteps", () => {
+  const trigger = (kind: "automation" | "script", id: string, entities: string[]): HealthFinding => reference(kind, id, entities);
+
+  it("keeps the step of a second missing entity that has no row of its own", () => {
+    const rows = groupMissingReferences([trigger("automation", "reading", ["light.gone", "sensor.alone"]), trigger("script", "music", ["light.gone"])]);
+    expect(rows.map((row) => row.id)).toEqual(["missing-reference:light.gone"]);
+    const steps = rowNextSteps(rows[0], rows);
+    expect(steps).toHaveLength(2);
+    expect(steps.join(" ")).toMatch(/light/);
+    expect(steps.join(" ")).toMatch(/sensor/);
+  });
+
+  it("leaves a second entity's step to its own row", () => {
+    const rows = groupMissingReferences([
+      trigger("automation", "reading", ["light.gone", "sensor.shared"]),
+      trigger("script", "music", ["light.gone"]),
+      trigger("script", "wake", ["sensor.shared"]),
+    ]);
+    const light = rows.find((row) => row.id === "missing-reference:light.gone")!;
+    expect(rowNextSteps(light, rows).join(" ")).not.toMatch(/sensor/);
+  });
+
+  it("gives a single finding a step for each entity it names", () => {
+    const rows = groupMissingReferences([trigger("automation", "reading", ["light.gone", "sensor.alone"])]);
+    expect(rowNextSteps(rows[0], rows)).toHaveLength(2);
   });
 });

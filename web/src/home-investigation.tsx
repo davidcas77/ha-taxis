@@ -90,7 +90,7 @@ export function HomeInvestigationSettingsPanel({ monitorEnabled, jevVersion }: {
       </h2>
       <p className="max-w-[72ch] text-[13px] text-muted">
         On each hourly Home monitor check, Taxis connects integration failures, affected inputs, groups and saved automation references across the house. The
-        plan stays available in Home while Taxis runs, even with this page closed. Taxis only reads Home Assistant.
+        plan stays in Health while Taxis runs, even with this page closed, and Overview names it. Taxis only reads Home Assistant.
       </p>
       <p className="max-w-[72ch] text-[13px] text-muted">
         Local planning needs no AI setup. AI-assisted planning uses your Strong provider and its monthly budget. Both providers receive anonymous case and path
@@ -246,7 +246,7 @@ function TraceVerification({ verification, go }: { verification: InvestigationVe
   );
 }
 
-export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route) => void; healthReadAt?: string }) {
+export function useHomeInvestigation(healthReadAt?: string) {
   const [result, setResult] = useState<HomeInvestigationResponse | null>(null);
   useEffect(() => {
     let active = true;
@@ -263,6 +263,11 @@ export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route)
       clearTimeout(timer);
     };
   }, [healthReadAt]);
+  return result;
+}
+
+export function HomeInvestigationCard({ go, healthReadAt }: { go: (route: Route) => void; healthReadAt?: string }) {
+  const result = useHomeInvestigation(healthReadAt);
   if (!result?.ok || !result.available) return null;
   const { plan } = result;
   const impact = plan

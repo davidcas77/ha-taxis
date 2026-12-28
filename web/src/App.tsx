@@ -257,7 +257,7 @@ function Shell() {
       ) : route.page === "parameters" ? (
         <ParametersPage h={hierarchy} tab={route.tab} go={go} />
       ) : route.page === "health" ? (
-        <HealthPage key={route.check} h={hierarchy} go={go} initialCheck={route.check} />
+        <HealthPage key={toHash(route)} h={hierarchy} go={go} initialCheck={route.check} finding={route.finding} part={route.part} />
       ) : route.page === "changes" ? (
         <ChangesPage h={hierarchy} />
       ) : (
