@@ -99,7 +99,7 @@ class HomeRegression(unittest.TestCase):
         self.open_home()
         main = self.page.get_by_role("main")
         expect(main).to_contain_text(re.compile(r"\d+ rooms · [\d,]+ devices · [\d,]+ active entities"))
-        expect(main.get_by_text("Home Assistant read", exact=False)).to_be_visible()
+        expect(main.get_by_title(re.compile("^Home Assistant read "))).to_contain_text("Read ")
         rooms = self.page.get_by_role("table", name="Rooms")
         expect(rooms.get_by_role("columnheader")).to_have_text(["Room", "Has", "Can have", "Check"])
         expect(rooms.locator("tbody td:nth-child(3)").filter(has_text=re.compile(r"^\d+$"))).not_to_have_count(0)
@@ -286,6 +286,76 @@ class HomeRegression(unittest.TestCase):
         expect(self.page.get_by_role("table", name="Rooms")).to_be_visible()
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 360)
         self.assertEqual(self.page.evaluate("(() => { const m = document.querySelector('main'); return m.scrollWidth - m.clientWidth })()"), 0)
+
+    def twenty_nine_rooms(self):
+        """The Demo House grown to 29 rooms, 14 with something to offer, and 8 failing integrations."""
+        h = self.body["hierarchy"]
+        with_something = len(h["areas"]) - 1
+        light = h["entities"]["light.living_lamp"]
+        motion = {**h["entities"]["binary_sensor.living_presence"], "deviceClass": "motion"}
+        floor = h["floors"][0]
+        for number in range(29 - len(h["areas"])):
+            area_id = f"more_{number}"
+            entity_ids = []
+            if with_something < 14:
+                with_something += 1
+                for source in (light, motion):
+                    entity_id = f"{source['domain']}.{area_id}"
+                    h["entities"][entity_id] = {
+                        **source, "entityId": entity_id, "name": entity_id, "areaId": area_id, "ownAreaId": area_id, "deviceId": None,
+                    }
+                    entity_ids.append(entity_id)
+            h["areas"][area_id] = {
+                "id": area_id, "name": f"Sample room {number}", "floorId": floor["id"], "icon": None, "labels": [],
+                "temperatureEntityId": None, "humidityEntityId": None, "deviceIds": [], "entityIds": entity_ids,
+            }
+            floor["areaIds"].append(area_id)
+        h["counts"]["areas"] = len(h["areas"])
+        template = next(iter(h["configEntries"].values()))
+        failing = sum(entry["state"] != "loaded" for entry in h["configEntries"].values())
+        for number in range(8 - failing):
+            key = f"sample_{number}"
+            h["configEntries"][key] = {**template, "id": key, "title": f"Sample bridge {number}", "state": "setup_retry", "disabledBy": None}
+
+    def test_twenty_nine_rooms_fit_one_screen(self):
+        self.twenty_nine_rooms()
+        self.page.set_viewport_size({"width": 1440, "height": 900})
+        held = []
+        self.page.route("**/api/settings/guide", lambda route: held.append(route))
+        self.open_home()
+        table = self.page.get_by_role("table", name="Rooms")
+        expect(table.locator("tbody tr[aria-hidden]")).to_have_count(8)
+        expect(table.get_by_role("button")).to_have_count(0)
+        top = table.bounding_box()["y"]
+        for route in held:
+            route.fulfill(json={"ok": True, "guide": {"areas": {}}, "revision": "0"})
+        fold = table.get_by_role("button", name="15 rooms with nothing to set up yet")
+        expect(fold).to_be_in_viewport(ratio=1)
+        expect(table.locator("tbody tr[aria-hidden]")).to_have_count(0)
+        self.assertEqual(table.bounding_box()["y"], top)
+        attention = self.page.get_by_role("region", name="Needs attention")
+        expect(attention.get_by_text("8 integrations have a problem")).to_be_visible()
+        expect(attention.locator("ol a").filter(visible=True)).to_have_count(5)
+        expect(self.page.get_by_role("button", name="Go live", exact=True)).to_be_in_viewport(ratio=1)
+        self.page.screenshot(path=screenshot_dir() / "overview-29-rooms.png")
+
+    def test_phone_rooms_stay_put_when_health_arrives(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        held = []
+        self.page.route("**/api/health/report*", lambda route: held.append(route))
+        self.page.route("**/api/health/repairs", lambda route: held.append(route))
+        self.open_home()
+        heading = self.page.get_by_role("heading", name="Rooms")
+        expect(self.page.get_by_role("table", name="Rooms").get_by_role("button").first).to_be_visible()
+        attention = self.page.get_by_role("region", name="Needs attention")
+        expect(attention.get_by_text("Reading Health checks…")).to_have_count(1)
+        top = heading.bounding_box()["y"]
+        self.page.screenshot(path=screenshot_dir() / "overview-390-loading.png")
+        for route in held:
+            route.continue_()
+        expect(attention.locator("ol a").filter(visible=True)).to_have_count(3)
+        expect(attention.get_by_role("link", name=re.compile("Home Assistant repair"))).to_be_visible()
+        self.assertEqual(heading.bounding_box()["y"], top)
 
     def test_no_rooms_offers_area_organization_and_ignores_stale_resume(self):
         h = self.body["hierarchy"]

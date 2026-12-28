@@ -12,12 +12,12 @@ import {
   type HealthTarget,
   type Severity,
 } from "../../shared/health.ts";
-import { groupHomeHealth, homeDiagnosisLinks } from "../../shared/home-analysis.ts";
+import { homeDiagnosisLinks } from "../../shared/home-analysis.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import { RECIPES, SETTINGS, useTaxis, type Route } from "./state.tsx";
 import { DataTable, type Column } from "./data-table.tsx";
-import { groupMissingReferences, HEALTH_SEVERITY_RANK, homeAssistantFindingPath, type FindingRow } from "./health-findings.ts";
+import { groupMissingReferences, HEALTH_SEVERITY_RANK, homeAssistantFindingPath, rowNextSteps, type FindingRow } from "./health-findings.ts";
 import { useHealth } from "./health-provider.tsx";
 import { HealthRepairsPanel, useHealthRepairs } from "./health-repairs.tsx";
 import { HomeInvestigationCard } from "./home-investigation.tsx";
@@ -74,6 +74,7 @@ export function FindingsTable({
   search,
   referenceEvidence,
   linked,
+  ready = true,
 }: {
   h: Hierarchy;
   findings: HealthFinding[];
@@ -83,14 +84,12 @@ export function FindingsTable({
   referenceEvidence?: MissingReferenceEvidence & { findings: readonly HealthFinding[] };
   // The row a link asked for: opened and scrolled into view.
   linked?: string;
+  // The page above the table has its content.
+  ready?: boolean;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(linked ? [linked] : []));
   const table = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!linked) return;
-    const frame = requestAnimationFrame(() => table.current?.querySelector("tr[data-linked]")?.scrollIntoView({ block: "center" }));
-    return () => cancelAnimationFrame(frame);
-  }, [linked]);
+  useScrollToLink(Boolean(linked), ready, () => table.current?.querySelector("tr[data-linked]")?.scrollIntoView({ block: "center" }));
   const rows = useMemo(() => groupMissingReferences(findings), [findings]);
   const flip = (id: string) =>
     setOpen((o) => {
@@ -237,6 +236,7 @@ export function FindingsTable({
                 <FindingLinks
                   h={h}
                   row={f}
+                  rows={rows}
                   go={go}
                   details={Boolean(f.related && f.entity && referenceEvidence && f.related.some((finding) => finding.referenceReview?.[f.entity!]))}
                 />
@@ -251,12 +251,10 @@ export function FindingsTable({
 
 // The next step, the rooms and the helpers behind a row. `details` repeats each
 // item's own words where the comparison does not show them.
-function FindingLinks({ h, row, go, details }: { h: Hierarchy; row: FindingRow; go: (r: Route) => void; details: boolean }) {
+function FindingLinks({ h, row, rows, go, details }: { h: Hierarchy; row: FindingRow; rows: readonly FindingRow[]; go: (r: Route) => void; details: boolean }) {
   const findings = [...(row.related ?? [row])];
   const links = homeDiagnosisLinks(h, { findings });
-  const cases = groupHomeHealth(findings);
-  // A group speaks for its one missing entity; a single finding for each of its own.
-  const steps = [...new Set(cases.filter((entry) => !row.related || entry.missingEntity === row.entity).map((entry) => entry.next))];
+  const steps = rowNextSteps(row, rows);
   const groups = [
     { label: "Rooms", ids: links.areas, name: (id: string) => h.areas[id].name, to: (id: string): Route => ({ page: "guide", areaId: id }) },
     {
@@ -514,15 +512,8 @@ export function HealthPage({
               search={{ value: query, onChange: setQuery, label: "Search health findings", placeholder: "Name or entity id" }}
               referenceEvidence={{ reportRead: report.readAt, checking: loading || Boolean(error), findings }}
               linked={finding}
+              ready={repairs !== null}
             />
-          )}
-
-          {report.notes.length > 0 && (
-            <ul className="flex flex-col gap-1 text-xs text-muted">
-              {report.notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
           )}
         </>
       )}
@@ -574,6 +565,13 @@ function HealthBackground({ h, go, part, ready }: { h: Hierarchy; go: (r: Route)
                 : `Home Assistant did not provide status for ${missingEntryCount} linked integration ${missingEntryCount === 1 ? "entry" : "entries"}.`}
             </p>
           )}
+          {report.notes.length > 0 && (
+            <ul className="list-disc space-y-1 pl-4">
+              {report.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          )}
           <p>This scan checks configuration and reporting state. Run decisions require Home Assistant trace evidence.</p>
         </Fold>
       )}
@@ -581,16 +579,33 @@ function HealthBackground({ h, go, part, ready }: { h: Hierarchy; go: (r: Route)
   );
 }
 
+// Brings what a link asked for into view, and again when the page above it has its
+// content, which moves it. Never once the person has scrolled or used the page.
+function useScrollToLink(linked: boolean, ready: boolean, scroll: () => void) {
+  const taken = useRef(false);
+  useEffect(() => {
+    if (!linked) return;
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const take = () => {
+      taken.current = true;
+    };
+    for (const event of events) window.addEventListener(event, take, { capture: true, passive: true });
+    return () => {
+      for (const event of events) window.removeEventListener(event, take, { capture: true });
+    };
+  }, [linked]);
+  useEffect(() => {
+    if (!linked || taken.current) return;
+    const frame = requestAnimationFrame(scroll);
+    return () => cancelAnimationFrame(frame);
+  }, [linked, ready]);
+}
+
 // A closed block that a link can open. Its content is read only while open.
 function Fold({ title, linked = false, ready, children }: { title: ReactNode; linked?: boolean; ready: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(linked);
   const ref = useRef<HTMLDetailsElement>(null);
-  // Again once the page above has its content, which moves the block.
-  useEffect(() => {
-    if (!linked) return;
-    const frame = requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start" }));
-    return () => cancelAnimationFrame(frame);
-  }, [linked, ready]);
+  useScrollToLink(linked, ready, () => ref.current?.scrollIntoView({ block: "start" }));
   return (
     <details ref={ref} open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="min-w-0 rounded-lg border border-line bg-surface">
       <summary className="cursor-pointer rounded-lg px-3 py-2 text-[13px] font-medium hover:bg-sunken">{title}</summary>

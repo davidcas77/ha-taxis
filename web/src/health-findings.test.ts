@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HealthFinding } from "../../shared/health.ts";
 import { groupHomeHealth } from "../../shared/home-analysis.ts";
-import { groupMissingReferences, healthRowId, homeAssistantFindingPath } from "./health-findings.ts";
+import { groupMissingReferences, healthRowId, homeAssistantFindingPath, rowNextSteps } from "./health-findings.ts";
 
 const reference = (kind: "automation" | "dashboard" | "script", id: string, entities: string[]): HealthFinding => ({
   id: `references:${kind}:${id}`,
@@ -82,5 +82,33 @@ describe("healthRowId", () => {
 
   it("has no row for an issue Health does not list", () => {
     expect(healthRowId([], { findings: [reference("script", "music", ["light.gone"])], missingEntity: "light.gone" })).toBeNull();
+  });
+});
+
+describe("rowNextSteps", () => {
+  const trigger = (kind: "automation" | "script", id: string, entities: string[]): HealthFinding => reference(kind, id, entities);
+
+  it("keeps the step of a second missing entity that has no row of its own", () => {
+    const rows = groupMissingReferences([trigger("automation", "reading", ["light.gone", "sensor.alone"]), trigger("script", "music", ["light.gone"])]);
+    expect(rows.map((row) => row.id)).toEqual(["missing-reference:light.gone"]);
+    const steps = rowNextSteps(rows[0], rows);
+    expect(steps).toHaveLength(2);
+    expect(steps.join(" ")).toMatch(/light/);
+    expect(steps.join(" ")).toMatch(/sensor/);
+  });
+
+  it("leaves a second entity's step to its own row", () => {
+    const rows = groupMissingReferences([
+      trigger("automation", "reading", ["light.gone", "sensor.shared"]),
+      trigger("script", "music", ["light.gone"]),
+      trigger("script", "wake", ["sensor.shared"]),
+    ]);
+    const light = rows.find((row) => row.id === "missing-reference:light.gone")!;
+    expect(rowNextSteps(light, rows).join(" ")).not.toMatch(/sensor/);
+  });
+
+  it("gives a single finding a step for each entity it names", () => {
+    const rows = groupMissingReferences([trigger("automation", "reading", ["light.gone", "sensor.alone"])]);
+    expect(rowNextSteps(rows[0], rows)).toHaveLength(2);
   });
 });

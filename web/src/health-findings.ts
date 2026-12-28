@@ -1,5 +1,5 @@
 import type { HealthFinding, Severity } from "../../shared/health.ts";
-import type { HomeDiagnosis } from "../../shared/home-analysis.ts";
+import { groupHomeHealth, type HomeDiagnosis } from "../../shared/home-analysis.ts";
 
 export const HEALTH_SEVERITY_RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
 
@@ -55,4 +55,14 @@ export function healthRowId(findings: readonly HealthFinding[], issue: Pick<Home
     if (row) return row.id;
   }
   return null;
+}
+
+// The next steps a row shows. A group speaks for its own entity and for those without a group of their own;
+// a single finding for each entity it names.
+export function rowNextSteps(row: FindingRow, rows: readonly FindingRow[]): string[] {
+  const grouped = new Set(rows.flatMap((entry) => (entry.related && entry.entity ? [entry.entity] : [])));
+  const steps = groupHomeHealth(row.related ?? [row])
+    .filter(({ missingEntity }) => !row.related || missingEntity === row.entity || !grouped.has(missingEntity ?? ""))
+    .map((entry) => entry.next);
+  return [...new Set(steps)];
 }

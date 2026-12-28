@@ -7,7 +7,7 @@ import { useHealthRepairs } from "./health-repairs.tsx";
 import { useHealth } from "./health-provider.tsx";
 import { homeAnalysisStatus, useHomeAnalysis } from "./home-analysis.tsx";
 import { useHomeInvestigation } from "./home-investigation.tsx";
-import { motionLightNews, useHomeMotionLight } from "./home-motion-light.tsx";
+import { MOTION_LIGHT_UNREAD, motionLightNews, useHomeMotionLight } from "./home-motion-light.tsx";
 import { observerNews, useHomeObserver } from "./home-observer.tsx";
 import { homeHealthWithoutIncidentDuplicates, integrationIncidents, type IntegrationIncident } from "./integration-incidents.ts";
 import { AI_SETTINGS, toHash } from "./route.ts";
@@ -16,6 +16,9 @@ import { Button } from "./ui.tsx";
 
 const LINK = "rounded font-medium text-accent hover:underline";
 const count = (n: number, singular: string, plural: string) => `${n.toLocaleString()} ${n === 1 ? singular : plural}`;
+
+// One height for an issue and for its placeholder; on a phone a title has two lines.
+const ROW = "min-h-[30px] max-lg:min-h-12 pointer-coarse:min-h-12";
 
 function affected({ unavailable, unverified }: IntegrationIncident) {
   if (unavailable.length) return `${count(unavailable.length, "entity", "entities")} unavailable`;
@@ -45,11 +48,12 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
   const investigation = useHomeInvestigation(healthReadAt);
   const plan = investigation?.ok && investigation.available && investigation.mode !== "paused" ? investigation.plan : null;
   const monitor = observerNews(useHomeObserver());
-  const motion = motionLightNews(useHomeMotionLight(), h);
+  const motionRead = useHomeMotionLight();
+  const motion = motionLightNews(motionRead, h);
   const news = [
     { name: "Home investigation", text: plan?.title },
     { name: "Local Home monitor", text: monitor },
-    { name: "Motion and light monitor", text: motion },
+    { name: "Motion and light monitor", text: motionRead?.ok === false ? null : motion },
   ];
   const repairCount = repairs.result?.ok ? repairs.result.total : 0;
   return (
@@ -71,7 +75,7 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
         </div>
       )}
       {!error && (loading || !report) && (
-        <p role="status" className="text-xs text-muted">
+        <p role="status" className="sr-only">
           {report ? "Updating the diagnosis…" : "Reading Health checks…"}
         </p>
       )}
@@ -100,6 +104,23 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
           </a>
         </details>
       )}
+      {/* The room the first report will take, so nothing below moves when it arrives. */}
+      {!report && !error && (
+        <>
+          <ol aria-hidden className="divide-y divide-line">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <li key={index} className={index >= 3 ? "max-lg:hidden" : undefined}>
+                <span className={`flex items-center px-1 ${ROW}`}>
+                  <span className="block h-3 w-48 rounded bg-sunken" />
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p aria-hidden className="text-xs">
+            &nbsp;
+          </p>
+        </>
+      )}
       {issues.length > 0 && (
         <ol className="divide-y divide-line">
           {issues.slice(0, 5).map((issue, index) => {
@@ -108,11 +129,11 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
               <li key={issue.id} className={index >= 3 ? "max-lg:hidden" : undefined}>
                 <a
                   href={toHash(row ? { page: "health", finding: row } : { page: "health", check: issue.check })}
-                  className="flex min-h-[30px] items-center gap-2 rounded px-1 py-1 text-[13px] hover:bg-sunken max-lg:min-h-11 pointer-coarse:min-h-11"
+                  className={`flex items-center gap-2 rounded px-1 py-1 text-[13px] hover:bg-sunken ${ROW}`}
                 >
                   <span aria-hidden className={`size-2 shrink-0 rounded-full ${issue.severity === "error" ? "bg-danger" : "bg-warn"}`} />
                   <span className="sr-only">{issue.severity === "error" ? "Error:" : "Warning:"}</span>
-                  <span title={issue.title} className="min-w-0 wrap-anywhere lg:truncate">
+                  <span title={issue.title} className="min-w-0 wrap-anywhere max-lg:line-clamp-2 lg:truncate">
                     {issue.title}
                   </span>
                 </a>
@@ -137,6 +158,11 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
             ? "No priority issues in the available Taxis checks. Some evidence is missing or out of date."
             : "No priority issues found in the Taxis checks that ran."}
         </Line>
+      )}
+      {repairs.result === null && (
+        <p aria-hidden className="text-[13px]">
+          &nbsp;
+        </p>
       )}
       {repairCount > 0 && (
         <Line>
@@ -163,6 +189,11 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
               · {text}
             </Line>
           ),
+      )}
+      {motion === MOTION_LIGHT_UNREAD && (
+        <p role="status" className="text-xs text-warn">
+          {motion}
+        </p>
       )}
       {status && (
         <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">

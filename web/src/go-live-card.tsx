@@ -28,7 +28,7 @@ export function GoLiveCard({ go, fetchedAt }: { go: (route: Route) => void; fetc
         </h2>
         <p className="text-xs text-muted">{interrupted ? "It stopped halfway. Open Go live and hand it back." : "Taxis automations"}</p>
       </div>
-      <Button tone="primary" className="max-lg:min-h-11" onClick={() => go(GO_LIVE)}>
+      <Button tone={live === total && !interrupted ? "plain" : "primary"} className="max-lg:min-h-11" onClick={() => go(GO_LIVE)}>
         Go live
       </Button>
     </Card>

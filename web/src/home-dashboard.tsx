@@ -14,6 +14,8 @@ import { Button } from "./ui.tsx";
 
 type Go = (route: Route) => void;
 
+const count = (n: number, singular: string, plural: string) => `${n.toLocaleString()} ${n === 1 ? singular : plural}`;
+
 const WholeHouseGuideContent = deferredView("the whole-house guide", async () => (await import("./home-whole-house-guide.tsx")).default);
 
 export function HomeDashboard({
@@ -26,6 +28,7 @@ export function HomeDashboard({
   installed,
   recipeError,
   notReady,
+  counting,
   loadingText,
   retry,
   guideAlert,
@@ -39,10 +42,15 @@ export function HomeDashboard({
   installed: RecipeInstalled | null;
   recipeError: string | null;
   notReady: boolean;
+  counting: boolean;
   loadingText: string;
   retry: () => void;
   guideAlert?: React.ReactNode;
 }) {
+  const read = new Date(h.fetchedAt);
+  const fullRead = `Home Assistant read ${read.toLocaleString()}`;
+  const shortRead =
+    read.toDateString() === new Date().toDateString() ? read.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : read.toLocaleString();
   return (
     <>
       <header className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -51,10 +59,14 @@ export function HomeDashboard({
           Overview
         </h1>
         <p className="text-[13px] text-muted">
-          {h.counts.areas.toLocaleString()} rooms · {h.counts.devices.toLocaleString()} devices · {h.counts.entities.toLocaleString()} active entities
+          {count(h.counts.areas, "room", "rooms")} · {count(h.counts.devices, "device", "devices")} ·{" "}
+          {count(h.counts.entities, "active entity", "active entities")}
         </p>
-        <p className="ml-auto text-xs text-muted">
-          Home Assistant read <time dateTime={h.fetchedAt}>{new Date(h.fetchedAt).toLocaleString()}</time>
+        <p className="ml-auto text-xs text-muted" title={fullRead}>
+          <time dateTime={h.fetchedAt}>
+            <span aria-hidden>Read {shortRead}</span>
+            <span className="sr-only">{fullRead}</span>
+          </time>
         </p>
       </header>
       {/* One column on a phone, in this order; problems and Go live sit to the right of the rooms on a wide screen. */}
@@ -63,15 +75,15 @@ export function HomeDashboard({
           <HomeDiagnosis h={h} go={go} />
         </div>
         <div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          <HomeRooms h={h} go={go} areas={areas} possibilities={possibilities}>
+          <HomeRooms h={h} go={go} areas={areas} possibilities={possibilities} counting={counting}>
             {guideAlert}
-            {notReady && !guideAlert && (
-              <p role="status" className="text-xs text-muted">
+            {(counting || (notReady && !guideAlert)) && (
+              <p role="status" className={counting ? "sr-only" : "text-xs text-muted"}>
                 {loadingText}
               </p>
             )}
-            {!notReady && installed === null && <p className="text-xs text-warn">Taxis hasn't checked what is installed yet.</p>}
-            {!notReady && <OwnCheck controls={controls} retry={retryControls} />}
+            {!counting && !notReady && installed === null && <p className="text-xs text-warn">Taxis hasn't checked what is installed yet.</p>}
+            {!counting && !notReady && <OwnCheck controls={controls} retry={retryControls} />}
             {recipeError && installed === null && (
               <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warn">
                 Automation status could not be read.

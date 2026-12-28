@@ -19,7 +19,7 @@ const RoomAudit = deferredView("room evidence", async () => (await import("./roo
 const RoomGuide = deferredView("the room guide", async () => (await import("./guide-room.tsx")).RoomGuide);
 
 export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | null; go: (route: Route) => void }) {
-  const { inventory, naming, parameters, changes, inventoryLoaded, namingLoaded, parametersLoaded, notify, reload } = useTaxis();
+  const { inventory, naming, parameters, changes, inventoryLoaded, namingLoaded, parametersLoaded, notify, reload, error } = useTaxis();
   const [guide, setGuide] = useState<GuideSettings | null>(null);
   const [guideError, setGuideError] = useState<string | null>(null);
   const [installation, setInstallation] = useState<{ value: RecipeInstalled; fetchedAt: string } | null>(null);
@@ -77,6 +77,9 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
   const room = areaId && Object.hasOwn(h.areas, areaId) ? h.areas[areaId] : null;
   const notReady = !guide || !inventoryLoaded || !namingLoaded || !parametersLoaded;
   const loadingText = guideError ? "Saved room decisions could not be read." : "Reading rooms and their equipment…";
+  // Counts still on their way, as opposed to a read that failed.
+  const failed = guideError !== null || (notReady && error !== null);
+  const counting = !failed && (notReady || (installed === null && recipeError === null) || controls === "loading");
   const retryGuide = () => setRevision((value) => value + 1);
   const retryRecipes = () => {
     verifiedAt.current = null;
@@ -166,6 +169,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
           installed={installed}
           recipeError={recipeError}
           notReady={notReady}
+          counting={counting}
           loadingText={loadingText}
           retry={retryRecipes}
           guideAlert={guideAlert}

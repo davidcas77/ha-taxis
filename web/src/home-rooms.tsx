@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { AreaReadiness } from "../../shared/guide.ts";
 import type { RoomPossibilities } from "../../shared/room-possibilities.ts";
 import type { Hierarchy } from "../../shared/types.ts";
@@ -23,12 +23,15 @@ export function HomeRooms({
   go,
   areas,
   possibilities,
+  counting,
   children,
 }: {
   h: Hierarchy;
   go: (route: Route) => void;
   areas: readonly AreaReadiness[];
   possibilities: ReadonlyMap<string, RoomPossibilities>;
+  // The counts are being read.
+  counting: boolean;
   // Short lines about what could not be read.
   children?: ReactNode;
 }) {
@@ -36,11 +39,17 @@ export function HomeRooms({
   const [lastRoomId] = useState(readHomeRoom);
   const [query, setQuery] = useState("");
   const [showEmpty, setShowEmpty] = useState(false);
-  const { rooms, empty } = useMemo(() => homeRoomRows(h, possibilities, query), [h, possibilities, query]);
+  // Nothing moves when the counts arrive: until the first ones, rooms are not listed; a later read keeps the last ones.
+  const settled = useRef<ReadonlyMap<string, RoomPossibilities> | null>(null);
+  if (!counting) settled.current = possibilities;
+  const counted = settled.current;
+  const { rooms, empty } = useMemo(() => homeRoomRows(h, counted ?? new Map(), query), [h, counted, query]);
+  const waiting = counted === null && !query.trim();
   const active = useMemo(() => activeHomeRooms(areas), [areas]);
   const resumeId = (lastRoomId && Object.hasOwn(h.areas, lastRoomId) ? lastRoomId : active[0]?.areaId) ?? null;
   const resume = resumeId ? h.areas[resumeId] : null;
   const resumeAssessment = areas.find(({ areaId }) => areaId === resumeId);
+  const reason = (resumeAssessment && roomWorkReason(resumeAssessment)) ?? undefined;
   const hasRooms = h.counts.areas > 0;
 
   const row = ({ id, name, floor, counts }: HomeRoomRow) => (
@@ -54,7 +63,9 @@ export function HomeRooms({
       {COUNTS.map(({ key }) => (
         <td key={key} className={`${CELL} text-right tabular-nums`}>
           {counts &&
-            (counts[key] || (
+            (counts[key] ? (
+              <span className={key === "can" ? "text-accent" : undefined}>{counts[key]}</span>
+            ) : (
               <>
                 <span className="text-muted" aria-hidden>
                   –
@@ -83,11 +94,17 @@ export function HomeRooms({
           {resume && (
             <a
               href={toHash({ page: "guide", areaId: resume.id })}
-              title={(resumeAssessment && roomWorkReason(resumeAssessment)) ?? undefined}
+              title={reason}
+              aria-describedby={reason ? "home-continue-reason" : undefined}
               className="rounded font-medium text-accent wrap-anywhere hover:underline"
             >
               Continue: {resume.name}
             </a>
+          )}
+          {resume && reason && (
+            <span id="home-continue-reason" className="sr-only">
+              {reason}
+            </span>
           )}
         </div>
       </div>
@@ -121,7 +138,15 @@ export function HomeRooms({
                 </tr>
               </thead>
               <tbody>
-                {rooms.map(row)}
+                {waiting &&
+                  rooms.slice(0, 8).map(({ id }) => (
+                    <tr key={id} aria-hidden>
+                      <td className={CELL} colSpan={4}>
+                        <span className="block h-3 w-32 rounded bg-sunken" />
+                      </td>
+                    </tr>
+                  ))}
+                {!waiting && rooms.map(row)}
                 {empty.length > 0 && (
                   <tr>
                     <td colSpan={4} className="border-t border-line p-0">

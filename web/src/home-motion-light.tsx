@@ -133,8 +133,11 @@ export function useHomeMotionLight() {
   return result;
 }
 
-// What the Overview says: a pattern that was found, while the check is running.
+export const MOTION_LIGHT_UNREAD = "Could not read the motion and light monitor. Retrying in 30 seconds.";
+
+// What the Overview says: that it could not be read, or a pattern found while the check is running.
 export function motionLightNews(result: HomeMotionLightResponse | null, h: Hierarchy): string | null {
+  if (result?.ok === false) return MOTION_LIGHT_UNREAD;
   if (!result?.ok || !result.available || !result.enabled || !result.monitorEnabled || !result.finding) return null;
   const room = h.areas[result.finding.areaId]?.name;
   return `${room ? `${room} · ` : ""}${motionLightSummary(result.finding.observation)}`;
@@ -145,7 +148,7 @@ export function HomeMotionLightStatus({ h, go }: { h: Hierarchy; go: Go }) {
   if (result?.ok === false) {
     return (
       <p role="status" className="rounded-lg border border-line bg-surface px-3 py-2 text-xs text-warn">
-        Could not read the motion and light monitor. Retrying in 30 seconds.
+        {MOTION_LIGHT_UNREAD}
       </p>
     );
   }
