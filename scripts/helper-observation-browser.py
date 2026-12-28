@@ -3,6 +3,7 @@
 Start the mock with MOCK_HA_MOTION_OBSERVATION=1.
 """
 import os
+import re
 import unittest
 from urllib.parse import parse_qs, urlsplit
 
@@ -27,6 +28,9 @@ class HelperObservationRegression(unittest.TestCase):
             page.on("request", lambda request: requests.append(request) if "/api/" in request.url else None)
             page.goto(f"{BASE}/#organize/helpers/{GROUP}", wait_until="domcontentloaded")
             panel = page.locator("details").filter(has_text="Check motion group history")
+            evidence = page.get_by_role("region", name=re.compile("^Helper evidence for "))
+            expect(evidence.get_by_text(re.compile(r"^Motion group · \d+ sensors?$"))).to_be_visible()
+            expect(evidence.get_by_role("heading", name=re.compile(r"^Sensors in this group \(\d+\)$"))).to_be_visible()
             start = panel.get_by_label("Start time (local)")
             expect(start).to_be_hidden()
             panel.locator("summary").click()

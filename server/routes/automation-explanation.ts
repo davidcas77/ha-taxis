@@ -20,7 +20,7 @@ const RUN_PATH = `${PATH}/runs/:runId`;
 const NOT_FOUND = "This automation is no longer available.";
 const NO_ID = "Home Assistant did not provide a unique trace ID for this automation.";
 const TRACE_UNAVAILABLE = "Home Assistant did not return usable trace history.";
-const RUN_UNAVAILABLE = "This run is no longer available in retained Home Assistant traces.";
+const RUN_UNAVAILABLE = "Home Assistant no longer has a record of this run.";
 const CONDITION_UNAVAILABLE = "This trace did not establish a comparable brightness condition.";
 
 function traceError(error: unknown): string {

@@ -1,4 +1,5 @@
 """Mobile Helpers checks against Demo House, with one intercepted recovery fixture."""
+import re
 import unittest
 
 from playwright.sync_api import expect, sync_playwright
@@ -60,7 +61,7 @@ class HelperRecoveryRegression(unittest.TestCase):
             page.route("**/api/hierarchy*", hierarchy)
             page.route("**/api/changes", changes)
             page.goto(f"{BASE}/#organize/helpers/{GROUP}", wait_until="domcontentloaded")
-            recovery = page.get_by_role("region", name="Recover group inputs")
+            recovery = page.get_by_role("region", name=re.compile(r"in this group (isn't|aren't) responding$"))
             select = recovery.get_by_role("combobox")
             expect(select.locator("option")).to_have_count(2)
             expect(select).to_have_value("")
@@ -89,12 +90,29 @@ class HelperRecoveryRegression(unittest.TestCase):
             }])
             browser.close()
 
+    def test_a_light_group_says_what_it_is(self):
+        with sync_playwright() as playwright:
+            browser = launch(playwright)
+            page = browser.new_page(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+            page.goto(f"{BASE}/#organize/helpers/light.hall_lights", wait_until="domcontentloaded")
+            panel = page.get_by_role("region", name="Helper evidence for Hall lights")
+            expect(panel.get_by_text(re.compile(r"^Light group · \d+ lights$"))).to_be_visible()
+            expect(panel.get_by_text(re.compile(r"^Turning it on or off does the same to (both|all \d+) lights\.$"))).to_be_visible()
+            expect(panel.get_by_role("heading", name=re.compile(r"^Lights in this group \(\d+\)$"))).to_be_visible()
+            expect(panel.get_by_text("Reporting", exact=False)).to_have_count(0)
+            expect(panel.locator("li").filter(has_text="· Off").first).to_be_visible()
+            expect(panel.get_by_role("heading", name="Used by", exact=True)).to_be_visible()
+            row = page.get_by_role("table", name="Helpers list").get_by_role("row").filter(has_text="Hall lights")
+            expect(row.get_by_text(re.compile(r"^Light group · \d+ lights$"))).to_be_visible()
+            page.screenshot(path=str(screenshot_dir() / "helper-light-group-desktop-dark.png"))
+            browser.close()
+
     def test_unavailable_group_member_and_template_input_status_stay_local(self):
         with sync_playwright() as playwright:
             browser = launch(playwright)
             page = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
             page.goto(f"{BASE}/#organize/helpers/binary_sensor.downstairs_motion", wait_until="domcontentloaded")
-            recovery = page.get_by_role("region", name="Recover group inputs")
+            recovery = page.get_by_role("region", name=re.compile(r"in this group (isn't|aren't) responding$"))
             expect(recovery.get_by_text("An unavailable or restored input", exact=False)).to_be_visible()
             expect(recovery.get_by_text("No matching replacement", exact=False)).to_be_visible()
             expect(recovery.get_by_role("combobox")).to_have_count(0)

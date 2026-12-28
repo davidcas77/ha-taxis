@@ -1793,40 +1793,45 @@ export function BulkBar({
     if (ok && skipped.length) notify({ tone: "error", text: `${skipped.length} left out: ${skipWhy}` });
     if (ok) onDone();
   };
+  // Inside a table's toolbar it wraps with it; on its own it scrolls in one line.
+  const group = inline ? "flex max-w-full flex-wrap items-center gap-1.5" : "flex shrink-0 items-center gap-1.5";
   return (
     <div
       role="region"
       aria-label="Change the selected entities"
       className={
         inline
-          ? "flex shrink-0 flex-nowrap items-center gap-3"
+          ? "flex max-w-full flex-wrap items-center gap-3"
           : "sticky top-0 z-10 flex min-w-0 max-w-full flex-nowrap items-center gap-3 overflow-x-auto rounded-lg border border-accent/40 bg-surface p-2 shadow-sm"
       }
     >
       <span className="shrink-0 whitespace-nowrap text-[13px] font-medium">{ids.length} selected</span>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <label htmlFor="bulk-area" className="shrink-0 whitespace-nowrap text-xs text-muted">
-          Assign area to selected entities
-        </label>
-        {requireArea && (
-          <TooltipButton
-            label="Area assignment help"
-            compact
-            className="shrink-0 text-muted"
-            content="Only selected entities on this page are changed. Entities outside the registry cannot be selected. An entity that uses its device name needs its own display name to assign a separate area; otherwise move its device in Organize."
-          >
-            <Info className="size-3.5" aria-hidden />
-          </TooltipButton>
-        )}
-        <div className="w-48 shrink-0">
-          <AreaSelect
-            h={h}
-            id="bulk-area"
-            value={area}
-            onChange={setArea}
-            disabled={busy || !ids.length}
-            noneLabel={requireArea ? "Choose an area…" : "Same as their device"}
-          />
+      <div className={group}>
+        {/* The label stays beside its field: in a narrow toolbar both give way. */}
+        <div className="flex max-w-full items-center gap-1.5">
+          <label htmlFor="bulk-area" className={`text-xs text-muted ${inline ? "min-w-0" : "shrink-0 whitespace-nowrap"}`}>
+            Assign area to selected entities
+          </label>
+          {requireArea && (
+            <TooltipButton
+              label="Area assignment help"
+              compact
+              className="shrink-0 text-muted"
+              content="Only selected entities on this page are changed. Entities outside the registry cannot be selected. An entity that uses its device name needs its own display name to assign a separate area; otherwise move its device in Organize."
+            >
+              <Info className="size-3.5" aria-hidden />
+            </TooltipButton>
+          )}
+          <div className={`w-48 ${inline ? "min-w-24" : "shrink-0"}`}>
+            <AreaSelect
+              h={h}
+              id="bulk-area"
+              value={area}
+              onChange={setArea}
+              disabled={busy || !ids.length}
+              noneLabel={requireArea ? "Choose an area…" : "Same as their device"}
+            />
+          </div>
         </div>
         <Button
           disabled={busy || !ids.length || (requireArea && !area)}
@@ -1845,7 +1850,7 @@ export function BulkBar({
       </div>
       {ids.length > 0 && (
         <>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className={group}>
             <select aria-label="Label" className={`${inputClass} w-40!`} value={label} onChange={(ev) => setLabel(ev.target.value)}>
               <option value="">Choose a label…</option>
               {labels.map((l) => (

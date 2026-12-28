@@ -48,6 +48,7 @@ class AutomationsPage(unittest.TestCase):
         page = self.open()
         expect(page.get_by_role("heading", name="Automations", level=1)).to_be_visible()
         expect(page.get_by_text("Checking…")).to_have_count(0)
+        expect(page.get_by_text("Reading what it does…")).to_have_count(0)
         self.assertEqual(self.total(page), len(self.automations))
         expect(page.locator("main li").get_by_text("Made by Taxis").first).to_be_visible()
         page.screenshot(path=str(screenshot_dir() / "automations-desktop-light.png"), full_page=True)
@@ -78,7 +79,8 @@ class AutomationsPage(unittest.TestCase):
     def test_button_rows_the_long_off_list_and_back_on_a_phone(self):
         page = self.open()
         expect(page.get_by_text("Checking…")).to_have_count(0)
-        expect(page.locator("main li").get_by_text("Started by a button · Controls:").first).to_be_visible()
+        expect(page.get_by_text("Reading what it does…")).to_have_count(0)
+        expect(page.locator("main li p[data-does]").filter(has_text="When Desk remote button 2 is used, turn on Living lamp.")).to_be_visible()
 
         def many_off(route):
             body = route.fetch().json()
@@ -116,6 +118,32 @@ class AutomationsPage(unittest.TestCase):
         expect(phone).to_have_url(BASE + "/#organize/automations/" + first["entityId"])
         back.click()
         expect(phone).to_have_url(BASE + "/#organize/automations/list")
+        self.assertEqual((self.errors, self.writes), ([], []))
+
+    def test_every_row_says_what_it_does_and_nothing_moves(self):
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="dark")
+        page = context.new_page()
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        held = []
+        page.route("**/api/recipes/state?*", lambda route: held.append(route) if "controls=1" in route.request.url else route.continue_())
+        page.goto(BASE + "/#automations")
+        expect(page.get_by_text("Reading what it does…").first).to_be_visible()
+        expect(page.get_by_text("Still checking what needs attention…")).to_have_count(0)
+        line = page.locator("main li p[data-does]").first
+        before = line.bounding_box()["height"]
+        for route in held:
+            route.continue_()
+        expect(page.get_by_text("Reading what it does…")).to_have_count(0)
+        self.assertEqual(line.bounding_box()["height"], before)
+        # One line each on a wide screen, with the whole sentence in the title.
+        self.assertTrue(page.evaluate("() => [...document.querySelectorAll('main li p[data-does]')].every(p => p.getBoundingClientRect().height < 24 && p.title === p.textContent)"))
+        sentences = page.locator("main li p[data-does]").all_inner_texts()
+        self.assertEqual(len(sentences), len(self.automations))
+        self.assertTrue(any(text == "When Hall motion turns on, turn on Hall lights." for text in sentences), sentences)
+        self.assertEqual([text for text in sentences if "light." in text or "does nothing" in text or "blueprint “occupancy”" in text], [])
+        self.assertTrue(any(text == "When Bedroom button is pressed once, switch Bedside left on or off." for text in sentences), sentences)
+        page.get_by_role("textbox", name="Find an automation").fill("turn on Hall lights")
+        expect(page.locator("main li")).to_have_count(sum("turn on hall lights" in text.lower() for text in sentences))
         self.assertEqual((self.errors, self.writes), ([], []))
 
     def test_new_automation_choices_and_old_links(self):

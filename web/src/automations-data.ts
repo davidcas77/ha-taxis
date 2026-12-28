@@ -1,6 +1,7 @@
 // The rows of the Automations page: every automation in the home, in one list.
 // Pure. It only says what the facts it is given show: what can't be read is
 // unknown, never on or off.
+import { describeAutomation, hierarchyLookup } from "../../shared/automation-words.ts";
 import { isDraftId } from "../../shared/automation-drafts.ts";
 import type { HandoverRow } from "../../shared/handover.ts";
 import type { HealthFinding } from "../../shared/health/types.ts";
@@ -26,6 +27,8 @@ export type AutomationRow = {
   // The names of what it controls, "checking" while that is read, "unknown" when
   // the targets of the user's own can't be read, and null when there is nothing to say.
   controls: string[] | "checking" | "unknown" | null;
+  // One sentence of what it does, when its configuration was summarized.
+  does: string | null;
   // Only a button or remote starts it.
   pressed: boolean;
   lastRun: string | null;
@@ -90,6 +93,8 @@ export function automationRows(h: Hierarchy, facts: AutomationFacts): Automation
   const health = problems(facts.findings ?? []);
   const waiting = new Set(facts.changes.filter((c) => c.kind === "automation" || c.kind === "entity").map((c) => c.targetId));
   const nameOf = (id: string) => h.entities[id]?.name ?? id;
+  const look = hierarchyLookup(h);
+  const summaries = typeof facts.controls === "string" ? undefined : facts.controls.summaries;
 
   return Object.values(h.entities)
     .filter((e) => e.domain === "automation")
@@ -144,6 +149,7 @@ export function automationRows(h: Hierarchy, facts: AutomationFacts): Automation
         state,
         disabled: e.disabled,
         controls,
+        does: summaries && Object.hasOwn(summaries, e.entityId) ? describeAutomation(summaries[e.entityId], look).sentence : null,
         pressed,
         lastRun: row?.lastRun ?? null,
         attention,
@@ -173,7 +179,7 @@ export function filterRows(rows: readonly AutomationRow[], query: string, areas:
     (row) =>
       (!areas.size || areas.has(row.areaId)) &&
       (!whose || row.whose === whose) &&
-      (!wanted || `${row.name} ${row.entityId} ${row.room}`.toLowerCase().includes(wanted)),
+      (!wanted || `${row.name} ${row.entityId} ${row.room} ${row.does ?? ""}`.toLowerCase().includes(wanted)),
   );
 }
 

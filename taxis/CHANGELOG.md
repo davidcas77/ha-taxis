@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Automations say what they do.** Each row now reads as a sentence, such as "When Hall motion turns on, turn on Hall lights.", and search finds it. Button presses read as "is pressed once" or "twice", and each of the recipes Taxis made says what it does.
+- **An automation's page explains itself.** What it does (When, Only if, Then) and what its last run did are there on opening, with nothing to press. The steps and earlier runs are under "Step by step and other runs".
+- **No more arrows that open nothing.** A device has an arrow only when there is something to list, a table row only when a hidden column has something to say, and narrow tables no longer cut off their toolbar.
+- **Helpers say what they are.** A helper shows its type, such as "Light group · 10 lights", what a light or switch group does, and each member's state.
+
 ## 0.8.3
 
 - **One page for automations.** Automations now shows every automation in your home: what needs attention, what is on and what is off, whose it is and what it controls, with one button to make a new one. Go live, Buttons, Describe and the ready-made ones are tabs beside it. Recipes is now called Ready-made and is one of those tabs; old links to it still work.

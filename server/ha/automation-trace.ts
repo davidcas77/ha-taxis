@@ -1,11 +1,16 @@
 import type {
+  AutomationAction,
+  AutomationCondition,
   AutomationConfiguration,
   AutomationRun,
   AutomationRunOutcome,
   AutomationRunStep,
   AutomationRunSummary,
   AutomationTarget,
+  AutomationTrigger,
 } from "../../shared/automation-explanation.ts";
+import { RECIPE_KEYS } from "../../shared/blueprints/types.ts";
+import { RECIPE_WORDS } from "../../shared/recipe-words.ts";
 import { isLuxSensor, luxConditionMatches } from "../../shared/automation-explanation.ts";
 import { actionsOf, asArr, conditionsOf, isObj, triggersOf, triggerKind, type Obj } from "../../shared/health/automation-scan.ts";
 import type { Hierarchy } from "../../shared/types.ts";
@@ -50,7 +55,32 @@ const NUMERIC_UNITS: Record<string, string[]> = {
   current: ["A", "mA"],
 };
 const STATES = new Set(["on", "off", "unknown", "unavailable", "idle", "active", "paused", "open", "closed", "locked", "unlocked"]);
-const STATE_DOMAINS = new Set(["binary_sensor", "input_boolean", "light", "switch", "fan", "lock", "cover", "timer", "automation"]);
+const STATE_DOMAINS = new Set([
+  "binary_sensor",
+  "input_boolean",
+  "input_select",
+  "light",
+  "switch",
+  "fan",
+  "lock",
+  "cover",
+  "timer",
+  "automation",
+  "event",
+  "person",
+  "device_tracker",
+  "climate",
+  "media_player",
+  "vacuum",
+  "alarm_control_panel",
+]);
+// A short value of up to four words or small numbers: "on", "Single press",
+// "button_1_long". Longer, mixed or punctuated text is not shown.
+const WORD = /^(?=.{1,32}$)(?:[A-Za-z]{1,16}|\d{1,4})(?:[ _-](?:[A-Za-z]{1,16}|\d{1,4})){0,3}$/;
+const EVENT_TYPE = /^(?=.{1,48}$)[a-z]{1,16}(?:[._](?:[a-z]{1,16}|\d{1,4})){0,5}$/;
+const SECRET_NAME = /token|key|secret|password|code/;
+const CLOCK = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const TARGET_KINDS = ["entity", "device", "area", "floor", "label"] as const;
 const CONFIG_FIELDS = ["condition", "conditions", "choose", "default", "then", "else", "sequence", "if", "repeat", "while", "until", "parallel"] as const;
 
@@ -133,35 +163,286 @@ function flattenTriggers(config: unknown): Obj[] {
   return flattened;
 }
 
+const templated = (value: unknown): boolean =>
+  typeof value === "string" ? value.includes("{{") || value.includes("{%") : Array.isArray(value) && value.some(templated);
+
+const attributeName = (value: unknown, ctx: Projection): string | null => {
+  const name = safe(value, WORD, ctx);
+  return name && /^[a-z_]+$/.test(name) && !SECRET_NAME.test(name) ? name : null;
+};
+
+// The values of a from/to/state field; `hidden` when one of them is not shown.
+function words(value: unknown, ctx: Projection): { values: string[]; hidden: boolean } {
+  const raw = asArr(value).slice(0, MAX_TARGETS);
+  const values = raw.flatMap((item) => safe(typeof item === "number" ? String(item) : item, WORD, ctx) ?? []);
+  return { values, hidden: values.length !== raw.length };
+}
+
+// Seconds, from "00:05:00", 300 or { minutes: 5 }. A template gives null.
+function seconds(value: unknown): number | null {
+  if (typeof value === "number") return number(value);
+  if (typeof value === "string") {
+    const match = /^(-)?(\d{1,3}):([0-5]\d)(?::([0-5]\d))?$/.exec(value);
+    return match ? (match[1] ? -1 : 1) * (Number(match[2]) * 3600 + Number(match[3]) * 60 + Number(match[4] ?? 0)) : null;
+  }
+  if (!isObj(value)) return null;
+  let total = 0;
+  for (const [unit, size] of Object.entries({ days: 86400, hours: 3600, minutes: 60, seconds: 1, milliseconds: 0.001 })) {
+    if (value[unit] === undefined) continue;
+    const amount = number(Number(value[unit]));
+    if (amount === null) return null;
+    total += amount * size;
+  }
+  return total;
+}
+
+const clock = (value: unknown): string | null => {
+  const match = typeof value === "string" ? CLOCK.exec(value) : null;
+  return match ? `${match[1].padStart(2, "0")}:${match[2]}${match[3] && match[3] !== "00" ? `:${match[3]}` : ""}` : null;
+};
+
+const knownEntity = (value: unknown, ctx: Projection): string | null => {
+  const id = safe(value, KEY, ctx);
+  return id && Object.hasOwn(ctx.h.entities, id) ? id : null;
+};
+
+// Numbers, or the known entity a limit is read from.
+function limits(node: Obj, ctx: Projection) {
+  const out: { above?: number; below?: number; aboveOf?: string; belowOf?: string } = {};
+  for (const side of ["above", "below"] as const) {
+    const value = number(node[side]);
+    const of = knownEntity(node[side], ctx);
+    if (value !== null) out[side] = value;
+    else if (of) out[`${side}Of`] = of;
+  }
+  return out;
+}
+
+function summarizeTrigger(trigger: Obj, ctx: Projection): AutomationTrigger {
+  const kind = safe(triggerKind(trigger), SELECTOR, ctx) ?? "other";
+  const out: AutomationTrigger = { kind, targets: readTargets(ctx, trigger.target, trigger).targets };
+  for (const side of ["from", "to"] as const) {
+    if (trigger[side] === undefined || trigger[side] === null) continue;
+    if (templated(trigger[side])) out.template = true;
+    const read = words(trigger[side], ctx);
+    if (read.values.length) out[side] = read.values;
+    if (read.hidden && !templated(trigger[side])) out.hidden = true;
+  }
+  const attribute = attributeName(trigger.attribute, ctx);
+  if (attribute) out.attribute = attribute;
+  else if (trigger.attribute) out.hidden = true;
+  const held = seconds(trigger.for);
+  if (held) out.for = held;
+  else if (templated(trigger.for)) out.template = true;
+  if (trigger.value_template) out.template = true;
+  if (kind === "numeric_state") Object.assign(out, limits(trigger, ctx));
+  if (kind === "time") {
+    const times = asArr(trigger.at).slice(0, MAX_TARGETS);
+    const at = times.flatMap((value) => clock(value) ?? []);
+    if (at.length) out.at = at;
+    out.targets = times.flatMap((value) => {
+      const id = knownEntity(value, ctx);
+      return id ? [{ kind: "entity" as const, id }] : [];
+    });
+    if (at.length + out.targets.length !== times.length) out.hidden = true;
+  }
+  const event = trigger.event;
+  if (event === "sunrise" || event === "sunset" || event === "start" || event === "shutdown" || event === "enter" || event === "leave") out.event = event;
+  const offset = seconds(trigger.offset);
+  if (offset) out.offset = offset;
+  if (kind === "event") {
+    const types = asArr(trigger.event_type);
+    const eventType = safe(types.length === 1 ? types[0] : null, EVENT_TYPE, ctx);
+    if (eventType) out.eventType = eventType;
+    else out.hidden = true;
+    const data = object(trigger.event_data);
+    const value = safe(data.command ?? data.subtype ?? data.type, WORD, ctx);
+    if (value) out.value = value;
+  }
+  if (kind === "device") {
+    const type = safe(trigger.type, WORD, ctx);
+    const subtype = safe(trigger.subtype, WORD, ctx);
+    if (type) out.type = type;
+    if (subtype) out.subtype = subtype;
+  }
+  const zone = knownEntity(trigger.zone, ctx);
+  if (zone) out.zone = zone;
+  return out;
+}
+
+const enabled = (node: unknown) => !isObj(node) || node.enabled !== false;
+
+// `flat` while an "and" adds nothing: at the top, not inside an "or" or a "not".
+function summarizeConditions(list: unknown[], ctx: Projection, depth = 0, flat = true): AutomationCondition[] {
+  if (depth > 4) return [];
+  return list
+    .slice(0, MAX_CONFIG_STEPS)
+    .filter(enabled)
+    .flatMap((node): AutomationCondition[] => {
+      const empty = { targets: [], below: null, above: null, state: null };
+      // The shorthand: a template as a string.
+      if (typeof node === "string") return [{ ...empty, kind: "template", template: true }];
+      if (!isObj(node)) return [];
+      const shorthand = (["and", "or", "not"] as const).find((key) => Object.hasOwn(node, key));
+      const kind = shorthand ?? (templated(node.condition) ? "template" : safe(node.condition, SELECTOR, ctx));
+      if (!kind) return [{ ...empty, kind: "other", hidden: true }];
+      if (kind === "and" || kind === "or" || kind === "not") {
+        const inside = flat && kind === "and";
+        const children = summarizeConditions(asArr(node[shorthand ?? "conditions"]), ctx, depth + 1, inside);
+        return inside ? children : [{ ...empty, kind, children }];
+      }
+      const targets = readTargets(ctx, node.target, node).targets;
+      const entity = targets.length === 1 && targets[0].kind === "entity" ? ctx.h.entities[targets[0].id] : undefined;
+      const numeric = kind === "numeric_state" && !node.value_template;
+      const limit = numeric ? limits(node, ctx) : {};
+      const out: AutomationCondition = { kind, targets, below: limit.below ?? null, above: limit.above ?? null, state: null };
+      if (limit.aboveOf) out.aboveOf = limit.aboveOf;
+      if (limit.belowOf) out.belowOf = limit.belowOf;
+      if (node.value_template || kind === "template") out.template = true;
+      const attribute = attributeName(node.attribute, ctx);
+      if (attribute) out.attribute = attribute;
+      else if (node.attribute) out.hidden = true;
+      if (kind === "state") {
+        // Free text states (a sensor's) stay hidden unless they are the fixed ones.
+        const open = Boolean(entity && (STATE_DOMAINS.has(entity.domain) || attribute));
+        // A value of an attribute that may not be named is not shown either.
+        const read =
+          node.attribute && !attribute
+            ? { values: [], hidden: true }
+            : open
+              ? words(node.state, ctx)
+              : { values: asArr(node.state).flatMap((v) => fixedState(v) ?? []), hidden: false };
+        out.state = read.values.length === 1 ? read.values[0] : null;
+        if (read.values.length > 1) out.states = read.values;
+        if (templated(node.state)) out.template = true;
+        else if (read.values.length !== asArr(node.state).length) out.hidden = true;
+      }
+      const held = seconds(node.for);
+      if (held) out.for = held;
+      if (kind === "time" || kind === "sun") {
+        for (const side of ["after", "before"] as const) {
+          const value = node[side];
+          const text = kind === "sun" ? (value === "sunrise" || value === "sunset" ? value : null) : (clock(value) ?? knownEntity(value, ctx));
+          if (text) out[side] = text;
+          else if (value !== undefined) out.hidden = true;
+          const offset = seconds(node[`${side}_offset`]);
+          if (offset) out[`${side}Offset`] = offset;
+        }
+        const weekdays = asArr(node.weekday).filter((day): day is string => WEEKDAYS.includes(day as string));
+        if (weekdays.length) out.weekdays = weekdays;
+      }
+      const zone = knownEntity(node.zone, ctx);
+      if (zone) out.zone = zone;
+      if (kind === "device") {
+        const type = safe(node.type, WORD, ctx);
+        if (type) out.type = type;
+      }
+      return [out];
+    });
+}
+
+// The service calls, in order, with whether each one always happens.
+function summarizeActions(list: unknown[], ctx: Projection): AutomationAction[] {
+  const out: AutomationAction[] = [];
+  let waited = false;
+  let visited = 0;
+  const walk = (steps: unknown, branch: boolean, depth: number) => {
+    if (depth > 12) return;
+    let conditional = branch;
+    for (const step of asArr(steps)) {
+      if (++visited > MAX_CONFIG_STEPS * 2 || out.length > MAX_CONFIG_STEPS) return;
+      if (!isObj(step) || step.enabled === false) continue;
+      if (step.condition !== undefined || (["and", "or", "not"] as const).some((key) => Object.hasOwn(step, key))) {
+        conditional = true;
+        continue;
+      }
+      if (step.delay !== undefined || step.wait_template !== undefined || step.wait_for_trigger !== undefined) {
+        waited = true;
+        continue;
+      }
+      if (step.sequence !== undefined) walk(step.sequence, conditional, depth + 1);
+      if (step.parallel !== undefined) walk(step.parallel, conditional, depth + 1);
+      if (step.choose !== undefined) {
+        for (const choice of asArr(step.choose)) walk(object(choice).sequence, true, depth + 1);
+        walk(step.default, true, depth + 1);
+      }
+      if (step.if !== undefined) {
+        walk(step.then, true, depth + 1);
+        walk(step.else, true, depth + 1);
+      }
+      if (step.repeat !== undefined) walk(object(step.repeat).sequence, true, depth + 1);
+
+      const raw = step.action ?? step.service ?? step.service_template;
+      let service = templated(raw) ? "template" : safe(raw, SELECTOR, ctx);
+      // The shorthand of a scene, and the device actions the editor writes.
+      if (!service && typeof step.scene === "string") service = "scene.turn_on";
+      if (!service && step.device_id && typeof step.domain === "string" && typeof step.type === "string")
+        service = safe(`${step.domain}.${step.type}`, SELECTOR, ctx);
+      if (!service || (service !== "template" && !service.includes("."))) continue;
+      const sources = [step.target, step.data, step, ...(typeof step.scene === "string" ? [{ entity_id: step.scene }] : [])];
+      const { targets, other } = readTargets(ctx, ...sources);
+      const named = sources.map((source) => object(source).entity_id).find((value) => value !== undefined);
+      const all = asArr(named).includes("all");
+      const template =
+        service === "template" ||
+        sources.slice(0, 3).some((source) => TARGET_KINDS.some((kind) => templated(object(source)[`${kind}_id`]))) ||
+        templated(step.target);
+      out.push({
+        service,
+        targets,
+        ...(conditional ? { branch: true as const } : {}),
+        ...(waited ? { waits: true as const } : {}),
+        ...(all ? { all: true as const } : {}),
+        ...(template ? { template: true as const } : {}),
+        ...(other && !all ? { other: true as const } : {}),
+      });
+      waited = false;
+    }
+  };
+  walk(list, false, 0);
+  return out;
+}
+
+// The known entities and areas a blueprint's inputs name.
+function inputTargets(input: unknown, ctx: Projection): AutomationTarget[] {
+  const found = new Map<string, AutomationTarget>();
+  let visited = 0;
+  const visit = (value: unknown, depth: number) => {
+    if (depth > 8 || ++visited > 512 || found.size >= MAX_TARGETS) return;
+    if (typeof value === "string") {
+      const id = safe(value, KEY, ctx);
+      if (id && Object.hasOwn(ctx.h.entities, id)) found.set(id, { kind: "entity", id });
+      else if (id && Object.hasOwn(ctx.h.areas, id)) found.set(id, { kind: "area", id });
+    } else if (value && typeof value === "object") for (const item of Object.values(value)) visit(item, depth + 1);
+  };
+  visit(input, 0);
+  return [...found.values()];
+}
+
 export function summarizeAutomationConfig(config: unknown, ctx: Projection): AutomationConfiguration | null {
   if (!isObj(config)) return null;
-  const triggers = flattenTriggers(config).map((trigger) => ({
-    kind: safe(triggerKind(trigger), SELECTOR, ctx) ?? "other",
-    targets: readTargets(ctx, trigger.target, trigger).targets,
-  }));
-  const actions = configNodes(actionsOf(config)).flatMap((step) => {
-    const service = safe(step.action ?? step.service, SELECTOR, ctx);
-    return service?.includes(".") ? [{ service, targets: readTargets(ctx, step.target, step.data, step).targets }] : [];
-  });
-  const conditions = configNodes([...conditionsOf(config), ...actionsOf(config)]).flatMap((condition) => {
-    const kind = safe(condition.condition, SELECTOR, ctx);
-    if (!kind) return [];
-    const targets = readTargets(ctx, condition.target, condition).targets;
-    const entity = targets.length === 1 && targets[0].kind === "entity" ? ctx.h.entities[targets[0].id] : undefined;
-    const numeric =
-      kind === "numeric_state" && entity?.deviceClass && Object.hasOwn(NUMERIC_UNITS, entity.deviceClass) && !condition.value_template && !condition.attribute;
-    return [
-      {
-        kind,
-        targets,
-        below: numeric ? number(condition.below) : null,
-        above: numeric ? number(condition.above) : null,
-        state: kind === "state" ? fixedState(condition.state) : null,
-      },
-    ];
-  });
+  const triggers = flattenTriggers(config)
+    .filter(enabled)
+    .map((trigger) => summarizeTrigger(trigger, ctx));
+  const actions = summarizeActions(actionsOf(config), ctx);
+  const conditions = summarizeConditions(conditionsOf(config), ctx);
+  const blueprint = isObj(config.use_blueprint) ? config.use_blueprint : null;
+  const path = safe(blueprint?.path, /^[a-z0-9_/-]{1,120}\.yaml$/, ctx);
+  const blueprintName = path?.split("/").at(-1)!.slice(0, -".yaml".length).replaceAll(/[_-]/g, " ");
+  const blueprintTargets = blueprint ? inputTargets(blueprint.input, ctx) : [];
+  const recipe = RECIPE_KEYS.find((key) => path === `taxis/${key}.yaml`);
+  const recipeTargets = recipe
+    ? inputTargets(
+        RECIPE_WORDS[recipe].inputs.map((key) => object(blueprint?.input)[key]),
+        ctx,
+      )
+    : [];
   return {
-    blueprint: isObj(config.use_blueprint),
+    ...(recipe ? { recipe } : {}),
+    ...(recipeTargets.length ? { recipeTargets } : {}),
+    blueprint: Boolean(blueprint),
+    ...(blueprintName && blueprintName.length <= 64 ? { blueprintName } : {}),
+    ...(blueprintTargets.length ? { blueprintTargets } : {}),
     triggers: triggers.slice(0, 16),
     actions: actions.slice(0, 16),
     conditions: conditions.slice(0, 16),
@@ -252,9 +533,15 @@ function conditionStep(ctx: Projection, path: string, at: string, config: unknow
     (result.wanted_state_above === undefined || result.wanted_state_above === above)
       ? { value, above, below, unit: units.length === 1 && entity?.unit === units[0] ? entity.unit : null }
       : null;
-  const actual = fixedState(result.state);
-  const wanted = fixedState(result.wanted_state);
-  const state = plain && node.condition === "state" && entity && STATE_DOMAINS.has(entity.domain) && actual && wanted ? { actual, wanted } : null;
+  const attribute = node.attribute ? attributeName(node.attribute, ctx) : null;
+  const shown = (v: unknown) =>
+    entity && (STATE_DOMAINS.has(entity.domain) || attribute) ? safe(attribute && typeof v === "number" ? String(v) : v, WORD, ctx) : null;
+  const actual = shown(result.state);
+  const wanted = shown(result.wanted_state);
+  const state =
+    !node.value_template && !error && node.condition === "state" && (!node.attribute || attribute) && actual && wanted
+      ? { actual, wanted, ...(attribute ? { attribute } : {}) }
+      : null;
   const canCompareLux =
     node.condition === "numeric_state" &&
     node.attribute == null &&

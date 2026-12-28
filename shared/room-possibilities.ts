@@ -2,6 +2,7 @@
 // what to check and what to add. Pure: it reads, it never changes anything.
 // "Set up" (planSetup) is the same changes the step by step setup queues one
 // press at a time, in one list.
+import type { AutomationConfiguration } from "./automation-explanation.ts";
 import { areaHasRoomType } from "./area-room-types.ts";
 import { planMerge } from "./changes.ts";
 import type { AreaReadiness } from "./guide.ts";
@@ -58,7 +59,16 @@ export type RoomPossibilities = {
 // The automations of the user, by entity id: what each controls and what its
 // triggers look at.
 export type OwnControls =
-  { controls: Record<string, string[]>; starts: Record<string, string[]>; pressed?: Record<string, string[]>; unread?: string[] } | "loading" | "failed";
+  | {
+      controls: Record<string, string[]>;
+      starts: Record<string, string[]>;
+      pressed?: Record<string, string[]>;
+      unread?: string[];
+      // What each automation does, by entity id; null when its config can't be read.
+      summaries?: Record<string, AutomationConfiguration | null>;
+    }
+  | "loading"
+  | "failed";
 export const OWN_UNKNOWN = { loading: "Checking your own automations…", failed: "Taxis couldn't check your own automations." };
 
 export type RoomContext = {

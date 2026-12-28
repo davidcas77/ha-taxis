@@ -107,6 +107,7 @@ class TableLayoutRegression(unittest.TestCase):
             toolbar = wrapper.get_by_role("toolbar", name="Table controls for " + label, exact=True)
             search = toolbar.locator("input[data-table-search]")
             expect(search).to_have_count(1)
+            self.assertTrue(toolbar.evaluate("toolbar => [...toolbar.querySelectorAll('[data-table-toolbar-content]')].every(e => e.scrollWidth <= e.clientWidth + 1)"), context)
             self.assertLessEqual(toolbar.bounding_box()["y"] + toolbar.bounding_box()["height"], table.bounding_box()["y"] + 1, context)
             self.assertTrue(table.evaluate("table => { const root=table.closest('[data-table-id]'), toolbar=root.querySelector('[role=toolbar]'), frame=table.parentElement.parentElement; return toolbar.parentElement===frame.parentElement && !frame.contains(toolbar); }"), context)
             first_row = table.locator("tr").first

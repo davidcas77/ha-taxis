@@ -137,7 +137,7 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
         const list = (
           <ul className="flex flex-col gap-2">
             {group.rows.map((row) => (
-              <Row key={row.entityId} row={row} go={go} />
+              <Row key={row.entityId} row={row} reading={controls === "loading"} go={go} />
             ))}
           </ul>
         );
@@ -164,7 +164,9 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
 const ACTIONS = { "go-live": "Review and go live", resolve: "Resolve", "hand-back": "Hand back" } as const;
 const STATES = { on: "On", off: "Off", unknown: "Unknown" } as const;
 
-function Row({ row, go }: { row: AutomationRow; go: (r: Route) => void }) {
+function Row({ row, reading, go }: { row: AutomationRow; reading: boolean; go: (r: Route) => void }) {
+  // Its place is kept while it is read, so that no row moves when it arrives.
+  const does = row.does ?? (reading ? "Reading what it does…" : controlsText(row));
   return (
     <li>
       <Card tone={row.attention ? "warn" : undefined} className="relative flex flex-wrap items-center gap-3 hover:bg-sunken">
@@ -185,7 +187,12 @@ function Row({ row, go }: { row: AutomationRow; go: (r: Route) => void }) {
             <span>{WHOSE[row.whose]}</span>
             {row.lastRun && <span>Last ran {ago(row.lastRun)}</span>}
           </p>
-          {controlsText(row) && <p className="text-xs text-muted">{controlsText(row)}</p>}
+          {does && (
+            // One line on a wide screen, two at most on a phone, where two are held while it is read.
+            <p data-does className={`text-[13px] max-sm:line-clamp-2 sm:truncate ${reading ? "max-sm:min-h-[2lh]" : ""}`} title={does}>
+              {does}
+            </p>
+          )}
           {row.disabled && row.group === "off" && <p className="text-xs text-muted">Disabled in Home Assistant</p>}
           {row.attention && <p className="text-[13px] text-warn">{row.attention}</p>}
           {row.waiting && (

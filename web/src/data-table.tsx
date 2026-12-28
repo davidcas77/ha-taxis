@@ -2,7 +2,17 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Columns3, S
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 
 import { sortRows, type Dir, type Sort, type SortValue } from "../../shared/sort.ts";
-import { fitColumns, headerRuns, NO_PREFS, parseColumnPrefs, stickyOffsets, togglePref, type ColumnPrefs, type Priority } from "../../shared/table-fit.ts";
+import {
+  fitColumns,
+  headerRuns,
+  NO_PREFS,
+  parseColumnPrefs,
+  saysSomething,
+  stickyOffsets,
+  togglePref,
+  type ColumnPrefs,
+  type Priority,
+} from "../../shared/table-fit.ts";
 import { TooltipButton } from "./tooltip.tsx";
 import { tableSearchText, tableTextMatches } from "./table-search.ts";
 
@@ -291,6 +301,8 @@ export function DataTable<T>({
   const visible = columns.filter((c) => fit.visible.includes(c.id));
   const hidden = columns.filter((c) => fit.autoHidden.includes(c.id));
   const withDetails = hidden.length > 0;
+  // The hidden columns that have something to say on a row. Its arrow opens those.
+  const detailsOf = (row: T) => hidden.filter((c) => saysSomething(c.text?.(row), c.cell(row, { inDetails: true })));
   const offsets = stickyOffsets([
     ...(withDetails && hasSticky ? [{ id: "\u0000details", sticky: true, width: DETAILS_WIDTH }] : []),
     ...visible.map((c) => ({ id: c.id, sticky: c.sticky, width: widthOf(c) })),
@@ -521,6 +533,7 @@ export function DataTable<T>({
     const key = rowKey(row);
     const tone = rowTone?.(row) ?? "default";
     const open = opened.has(key);
+    const details = withDetails ? detailsOf(row) : [];
     return (
       <Fragment key={key}>
         <tr
@@ -533,23 +546,25 @@ export function DataTable<T>({
               className="border-t border-line bg-inherit p-0 text-center align-top"
               style={{ width: DETAILS_WIDTH, minWidth: DETAILS_WIDTH, ...(hasSticky ? { position: "sticky", left: 0, zIndex: 1 } : {}) }}
             >
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-label={`${open ? "Hide" : "Show"} the other columns of this row`}
-                title="Other columns"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setOpened((s) => {
-                    const n = new Set(s);
-                    if (!n.delete(key)) n.add(key);
-                    return n;
-                  });
-                }}
-                className="mt-1 rounded p-0.5 text-muted hover:bg-line hover:text-fg"
-              >
-                {open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
-              </button>
+              {details.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-label={`${open ? "Hide" : "Show"} the other columns of this row`}
+                  title="Other columns"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpened((s) => {
+                      const n = new Set(s);
+                      if (!n.delete(key)) n.add(key);
+                      return n;
+                    });
+                  }}
+                  className="mt-1 rounded p-0.5 text-muted hover:bg-line hover:text-fg"
+                >
+                  {open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+                </button>
+              )}
             </td>
           )}
           {visible.map((c) => (
@@ -575,14 +590,14 @@ export function DataTable<T>({
             </tr>
           );
         })()}
-        {withDetails && open && (
+        {details.length > 0 && open && (
           <tr className={TONE[tone]}>
             <td colSpan={span} className="border-t border-line bg-inherit p-0">
               <dl className="sticky left-0 grid gap-x-6 gap-y-2 px-3 py-2 sm:grid-cols-2" style={{ width: Number.isFinite(available) ? available : undefined }}>
-                {hidden.map((c) => (
+                {details.map((c) => (
                   <div key={c.id} className="min-w-0">
                     <dt className="text-[11px] font-medium text-muted">{textOf(c as Column<never>)}</dt>
-                    <dd className="min-w-0 break-words">{c.cell(row, { inDetails: true }) ?? "–"}</dd>
+                    <dd className="min-w-0 break-words">{c.cell(row, { inDetails: true })}</dd>
                   </div>
                 ))}
               </dl>
@@ -641,7 +656,7 @@ export function DataTable<T>({
   return (
     <div data-table-id={id} className={`flex w-full min-w-0 max-w-full flex-col gap-2 ${className}`}>
       <div role="toolbar" aria-label={`Table controls for ${label}`} className="flex min-h-9 min-w-0 items-center gap-2 text-xs text-muted">
-        <div data-table-toolbar-content className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto py-1">
+        <div data-table-toolbar-content className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-1">
           <label className="flex w-64 max-w-full shrink-0 items-center gap-2 rounded-md border border-line bg-bg px-2 py-1.5 focus-within:border-accent">
             <Search className="size-4 shrink-0" aria-hidden />
             <input
@@ -653,16 +668,21 @@ export function DataTable<T>({
               className="w-full min-w-0 bg-transparent text-[13px] text-fg outline-none placeholder:text-muted"
             />
           </label>
-          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-          {filters && <div className="flex shrink-0 items-center gap-2">{filters}</div>}
+          {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
+          {filters && <div className="flex max-w-full flex-wrap items-center gap-2">{filters}</div>}
           {summary && <div className="shrink-0 whitespace-nowrap">{summary}</div>}
-          {fit.autoHidden.length > 0 && (
-            <span className="shrink-0 whitespace-nowrap">
+          {fit.autoHidden.length > 0 && [...(filteredPinned ?? []), ...sorted].some((row) => detailsOf(row).length > 0) && (
+            <span className="min-w-0">
               {dontFit(fit.autoHidden.length)}: open a row's arrow to see {fit.autoHidden.length === 1 ? "it" : "them"}
             </span>
           )}
         </div>
-        {showColumnChooser && <ColumnsMenu label={label} columns={columns} fit={fit} prefs={prefs} onChange={setPrefs} />}
+        {/* As high as the search's line, so that it stays beside it when the toolbar wraps. */}
+        {showColumnChooser && (
+          <div className="flex h-[39px] shrink-0 items-center self-start">
+            <ColumnsMenu label={label} columns={columns} fit={fit} prefs={prefs} onChange={setPrefs} />
+          </div>
+        )}
       </div>
       <div className="min-w-0 max-w-full rounded-lg border border-line bg-surface">
         <div

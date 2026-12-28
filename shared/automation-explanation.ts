@@ -1,12 +1,84 @@
+import type { RecipeKey } from "./blueprints/types.ts";
 import type { EntityItem } from "./types.ts";
 
 export type AutomationTarget = { kind: "entity" | "device" | "area" | "floor" | "label"; id: string };
 
+// A safe projection of a stored automation: kinds, known targets and tightly
+// patterned values only. Nothing free-form (messages, templates, URLs) is kept.
+export type AutomationTrigger = {
+  kind: string;
+  targets: AutomationTarget[];
+  from?: string[];
+  to?: string[];
+  attribute?: string;
+  // Seconds.
+  for?: number;
+  above?: number;
+  below?: number;
+  aboveOf?: string;
+  belowOf?: string;
+  // "07:00" (or "07:00:30"); an input_datetime is in targets instead.
+  at?: string[];
+  event?: "sunrise" | "sunset" | "start" | "shutdown" | "enter" | "leave";
+  offset?: number;
+  eventType?: string;
+  value?: string;
+  type?: string;
+  subtype?: string;
+  zone?: string;
+  // Part of it is a template, or a value that is not safe to show.
+  template?: true;
+  hidden?: true;
+};
+
+export type AutomationCondition = {
+  kind: string;
+  targets: AutomationTarget[];
+  below: number | null;
+  above: number | null;
+  state: string | null;
+  states?: string[];
+  attribute?: string;
+  for?: number;
+  after?: string;
+  before?: string;
+  afterOffset?: number;
+  beforeOffset?: number;
+  weekdays?: string[];
+  zone?: string;
+  type?: string;
+  aboveOf?: string;
+  belowOf?: string;
+  // What an "or" or a "not" holds. "and" is flattened into its list.
+  children?: AutomationCondition[];
+  template?: true;
+  hidden?: true;
+};
+
+export type AutomationAction = {
+  service: string;
+  targets: AutomationTarget[];
+  // Inside a choice, an if or a repeat, or after a condition step.
+  branch?: true;
+  // A delay or a wait comes before it.
+  waits?: true;
+  all?: true;
+  template?: true;
+  // Some target is not one Taxis knows.
+  other?: true;
+};
+
 export type AutomationConfiguration = {
   blueprint: boolean;
-  triggers: { kind: string; targets: AutomationTarget[] }[];
-  conditions: { kind: string; targets: AutomationTarget[]; below: number | null; above: number | null; state: string | null }[];
-  actions: { service: string; targets: AutomationTarget[] }[];
+  blueprintName?: string;
+  blueprintTargets?: AutomationTarget[];
+  // Set for Taxis' own blueprints, with what its sentence names.
+  recipe?: RecipeKey;
+  recipeTargets?: AutomationTarget[];
+  triggers: AutomationTrigger[];
+  // Only the automation's own conditions; those inside the actions make their steps a branch.
+  conditions: AutomationCondition[];
+  actions: AutomationAction[];
   limited: boolean;
 };
 
@@ -21,7 +93,7 @@ export type AutomationRunStep = { at: string; path: string } & (
       entityId: string | null;
       error: boolean;
       reading: { value: number; below: number | null; above: number | null; unit: string | null } | null;
-      state: { actual: string; wanted: string } | null;
+      state: { actual: string; wanted: string; attribute?: string } | null;
       canCompareLux?: true;
     }
   | { kind: "action"; service: string | null; targets: AutomationTarget[]; status: "sent" | "attempted" | "error"; otherTargets: boolean }

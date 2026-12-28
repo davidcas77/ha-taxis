@@ -17,7 +17,13 @@ export function useOwnControls(fetchedAt: string): [OwnControls, () => void] {
       const request = api.recipesState(false, true).then(
         (result): OwnControls =>
           result.ok && result.controls
-            ? { controls: result.controls, starts: result.starts ?? {}, pressed: result.pressed ?? {}, unread: result.unread ?? [] }
+            ? {
+                controls: result.controls,
+                starts: result.starts ?? {},
+                pressed: result.pressed ?? {},
+                unread: result.unread ?? [],
+                summaries: result.summaries,
+              }
             : "failed",
         (): OwnControls => "failed",
       );

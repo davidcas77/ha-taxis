@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
+import { helperKind } from "../../shared/helper-kind.ts";
 import { areaSpace } from "../../shared/spaces.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import type { HelperMember } from "./helper-evidence-data.ts";
@@ -58,8 +59,9 @@ function RecoveryDraft({ h, group, members, problems, go, children }: Props & { 
   const canSubmit = ready && verified && generalLoaded && !generalSaving && !loading && !error && !busy;
   const area = group.areaId ? h.areas[group.areaId] : undefined;
   const hasOptions = problems.some(({ options }) => options.length > 0);
-  const reportedProblems = members.some(({ state }) => state !== "Reporting");
-  if (!reportedProblems) return children;
+  const silent = members.filter(({ state }) => state !== "Reporting").length;
+  if (!silent) return children;
+  const noun = helperKind(group).members ?? { one: "member", many: "members" };
 
   const review = async () => {
     if (!canSubmit) return;
@@ -82,7 +84,7 @@ function RecoveryDraft({ h, group, members, problems, go, children }: Props & { 
   return (
     <section aria-labelledby={heading} className="grid min-w-0 gap-2 rounded-md border border-line bg-sunken p-2.5">
       <h3 id={heading} className="text-sm font-semibold">
-        Recover group inputs
+        {silent === 1 ? `1 ${noun.one} in this group isn't responding` : `${silent} ${noun.many} in this group aren't responding`}
       </h3>
       {members.some(({ state }) => state === "Missing") && (
         <p>A missing input ID is absent from Home Assistant's registry and states. Check whether the entity was renamed or removed.</p>

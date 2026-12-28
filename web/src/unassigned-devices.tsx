@@ -182,7 +182,7 @@ export function UnassignedDevices({ h, showDisabled, go }: { h: Hierarchy; showD
         }}
         summary={<span>{matches.length} matching devices</span>}
         actions={
-          <div role="region" aria-label="Assign selected devices" className="flex shrink-0 flex-nowrap items-center gap-3">
+          <div role="region" aria-label="Assign selected devices" className="flex max-w-full flex-wrap items-center gap-3">
             <span className="shrink-0 whitespace-nowrap text-[13px] font-medium">{selected.length} devices selected</span>
             <label
               className="shrink-0 whitespace-nowrap text-xs text-muted"

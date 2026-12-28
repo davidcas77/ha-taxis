@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fitColumns, headerRuns, NO_PREFS, parseColumnPrefs, stickyOffsets, togglePref, type FitColumn } from "./table-fit.ts";
+import { saysSomething, fitColumns, headerRuns, NO_PREFS, parseColumnPrefs, stickyOffsets, togglePref, type FitColumn } from "./table-fit.ts";
 
 const col = (id: string, priority: 1 | 2 | 3, minWidth = 100, rest: Partial<FitColumn> = {}): FitColumn => ({ id, priority, minWidth, ...rest });
 
@@ -122,5 +122,18 @@ describe("headerRuns", () => {
       { group: "Cooling", ids: ["c"] },
       { group: "Heating", ids: ["d"] },
     ]);
+  });
+});
+
+describe("whether a row's arrow has something to open", () => {
+  const span = (children: unknown) => ({ type: "span", props: { children } });
+  it("is not there for empty values, and is when that can't be told", () => {
+    for (const cell of [null, undefined, false, "", "–", span("–")]) expect(saysSomething(undefined, cell)).toBe(false);
+    const component = { type: () => null, props: {} };
+    expect(saysSomething("", component)).toBe(false);
+    expect(saysSomething("No signal", component)).toBe(true);
+    expect(saysSomething(undefined, component)).toBe(true);
+    expect(saysSomething(undefined, span("Kitchen"))).toBe(true);
+    expect(saysSomething(undefined, 0)).toBe(true);
   });
 });

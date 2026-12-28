@@ -1,3 +1,4 @@
+import type { AutomationConfiguration } from "./automation-explanation.ts";
 import { areaSpace, scopeProblem, spaceIds, type RecipeScope } from "./spaces.ts";
 import { ANNOUNCE_PATH, ANNOUNCE_SCRIPT_ID, blueprintForRecipe, type AreaRecipeKey, type HouseRecipeKey, type RecipeKey } from "./blueprints.ts";
 import { ENTITY_ID_RE, sameValue } from "./changes.ts";
@@ -174,6 +175,8 @@ export type RecipesResponse =
       starts?: Record<string, string[]>;
       pressed?: Record<string, string[]>;
       unread?: string[];
+      // What each automation does, in the safe projection; sent with controls.
+      summaries?: Record<string, AutomationConfiguration | null>;
       fetchedAt?: string;
     }
   | { ok: false; error: string };

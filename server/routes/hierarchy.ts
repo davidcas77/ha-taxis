@@ -1,11 +1,13 @@
 import { Hono } from "hono";
 
+import type { AutomationConfiguration } from "../../shared/automation-explanation.ts";
 import { automationJobs } from "../../shared/handover.ts";
 import { areaThermostats, canonicalLightGroups, type RecipesResponse } from "../../shared/recipes.ts";
 import type { HierarchyResponse } from "../../shared/types.ts";
 import { readBlueprintInventory } from "../blueprints.ts";
 import { previewHierarchy } from "../changes/preview.ts";
 import { readInstalled } from "../changes/recipes.ts";
+import { summarizeAutomationConfig } from "../ha/automation-trace.ts";
 import type { AppContext } from "../context.ts";
 import { healthSnapshot } from "../health/assemble.ts";
 import { snapshot } from "../references/snapshot.ts";
@@ -57,10 +59,22 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
       let starts: Record<string, string[]> | undefined;
       let pressed: Record<string, string[]> | undefined;
       let unread: string[] | undefined;
+      // What each automation does, from the same configs.
+      let summaries: Record<string, AutomationConfiguration | null> | undefined;
       if (c.req.query("controls") === "1")
         try {
           // Configs only: no dashboard is asked for. What other pages read is reused.
           const snap = await snapshot({ ha: { command: async <T>() => null as T }, rest: reader.configs.view(refresh) }, read.raw.states, read.raw.entities);
+          try {
+            const projection = { h: read.live, redact: ctx.redact };
+            summaries = Object.fromEntries(
+              snap.items.flatMap((item) =>
+                item.kind === "automation" && item.entityId ? [[item.entityId, summarizeAutomationConfig(item.config, projection)] as const] : [],
+              ),
+            );
+          } catch (e) {
+            logger.warn(`Working out what the automations do failed: ${ctx.errorText(e)}`);
+          }
           // What starts each of them too: the same lights are not yet the same job.
           ({ controls, starts, pressed, unread } = automationJobs({
             snapshot: healthSnapshot(read.raw, read.live, snap, null),
@@ -73,7 +87,7 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
         } catch (e) {
           logger.warn(`Working out what the automations control failed: ${ctx.errorText(e)}`);
         }
-      return c.json<RecipesResponse>({ ok: true, installed, controls, starts, pressed, unread, fetchedAt: read.live.fetchedAt });
+      return c.json<RecipesResponse>({ ok: true, installed, controls, starts, pressed, unread, summaries, fetchedAt: read.live.fetchedAt });
     } catch (e) {
       const message = ctx.errorText(e);
       logger.error("Reading what the recipes installed failed", message);

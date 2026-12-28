@@ -39,7 +39,7 @@ Requires Home Assistant OS or a Supervised installation (the ones with
 ## What it does
 
 - **Automations.** One page for every automation in your home: what needs
-  attention, what is on and off, whose it is and what it controls.
+  attention, what is on and off, whose it is and what it does, in words.
 - **Go live.** See which of your automations do the same job as the one Taxis made,
   and what will be different. One press switches yours off and Taxis's on, and one
   press hands the room back.
