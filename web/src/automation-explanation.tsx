@@ -9,7 +9,7 @@ import type {
   AutomationRunStep,
   AutomationTarget,
 } from "../../shared/automation-explanation.ts";
-import { describeAutomation, hierarchyLookup, runWords, type Phrase } from "../../shared/automation-words.ts";
+import { actionWords, describeAutomation, hierarchyLookup, plain, runWords, type Phrase } from "../../shared/automation-words.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
@@ -143,6 +143,7 @@ function StepEvidence({ step, h, go }: { step: AutomationRunStep; h: Hierarchy; 
       <>
         <p>{!step.fired ? "Trigger did not fire" : step.trigger ? `Trigger ran (${humanKind(step.trigger)})` : "Home Assistant recorded the start"}</p>
         <Targets values={step.targets} h={h} go={go} />
+        {step.otherTargets && <p className="text-xs text-muted">The trace did not establish every target.</p>}
       </>
     );
   if (step.kind === "branch")
@@ -154,11 +155,15 @@ function StepEvidence({ step, h, go }: { step: AutomationRunStep; h: Hierarchy; 
       <>
         <p>
           {step.status === "sent"
-            ? "Home Assistant sent "
+            ? "Home Assistant sent: "
             : step.status === "error"
-              ? "Home Assistant reported an error for "
-              : "Home Assistant recorded an attempt at "}
-          <code className="break-all">{step.service}</code>
+              ? "Home Assistant reported an error for: "
+              : "Home Assistant recorded an attempt to: "}
+          <span title={step.service ?? undefined}>
+            {step.service
+              ? plain(actionWords({ service: step.service, targets: step.targets, ...(step.otherTargets ? { other: true as const } : {}) }, hierarchyLookup(h)))
+              : "do something Taxis can't name"}
+          </span>
         </p>
         <Targets values={step.targets} h={h} go={go} />
         {(!step.targets.length || step.otherTargets) && <p className="text-xs text-muted">The trace did not establish every target.</p>}

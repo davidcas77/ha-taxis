@@ -45,10 +45,11 @@ function listed(items: Phrase[], last: string): Phrase {
   return items.flatMap((item, index) => [...(index === 0 ? [] : [index === items.length - 1 ? ` ${last} ` : ", "]), ...item]);
 }
 
-function names(targets: AutomationTarget[], look: Lookup, last = "and"): Phrase {
+function names(targets: AutomationTarget[], look: Lookup, last = "and", other?: boolean): Phrase {
   if (!targets.length) return [UNNAMED];
   const shown = targets.slice(0, targets.length > SHOWN + 1 ? SHOWN : targets.length).map((target) => [ref(target, look)]);
   if (shown.length < targets.length) shown.push([`${targets.length - shown.length} more`]);
+  if (other) shown.push([UNNAMED]);
   return listed(shown, last);
 }
 
@@ -99,8 +100,8 @@ function limitWords(node: { above?: number | null; below?: number | null; aboveO
 }
 
 // The unit and the subject of a reading: "Hall lux", "the brightness of Lamp".
-function subject(targets: AutomationTarget[], attribute: string | undefined, look: Lookup, last: string) {
-  const who = names(targets, look, last);
+function subject(targets: AutomationTarget[], attribute: string | undefined, look: Lookup, last: string, other?: boolean) {
+  const who = names(targets, look, last, other);
   const named = targets.length === 1 ? look(targets[0]) : undefined;
   return { who: attribute ? [`the ${humanize(attribute)} of `, ...who] : who, named, unit: attribute ? null : named?.unit };
 }
@@ -109,8 +110,8 @@ const offsetWords = (offset: number | undefined, event: string) => (offset ? `${
 
 // "Desk remote button 1 is pressed once". An unknown press is quoted, unless the
 // thing is not a button.
-function pressed(targets: AutomationTarget[], values: string[], look: Lookup): Phrase {
-  const who = names(targets, look, "or");
+function pressed(targets: AutomationTarget[], values: string[], look: Lookup, other?: boolean): Phrase {
+  const who = names(targets, look, "or", other);
   const known = values.map(pressOf);
   if (known.every((value) => value !== null)) {
     const which = new Set(known.map((value) => value!.which));
@@ -128,11 +129,11 @@ function pressed(targets: AutomationTarget[], values: string[], look: Lookup): P
 // for a plain "action", from its subtype ("single").
 function devicePress(t: AutomationTrigger, look: Lookup): Phrase | null {
   const type = t.type ?? "";
-  if (type === "action" && t.subtype) return pressed(t.targets, [t.subtype], look);
+  if (type === "action" && t.subtype) return pressed(t.targets, [t.subtype], look, t.other);
   const known = pressOf(type);
   if (!known) return null;
   const which = t.subtype?.replace(/^button_/, "").replaceAll("_", " ");
-  return [...(which ? [buttonOf(which)] : []), ...names(t.targets, look, "or"), ` ${PRESS_VERB[known.press]}`];
+  return [...(which ? [buttonOf(which)] : []), ...names(t.targets, look, "or", t.other), ` ${PRESS_VERB[known.press]}`];
 }
 
 // A condition on the last press of the very button whose use starts it says which
@@ -143,8 +144,8 @@ function pressCondition(config: AutomationConfiguration): { condition: Automatio
   const id = first?.targets.length === 1 && first.targets[0].kind === "entity" ? first.targets[0].id : null;
   if (!id?.startsWith("event.")) return null;
   const same = (targets: AutomationTarget[]) => targets.length === 1 && targets[0].id === id;
-  if (!config.triggers.every((t) => t.kind === "state" && same(t.targets) && !t.to && !t.from && !t.for && !t.attribute && !t.template && !t.hidden))
-    return null;
+  const bare = (t: AutomationTrigger) => !(t.to || t.from || t.notTo || t.notFrom || t.for || t.unreadFor || t.attribute || t.template || t.hidden || t.other);
+  if (!config.triggers.every((t) => t.kind === "state" && same(t.targets) && bare(t))) return null;
   for (const condition of config.conditions) {
     const values = condition.states ?? (condition.state === null ? [] : [condition.state]);
     if (
@@ -154,33 +155,60 @@ function pressCondition(config: AutomationConfiguration): { condition: Automatio
       values.length &&
       !condition.for &&
       !condition.template &&
-      !condition.hidden
+      !condition.hidden &&
+      !condition.other &&
+      !condition.unreadFor
     )
       return { condition, values };
   }
   return null;
 }
 
+// Whatever the words for a kind did not say of its duration, offset, template or
+// unreadable part is added here, so that none of them vanishes.
+function qualified(core: Phrase, node: { for?: number; offset?: number; unreadFor?: true; partly?: true; template?: true; hidden?: true }): Phrase {
+  const text = plain(core);
+  const out = [...core];
+  if (node.for && !text.includes(duration(node.for))) out.push(` for ${duration(node.for)}`);
+  if (node.unreadFor) out.push(" for a set time");
+  if (node.offset && !text.includes(duration(node.offset))) out.push(`, with an offset of ${node.offset < 0 ? "minus " : ""}${duration(node.offset)}`);
+  if (node.template && !text.includes("custom template")) out.push(" (with a custom template)");
+  if (node.hidden && !node.partly && !/specific value|a set /.test(text)) out.push(" (with a detail Taxis can't read)");
+  return out;
+}
+
 function triggerWords(t: AutomationTrigger, look: Lookup): Phrase {
-  const { who, named, unit } = subject(t.targets, t.attribute, look, "or");
+  const days = t.weekdays?.map(capital).join(", ");
+  return qualified([...triggerCore(t, look), ...(days ? [` on ${days}`] : [])], t);
+}
+
+function triggerCore(t: AutomationTrigger, look: Lookup): Phrase {
+  const { who, named, unit } = subject(t.targets, t.attribute, look, "or", t.other);
   const held = t.for ? ` for ${duration(t.for)}` : "";
-  const custom = t.template ? " (with a custom template)" : "";
+  const rest = t.partly ? " or something else" : "";
+  const being = (values: string[]) => values.map((value) => stateWords(value, named)?.[1] ?? `“${value}”`).join(" or ");
   switch (t.kind) {
     case "state": {
-      if (named?.domain === "event" && !t.to) return [...who, " is used"];
-      if (t.attribute === "event_type" && t.to) return pressed(t.targets, t.to, look);
+      // Both ends, or what is ruled out: said as a change.
+      if (t.notFrom || t.notTo || (t.from && t.to)) {
+        const from = t.from ? ` from ${being(t.from)}` : t.notFrom ? ` from anything but ${being(t.notFrom)}` : "";
+        const to = t.to ? ` to ${being(t.to)}${rest}` : t.notTo ? ` to anything but ${being(t.notTo)}` : "";
+        return [...who, ` changes${from}${to}${t.for ? ` and stays there${held}` : ""}`];
+      }
+      if (named?.domain === "event" && !t.to && !t.from && !t.hidden && !t.template) return [...who, " is used"];
+      if (t.attribute === "event_type" && t.to) return [...pressed(t.targets, t.to, look, t.other), rest];
       // An action sensor of a button reports the press as its state.
       if (t.to && !t.for && !t.attribute && (named?.domain === "sensor" || named?.domain === "event") && t.to.every((value) => pressOf(value)))
-        return pressed(t.targets, t.to, look);
+        return [...pressed(t.targets, t.to, look, t.other), rest];
       if (t.to) {
         const known = t.to.map((value) => stateWords(value, named));
         if (known.every((word) => word !== null)) {
           const verbs = known.map((word) => word![t.for ? 1 : 0]).join(" or ");
-          return [...who, t.for ? ` has been ${verbs}${held}` : ` ${verbs}`];
+          return [...who, t.for ? ` has been ${verbs}${rest}${held}` : ` ${verbs}${rest}`];
         }
-        return [...who, t.for ? ` has been ${quoted(t.to)}${held}` : ` changes to ${quoted(t.to)}`];
+        return [...who, t.for ? ` has been ${quoted(t.to)}${rest}${held}` : ` changes to ${quoted(t.to)}${rest}`];
       }
-      if (t.from) return [...who, ` stops being ${t.from.map((value) => stateWords(value, named)?.[1] ?? `“${value}”`).join(" or ")}${held}`];
+      if (t.from) return [...who, ` stops being ${being(t.from)}${rest}${held}`];
       if (t.template) return [...who, " changes to what a custom template says"];
       if (t.hidden) return [...who, " changes to a specific value"];
       return [...who, t.for ? ` has not changed${held}` : " changes"];
@@ -196,6 +224,7 @@ function triggerWords(t: AutomationTrigger, look: Lookup): Phrase {
     }
     case "time": {
       const times: Phrase[] = [...(t.at ?? []).map((at) => [`it is ${at}`]), ...t.targets.map((target) => ["it is the time set in ", ref(target, look)])];
+      if (t.other) times.push([`at ${UNNAMED}`]);
       return times.length ? listed(times, "or") : ["a set time comes"];
     }
     case "time_pattern":
@@ -218,7 +247,7 @@ function triggerWords(t: AutomationTrigger, look: Lookup): Phrase {
       const press = devicePress(t, look);
       if (press) return press;
       const what = [type === "action" ? "" : humanize(type), t.subtype ? humanize(t.subtype) : ""].filter(Boolean).join(" ");
-      return [...names(t.targets, look, "or"), what ? `: ${what}` : " reports something"];
+      return [...names(t.targets, look, "or", t.other), what ? `: ${what}` : " reports something"];
     }
     case "zone":
       return [...who, t.event === "leave" ? " leaves " : " enters ", t.zone ? ref(entity(t.zone), look) : "a zone"];
@@ -238,28 +267,43 @@ function triggerWords(t: AutomationTrigger, look: Lookup): Phrase {
       return ["a notification changes"];
     default: {
       const what = t.kind === "other" ? "a trigger Taxis can't read fires" : `a “${humanize(t.kind)}” trigger fires`;
-      return t.targets.length ? [...names(t.targets, look, "or"), `: ${what}${custom}`] : [`${what}${custom}`];
+      return t.targets.length || t.other ? [...names(t.targets, look, "or", t.other), `: ${what}`] : [what];
     }
   }
 }
 
-// Null when it says nothing of its own (which trigger started the run).
+const STARTED_BY = "depending on what started it";
+
+// Null when an "and" holds nothing.
 function conditionWords(c: AutomationCondition, look: Lookup): Phrase | null {
-  const { who, named, unit } = subject(c.targets, c.attribute, look, "and");
-  const many = c.targets.length > 1;
+  const words = conditionCore(c, look);
+  return words && qualified(words, c);
+}
+
+function conditionCore(c: AutomationCondition, look: Lookup): Phrase | null {
+  const last = c.any ? "or" : "and";
+  const { who, named, unit } = subject(c.targets, c.attribute, look, last, c.other);
+  const many = !c.any && c.targets.length + (c.other ? 1 : 0) > 1;
+  // A child of kind "more" stands for conditions that were not read.
+  const kids = (c.children ?? []).filter((child) => child.kind !== "more");
+  const cut = kids.length < (c.children ?? []).length;
+  const more = cut ? ", and more" : "";
   const is = many ? " are " : " is ";
   switch (c.kind) {
     case "trigger":
+      return [STARTED_BY];
+    case "more":
       return null;
     case "template":
       return ["a custom template is true"];
     case "state": {
       const values = c.states ?? (c.state === null ? [] : [c.state]);
       if (c.template) return [...who, is, "what a custom template says"];
-      if (!values.length || c.hidden) return [...who, is, "a specific value"];
-      if (c.attribute === "event_type") return [...names(c.targets, look), ` last reported ${quoted(values)}`];
+      if (!values.length || (c.hidden && !c.partly)) return [...who, is, "a specific value"];
+      const rest = c.partly ? " or something else" : "";
+      if (c.attribute === "event_type") return [...names(c.targets, look, last, c.other), ` last reported ${quoted(values)}${rest}`];
       const text = values.map((value) => stateWords(value, named)?.[1] ?? `“${value}”`).join(" or ");
-      return c.for ? [...who, many ? " have been " : " has been ", `${text} for ${duration(c.for)}`] : [...who, is, text];
+      return c.for ? [...who, many ? " have been " : " has been ", `${text}${rest} for ${duration(c.for)}`] : [...who, is, `${text}${rest}`];
     }
     case "numeric_state": {
       const { above, below } = limitWords(c, unit, look);
@@ -287,29 +331,33 @@ function conditionWords(c: AutomationCondition, look: Lookup): Phrase | null {
     case "device": {
       const on = c.type?.replace(/^is_/, "");
       const word = on ? stateWords(on, named) : null;
-      return word ? [...who, is, word[1]] : [...names(c.targets, look), c.type ? ` passes the check “${humanize(c.type)}”` : " passes a device check"];
+      return word
+        ? [...who, is, word[1]]
+        : [...names(c.targets, look, last, c.other), c.type ? ` passes the check “${humanize(c.type)}”` : " passes a device check"];
     }
     case "and": {
-      const children = (c.children ?? []).flatMap((child) => {
+      const children = kids.flatMap((child) => {
         const words = conditionWords(child, look);
         return words ? [words] : [];
       });
-      if (!children.length) return null;
-      return children.length <= 2 ? listed(children, "and") : [`${children.length} conditions are all met`];
+      if (!children.length) return cut ? ["more conditions are met"] : null;
+      return [...(children.length <= 2 ? listed(children, "and") : [`${children.length} conditions are all met`]), more];
     }
     case "or":
     case "not": {
-      const all = c.children ?? [];
-      const children = all.flatMap((child) => {
-        const words = conditionWords(child, look);
+      if (kids.length && kids.every((child) => child.kind === "trigger")) return [`${STARTED_BY}${more}`];
+      const children = kids.flatMap((child) => {
+        const words = child.kind === "trigger" ? null : conditionWords(child, look);
         return words ? [words] : [];
       });
       // Every one must be sayable: a part left out would change the meaning.
-      if (children.length === all.length && children.length && children.length <= 2) {
+      if (!cut && children.length === kids.length && children.length && children.length <= 2) {
         const joined = listed(children, "or");
         return c.kind === "not" ? ["it is not the case that ", ...joined] : children.length > 1 ? ["either ", ...joined] : joined;
       }
-      return [c.kind === "or" ? `one of ${all.length} conditions is met` : `${all.length} conditions are not met`];
+      const one = kids.length === 1;
+      const count = c.kind === "or" ? `one of ${kids.length} condition${one ? "" : "s"} is met` : `${kids.length} condition${one ? " is" : "s are"} not met`;
+      return [`${count}${more}`];
     }
     default:
       return [c.kind === "other" ? "a condition Taxis can't read is met" : `a “${humanize(c.kind)}” check passes`];
@@ -366,6 +414,7 @@ const WITHOUT_TARGET: Record<string, string> = {
   "persistent_notification.create": "show a notification in Home Assistant",
   "persistent_notification.dismiss": "dismiss a notification",
   "logbook.log": "write a log entry",
+  event: "fire an event",
 };
 
 export function actionWords(action: Pick<AutomationAction, "service" | "targets" | "all" | "template" | "other">, look: Lookup): Phrase {
@@ -390,7 +439,8 @@ export function actionWords(action: Pick<AutomationAction, "service" | "targets"
     who = [...(areas ? [`${things} in `] : labels ? [`${things} labelled `] : []), ...names(targets, look)];
     if (action.other || action.template) who.push(" and more that Taxis can't name");
   }
-  return verb ? [verb[0], ...who, verb[1] ?? ""] : [`run ${service} on `, ...who];
+  if (verb) return [verb[0], ...who, verb[1] ?? ""];
+  return !targets.length && !action.all && !action.template && !action.other ? [`run ${service}`] : [`run ${service} on `, ...who];
 }
 
 const unique = (phrases: Phrase[]) => [...new Map(phrases.map((phrase) => [plain(phrase), phrase])).values()];
@@ -401,7 +451,12 @@ export function describeAutomation(config: AutomationConfiguration | null, look:
   if (!config) return none(UNREADABLE);
   if (config.recipe && !config.triggers.length && !config.actions.length) {
     const targets = config.recipeTargets ?? [];
-    const then = RECIPE_WORDS[config.recipe].say(targets.length ? names(targets, look) : null);
+    const set = new Set(config.recipeSet);
+    const valve = config.recipeValve;
+    const then = RECIPE_WORDS[config.recipe].say(targets.length ? names(targets, look, "and", config.recipeOther) : null, {
+      has: (option) => set.has(option),
+      valve: valve && look(valve) ? [ref(valve, look)] : null,
+    });
     return { when: [], onlyIf: [], then: [], note: then, sentence: plain(then) };
   }
   if (config.blueprint && !config.triggers.length && !config.actions.length) {
@@ -412,7 +467,8 @@ export function describeAutomation(config: AutomationConfiguration | null, look:
   }
   if (!config.triggers.length && !config.actions.length) return none(UNREADABLE);
 
-  const more = (list: unknown[]): Phrase[] => (config.limited && list.length >= 16 ? [["and more"]] : []);
+  const cut = config.more ?? {};
+  const more = (left?: true): Phrase[] => (left ? [["and more"]] : []);
   const press = pressCondition(config);
   const when = unique(config.triggers.map((trigger) => (press ? pressed(trigger.targets, press.values, look) : triggerWords(trigger, look))));
   const onlyIf = unique(
@@ -426,16 +482,22 @@ export function describeAutomation(config: AutomationConfiguration | null, look:
   const always = steps(config.actions.filter((action) => !action.branch));
   const sometimes = steps(config.actions.filter((action) => action.branch));
   const then = [...always, ...(sometimes.length ? [["depending on the situation, ", ...listed(sometimes, "or")]] : [])];
+  if (!then.length && cut.actions) then.push(["something Taxis can't say"]);
 
-  const first = when.length > 2 ? `${plain(when[0])} or ${when.length - 1} other things happen` : when.map(plain).join(" or ");
-  const short = onlyIf.map(plain).join(" and ");
-  const conditions = !onlyIf.length
+  const happens = when.length > 2 ? `${plain(when[0])} or ${when.length - 1} other things happen` : when.map(plain).join(" or ");
+  const first = `${happens}${cut.triggers ? " or more" : ""}`;
+  // "depending on what started it" does not follow "if".
+  const stated = onlyIf.map(plain).filter((text) => text !== STARTED_BY);
+  const short = stated.join(" and ");
+  const checked = !stated.length
     ? ""
-    : onlyIf.length <= 2 && short.length <= SHORT_CONDITIONS
+    : stated.length <= 2 && short.length <= SHORT_CONDITIONS
       ? `, if ${short}`
-      : `, if ${onlyIf.length === 1 ? "a condition is" : `${onlyIf.length} conditions are`} met`;
+      : `, if ${stated.length === 1 ? "a condition is" : `${stated.length} conditions are`} met`;
+  const unread = !cut.conditions ? "" : stated.length ? " and more" : ", if more conditions are met";
+  const conditions = `${checked}${unread}${stated.length < onlyIf.length ? `, ${STARTED_BY}` : ""}`;
   const done = then.slice(0, SHOWN).map(plain);
-  if (then.length > SHOWN || more(config.actions).length) done.push("and more");
+  if (then.length > SHOWN || cut.actions) done.push("and more");
   const does = done.join(", ");
   const sentence = !then.length
     ? `When ${first}${conditions}, Taxis can't tell what it does.`
@@ -444,9 +506,9 @@ export function describeAutomation(config: AutomationConfiguration | null, look:
       : `When ${first}${conditions}, ${does}.`;
 
   return {
-    when: [...when, ...more(config.triggers)],
-    onlyIf: [...onlyIf, ...more(config.conditions)],
-    then: [...then, ...more(config.actions)].map((phrase) => (typeof phrase[0] === "string" ? [capital(phrase[0]), ...phrase.slice(1)] : phrase)),
+    when: [...when, ...more(cut.triggers)],
+    onlyIf: [...onlyIf, ...more(cut.conditions)],
+    then: [...then, ...more(cut.actions)].map((phrase) => (typeof phrase[0] === "string" ? [capital(phrase[0]), ...phrase.slice(1)] : phrase)),
     note: null,
     sentence: capital(sentence),
   };
@@ -485,8 +547,9 @@ function cause(steps: AutomationRunStep[], look: Lookup): string | null {
 
 // What one recorded run did, after its date: "it ran and …".
 export function runWords(run: AutomationRun, look: Lookup): string {
-  const sent = (status: string) =>
-    unique(
+  // A record with steps Taxis could not read may hold more than the ones named.
+  const sent = (status: string) => {
+    const done = unique(
       run.steps.flatMap((step) =>
         step.kind === "action" && step.service && step.status === status
           ? [actionWords({ service: step.service, targets: step.targets, ...(step.otherTargets && step.targets.length ? { other: true } : {}) }, look)]
@@ -495,6 +558,8 @@ export function runWords(run: AutomationRun, look: Lookup): string {
     )
       .map(plain)
       .join(", ");
+    return done && run.limited ? `${done}, and more` : done;
+  };
   switch (run.outcome) {
     case "condition_failed": {
       const why = cause(run.steps, look);

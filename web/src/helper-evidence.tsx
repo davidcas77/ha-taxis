@@ -55,7 +55,7 @@ export function HelperEvidence({ h, entity, go, registry = false }: { h: Hierarc
   const broken = members.filter(({ state }) => state === "Missing");
   const unready = members.filter(({ state }) => state !== "Reporting" && state !== "Missing");
   const inspect = (item: EntityItem) => go({ page: "organize", type: organizeEntityType(item), id: item.entityId });
-  const kind = helperKind(entity);
+  const kind = helperKind(entity, (id) => Object.hasOwn(h.entities, id));
   const membersTitle = kind.members
     ? `${kind.members.many[0].toUpperCase()}${kind.members.many.slice(1)} in this group`
     : entity.platform === "group"

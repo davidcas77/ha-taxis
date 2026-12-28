@@ -195,7 +195,9 @@ class AutomationExplanationBrowser(unittest.TestCase):
                 self.assertTrue(text.evaluate(WITHIN_SCREEN), evidence)
             expect(line).to_contain_text("122 lx")
             retained = panel.get_by_role("region", name="Last run")
-            expect(retained.get_by_text("light.turn_on", exact=True)).to_be_visible()
+            expect(retained.locator('span[title="light.turn_on"]')).to_be_visible()
+            expect(retained.locator('span[title="light.turn_on"]')).to_contain_text("turn on ")
+            expect(retained.get_by_text("light.turn_on", exact=True)).to_have_count(0)
             expect(retained.locator('button[title="light.kitchen_main"]')).to_be_visible()
             self.assertEqual(len(read_trace), 3)
 

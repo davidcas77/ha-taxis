@@ -64,7 +64,11 @@ const BINARY_GROUPS: Record<string, string> = {
 
 const domainWords = (domain: string) => domain.replaceAll("_", " ");
 
-export function helperKind(entity: Pick<EntityItem, "domain" | "platform" | "deviceClass" | "members">): HelperKind {
+// `exists` says whether Home Assistant still has a member.
+export function helperKind(
+  entity: Pick<EntityItem, "domain" | "platform" | "deviceClass" | "members">,
+  exists: (id: string) => boolean = () => true,
+): HelperKind {
   const { domain, platform, deviceClass, members } = entity;
   const plain = (label: string): HelperKind => ({ label, members: null, means: null });
   if (platform === "template") return plain(`Template ${domainWords(domain)}`);
@@ -79,9 +83,13 @@ export function helperKind(entity: Pick<EntityItem, "domain" | "platform" | "dev
   const label = domain === "binary_sensor" && deviceClass && Object.hasOwn(BINARY_GROUPS, deviceClass) ? BINARY_GROUPS[deviceClass] : name;
   const count = members.length;
   const does = (domain === "light" || domain === "switch") && count > 0;
+  const found = members.filter(exists).length;
+  const gone = count - found;
+  const same = !found ? "" : `Turning it on or off does the same to ${found === 1 ? `its ${one}` : found === 2 ? `both ${many}` : `all ${found} ${many}`}.`;
+  const missing = !gone ? "" : `${gone} listed ${gone === 1 ? `${one} is` : `${many} are`} missing.`;
   return {
     label: count ? `${label} · ${count} ${count === 1 ? one : many}` : label,
     members: { one, many },
-    means: does ? `Turning it on or off does the same to ${count === 1 ? `its ${one}` : count === 2 ? `both ${many}` : `all ${count} ${many}`}.` : null,
+    means: does ? [same, missing].filter(Boolean).join(" ") : null,
   };
 }

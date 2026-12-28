@@ -529,11 +529,14 @@ export function DataTable<T>({
     );
   };
 
+  // Whether a drawn row has an arrow, known once the body is built.
+  let arrows = false;
   const renderRow = (row: T) => {
     const key = rowKey(row);
     const tone = rowTone?.(row) ?? "default";
     const open = opened.has(key);
     const details = withDetails ? detailsOf(row) : [];
+    if (details.length) arrows = true;
     return (
       <Fragment key={key}>
         <tr
@@ -671,7 +674,7 @@ export function DataTable<T>({
           {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
           {filters && <div className="flex max-w-full flex-wrap items-center gap-2">{filters}</div>}
           {summary && <div className="shrink-0 whitespace-nowrap">{summary}</div>}
-          {fit.autoHidden.length > 0 && [...(filteredPinned ?? []), ...sorted].some((row) => detailsOf(row).length > 0) && (
+          {fit.autoHidden.length > 0 && arrows && (
             <span className="min-w-0">
               {dontFit(fit.autoHidden.length)}: open a row's arrow to see {fit.autoHidden.length === 1 ? "it" : "them"}
             </span>

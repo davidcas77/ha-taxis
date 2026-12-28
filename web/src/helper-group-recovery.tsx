@@ -61,6 +61,9 @@ function RecoveryDraft({ h, group, members, problems, go, children }: Props & { 
   const hasOptions = problems.some(({ options }) => options.length > 0);
   const silent = members.filter(({ state }) => state !== "Reporting").length;
   if (!silent) return children;
+  // A member Home Assistant no longer has is missing, not silent.
+  const gone = members.filter(({ state }) => state === "Missing").length;
+  const wrong = gone === silent ? "missing" : gone ? "missing or not responding" : null;
   const noun = helperKind(group).members ?? { one: "member", many: "members" };
 
   const review = async () => {
@@ -84,7 +87,9 @@ function RecoveryDraft({ h, group, members, problems, go, children }: Props & { 
   return (
     <section aria-labelledby={heading} className="grid min-w-0 gap-2 rounded-md border border-line bg-sunken p-2.5">
       <h3 id={heading} className="text-sm font-semibold">
-        {silent === 1 ? `1 ${noun.one} in this group isn't responding` : `${silent} ${noun.many} in this group aren't responding`}
+        {silent === 1
+          ? `1 ${noun.one} in this group ${wrong ? `is ${wrong}` : "isn't responding"}`
+          : `${silent} ${noun.many} in this group ${wrong ? `are ${wrong}` : "aren't responding"}`}
       </h3>
       {members.some(({ state }) => state === "Missing") && (
         <p>A missing input ID is absent from Home Assistant's registry and states. Check whether the entity was renamed or removed.</p>

@@ -92,17 +92,24 @@ class DeviceViews(unittest.TestCase):
         expect(search).to_have_value(entity_id)
 
     def test_no_arrow_that_opens_nothing(self):
+        # Whether each device has something to list, as the wide table says it: a narrow one hides that column.
+        listed = {}
         for width in (1600, 1100, 800):
             self.page.set_viewport_size({"width": width, "height": 900})
             self.open()
             self.mode("Devices")
+            checked = 0
             for row in self.page.locator('tr[data-branch="device"]').all():
                 text = row.inner_text()
-                # A narrow table hides the column that says how many there are.
-                if "entit" not in text and "none shown" not in text:
+                name = row.locator('input:not([type="checkbox"])').first.input_value()
+                if "entit" in text or "none shown" in text:
+                    listed.setdefault(name, not ("none shown" in text or "0 entities" in text))
+                if name not in listed:
                     continue
-                listed = not ("none shown" in text or "0 entities" in text)
-                self.assertEqual(row.get_by_role("button", name=re.compile("^Show the entities of ")).count(), int(listed), text)
+                checked += 1
+                self.assertEqual(row.get_by_role("button", name=re.compile("^Show the entities of ")).count(), int(listed[name]), f"{width}: {text}")
+            self.assertGreater(checked, 0, f"no row was checked at {width}")
+            self.assertIn(False, listed.values(), "no device without anything to list was seen")
             # An arrow to the other columns opens at least one value, and no empty one.
             closed = self.page.get_by_role("button", name="Show the other columns of this row")
             # An opened arrow is renamed, so the first closed one is always the next.

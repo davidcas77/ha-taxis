@@ -1,4 +1,5 @@
 import type { RecipeKey } from "./blueprints/types.ts";
+import type { RecipeOption } from "./recipe-words.ts";
 import type { EntityItem } from "./types.ts";
 
 export type AutomationTarget = { kind: "entity" | "device" | "area" | "floor" | "label"; id: string };
@@ -26,6 +27,16 @@ export type AutomationTrigger = {
   type?: string;
   subtype?: string;
   zone?: string;
+  // From and to values the trigger rules out, beyond unavailable and unknown.
+  notFrom?: string[];
+  notTo?: string[];
+  weekdays?: string[];
+  // Some target is not one Taxis knows.
+  other?: true;
+  // It has a "for" that can't be read.
+  unreadFor?: true;
+  // A to value besides those listed is not shown.
+  partly?: true;
   // Part of it is a template, or a value that is not safe to show.
   template?: true;
   hidden?: true;
@@ -49,8 +60,15 @@ export type AutomationCondition = {
   type?: string;
   aboveOf?: string;
   belowOf?: string;
-  // What an "or" or a "not" holds. "and" is flattened into its list.
+  // What an "or" or a "not" holds. "and" is flattened into its list. A child of
+  // kind "more" stands for those left out.
   children?: AutomationCondition[];
+  other?: true;
+  // Any one of the targets is enough (match: any).
+  any?: true;
+  unreadFor?: true;
+  // A state besides those listed is not shown.
+  partly?: true;
   template?: true;
   hidden?: true;
 };
@@ -75,18 +93,24 @@ export type AutomationConfiguration = {
   // Set for Taxis' own blueprints, with what its sentence names.
   recipe?: RecipeKey;
   recipeTargets?: AutomationTarget[];
+  recipeOther?: true;
+  // Which optional parts are set, never their values.
+  recipeSet?: RecipeOption[];
+  recipeValve?: AutomationTarget;
   triggers: AutomationTrigger[];
   // Only the automation's own conditions; those inside the actions make their steps a branch.
   conditions: AutomationCondition[];
   actions: AutomationAction[];
   limited: boolean;
+  // The lists with something left out: the words end them in "and more".
+  more?: { triggers?: true; conditions?: true; actions?: true };
 };
 
 export type AutomationRunOutcome = "condition_failed" | "busy" | "finished" | "aborted" | "error" | "cancelled" | "not_triggered" | "running" | "unknown";
 export type AutomationRunSummary = { id: string; startedAt: string; finishedAt: string | null; outcome: AutomationRunOutcome };
 
 export type AutomationRunStep = { at: string; path: string } & (
-  | { kind: "trigger"; trigger: string | null; targets: AutomationTarget[]; fired: boolean }
+  | { kind: "trigger"; trigger: string | null; targets: AutomationTarget[]; fired: boolean; otherTargets?: true }
   | {
       kind: "condition";
       passed: boolean | null;

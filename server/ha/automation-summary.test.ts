@@ -22,6 +22,7 @@ const h = {
       entity("sensor.hall_lux", "Hall lux", "illuminance", "lx"),
       entity("sensor.message", "Last message"),
       entity("light.hall", "Hall lights"),
+      { ...entity("light.kitchen", "Kitchen group"), areaId: "hall" },
       entity("event.remote", "Hall remote"),
       entity("event.other", "Other remote"),
       entity("sensor.action", "Door switch"),
@@ -148,13 +149,31 @@ describe("what an automation does, in words", () => {
 });
 
 describe("a recipe of Taxis", () => {
+  const recipe = (key: string, input: Record<string, unknown>) => sentence({ use_blueprint: { path: `taxis/${key}.yaml`, input } });
+
+  it("says the parts a recipe is set to do, and only those", () => {
+    expect(recipe("leak_alert", { leak_entities: ["binary_sensor.front_door"] })).not.toContain("closes");
+    expect(recipe("leak_alert", { leak_entities: ["binary_sensor.front_door"], valve_entity: "light.hall" })).toContain("gets wet, and closes Hall lights.");
+    expect(recipe("house_presence", { end_on_return: false })).not.toContain("returns");
+    expect(recipe("house_presence", { end_on_return: true })).toContain("and off again when someone returns.");
+    expect(recipe("motion_lights", { light_target: "light.hall" })).toBe("Turns lights in the room on when someone is there, and off when nobody is.");
+    expect(recipe("motion_lights", { light_target: "light.kitchen", lux_entity: "sensor.hall_lux" })).toBe(
+      "Turns lights in Hall on when someone is there and it is dark, and off when nobody is.",
+    );
+    expect(recipe("exterior_lights", { light_target: "light.hall" })).not.toContain("motion");
+    expect(recipe("exterior_lights", { motion_entities: ["binary_sensor.hall_motion"] })).toContain("again for motion");
+    expect(recipe("area_climate", { auto_hvac_on: true })).toContain("switches heating or cooling on and off");
+    expect(recipe("goodbye", {})).toBe("Sets away mode when you leave.");
+    expect(recipe("goodbye", { light_target: "light.hall", media_entities: [] })).toBe("Turns off the lights and sets away mode when you leave.");
+  });
+
   it.each(RECIPE_KEYS)("%s has a sentence of its own", (key) => {
     const { inputs } = RECIPE_WORDS[key];
     const input = Object.fromEntries(inputs.map((name) => [name, "light.hall"]));
     const text = sentence({ use_blueprint: { path: `taxis/${key}.yaml`, input } });
     expect(text).not.toContain("blueprint");
     expect(text).toMatch(/\.$/);
-    if (inputs.length) expect(text).toContain("Hall lights");
+    if (inputs.length && key !== "motion_lights") expect(text).toContain("Hall lights");
   });
 
   it("leaves other people's blueprints as they are", () => {
@@ -179,7 +198,7 @@ describe("button presses", () => {
     ["action", "hold", "Bedroom button is held"],
     ["action", "release", "Bedroom button is released"],
     ["action", "1_single", "button 1 of Bedroom button is pressed once"],
-    ["action", "initial_press", "Bedroom button is pressed once"],
+    ["action", "initial_press", "Bedroom button is pressed (“initial_press”)"],
     ["action", "4_click", "Bedroom button is pressed (“4_click”)"],
     ["remote_button_short_press", "1", "button 1 of Bedroom button is pressed once"],
     ["remote_button_double_press", "button_2", "button 2 of Bedroom button is pressed twice"],
@@ -240,5 +259,101 @@ describe("what the last run did, in words", () => {
       otherTargets: false,
     };
     expect(runWords(run("finished", [sent]), look)).toBe("it ran and Home Assistant sent: turn on Hall lights.");
+  });
+});
+
+describe("nothing left out without a word", () => {
+  const off = { condition: "state", entity_id: "light.hall", state: "off" };
+  const then = (config: Record<string, unknown>) => sentence({ triggers: [motion], actions: [lights], ...config });
+  const says = (config: unknown) => describeAutomation(summarize(config), look);
+
+  it("says a target it does not know, in triggers and conditions", () => {
+    expect(then({ triggers: [{ ...motion, entity_id: ["binary_sensor.hall_motion", "binary_sensor.gone"] }] })).toBe(
+      "When Hall motion or something Taxis can't name turns on, turn on Hall lights.",
+    );
+    expect(then({ conditions: [{ ...off, entity_id: ["light.hall", "light.gone"] }] })).toContain("if Hall lights and something Taxis can't name are off");
+    const many = Array.from({ length: 13 }, (_, i) => (i ? `binary_sensor.gone_${i}` : "binary_sensor.hall_motion"));
+    expect(then({ triggers: [{ ...motion, entity_id: many }] })).toContain("or something Taxis can't name turns on");
+  });
+
+  it("says a condition on what started it", () => {
+    const byTrigger = { condition: "trigger", id: "a" };
+    expect(then({ conditions: [byTrigger] })).toBe("When Hall motion turns on, depending on what started it, turn on Hall lights.");
+    const onlyIf = (condition: unknown) => says({ triggers: [motion], conditions: [condition], actions: [lights] }).onlyIf.map(plain);
+    expect(onlyIf({ condition: "or", conditions: [byTrigger, off] })).toEqual(["one of 2 conditions is met"]);
+    expect(onlyIf({ condition: "or", conditions: [{ condition: "and", conditions: [byTrigger, off] }, off] })).toEqual([
+      "either depending on what started it and Hall lights is off or Hall lights is off",
+    ]);
+  });
+
+  it("says actions that are not service calls", () => {
+    expect(then({ actions: [lights, { event: "my_event" }] })).toBe("When Hall motion turns on, turn on Hall lights, fire an event.");
+    for (const step of [{ stop: "enough" }, { set_conversation_response: "ok" }, { something_new: 1 }])
+      expect(then({ actions: [lights, step] })).toBe("When Hall motion turns on, turn on Hall lights, and more.");
+    expect(then({ actions: [{ variables: { a: 1 } }, lights] })).toBe("When Hall motion turns on, turn on Hall lights.");
+  });
+
+  it("says the days of a time trigger", () => {
+    expect(then({ triggers: [{ trigger: "time", at: "07:00", weekday: ["mon", "fri"] }] })).toContain("When it is 07:00 on Mon, Fri,");
+    expect(then({ triggers: [{ trigger: "time", at: "07:00", weekday: ["mon", "someday"] }] })).toContain("(with a detail Taxis can't read)");
+  });
+
+  it("says from and to, and what is ruled out", () => {
+    const state = (more: Record<string, unknown>) => then({ triggers: [{ trigger: "state", entity_id: "light.hall", ...more }] });
+    expect(state({ from: "off", to: "on" })).toContain("When Hall lights changes from off to on,");
+    expect(state({ not_to: "on" })).toContain("changes to anything but on,");
+    expect(state({ not_from: ["on", "unknown"] })).toContain("changes from anything but on or unknown,");
+    expect(state({ to: "on", not_from: ["unknown", "unavailable"] })).toContain("When Hall lights turns on,");
+  });
+
+  it("says a part that can't be read, in every kind", () => {
+    expect(then({ triggers: [{ ...motion, for: "{{ x }}" }] })).toContain("(with a custom template)");
+    expect(then({ triggers: [{ ...motion, for: "soon" }] })).toContain("turns on for a set time,");
+    expect(then({ triggers: [{ trigger: "template", value_template: "{{ x }}", for: "00:01:00" }] })).toContain("for 1 minute");
+    expect(then({ triggers: [{ trigger: "sun", event: "sunset", offset: "later" }] })).toContain("it is sunset (with a detail Taxis can't read)");
+    expect(then({ conditions: [{ ...off, for: "soon" }] })).toContain("Hall lights is off for a set time");
+    expect(then({ conditions: [{ condition: "numeric_state", entity_id: "sensor.hall_lux", above: "sensor.gone", below: 30 }] })).toContain(
+      "below 30 lx (with a detail Taxis can't read)",
+    );
+  });
+
+  it("ends what it does not read in “and more”, also inside or and not", () => {
+    const deep = (levels: number): unknown => (levels ? { condition: "or", conditions: [deep(levels - 1), off] } : off);
+    expect(
+      says({ triggers: [motion], conditions: [deep(7)], actions: [lights] })
+        .onlyIf.map(plain)
+        .join(),
+    ).toContain("is met, and more");
+    expect(JSON.stringify(summarize({ triggers: [motion], conditions: [deep(7)], actions: [lights] }).conditions)).toContain('"kind":"more"');
+    const not = { condition: "not", conditions: Array.from({ length: 97 }, () => off) };
+    expect(then({ conditions: [not] })).toContain("96 conditions are not met, and more");
+    const steps = Array.from({ length: 200 }, () => ({ delay: 1 }));
+    expect(then({ actions: [lights, ...steps, lights] })).toContain("and more.");
+  });
+
+  it("does not show a value that may be a code", () => {
+    for (const id of ["input_text.pin", "sensor.message"]) {
+      const out = summarize({
+        triggers: [
+          { trigger: "state", entity_id: id, to: "4821", from: "4821", not_to: "4821" },
+          { trigger: "event", event_type: "zha_event", event_data: { command: "4821" } },
+          { trigger: "device", device_id: "button", type: "4821", subtype: "4821" },
+        ],
+        conditions: [{ condition: "state", entity_id: id, state: "4821" }],
+        actions: [lights],
+      });
+      expect(JSON.stringify(out)).not.toContain("4821");
+    }
+    expect(then({ triggers: [{ trigger: "state", entity_id: "sensor.message", to: "Kyiv" }] })).toContain("changes to a specific value");
+  });
+
+  it("says that a list of values is only part of them", () => {
+    expect(then({ triggers: [{ trigger: "state", entity_id: "light.hall", to: ["on", "4821"] }] })).toContain("turns on or something else,");
+    expect(then({ conditions: [{ ...off, state: ["off", "4821"] }] })).toContain("Hall lights is off or something else");
+  });
+
+  it("keeps a wait inside a branch to that branch", () => {
+    const actions = [{ choose: [{ conditions: [], sequence: [{ delay: 5 }] }] }, lights];
+    expect(then({ actions })).toBe("When Hall motion turns on, turn on Hall lights.");
   });
 });

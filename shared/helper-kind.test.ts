@@ -32,6 +32,12 @@ describe("what a helper is", () => {
     expect(helperKind(helper("light", "group")).label).toBe("Light group");
   });
 
+  it("counts only the members that exist, and says how many are missing", () => {
+    const lights = helper("light", "group", ["light.a", "light.b", "light.gone"]);
+    expect(helperKind(lights, (id) => id !== "light.gone").means).toBe("Turning it on or off does the same to both lights. 1 listed light is missing.");
+    expect(helperKind(lights, () => false).means).toBe("3 listed lights are missing.");
+  });
+
   it("falls back honestly", () => {
     expect(helperKind(helper("input_boolean", "input_boolean")).label).toBe("Toggle");
     expect(helperKind(helper("sensor", "template")).label).toBe("Template sensor");

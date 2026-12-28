@@ -61,7 +61,7 @@ class HelperRecoveryRegression(unittest.TestCase):
             page.route("**/api/hierarchy*", hierarchy)
             page.route("**/api/changes", changes)
             page.goto(f"{BASE}/#organize/helpers/{GROUP}", wait_until="domcontentloaded")
-            recovery = page.get_by_role("region", name=re.compile(r"in this group (isn't|aren't) responding$"))
+            recovery = page.get_by_role("region", name=re.compile(r"^1 \w+ in this group is missing$"))
             select = recovery.get_by_role("combobox")
             expect(select.locator("option")).to_have_count(2)
             expect(select).to_have_value("")

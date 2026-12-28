@@ -20,7 +20,7 @@ export const PRESS_NOUN: Record<Press, string> = {
 };
 
 const SPELLINGS: Record<Press, string[]> = {
-  once: ["single", "single_press", "single_click", "press", "pressed", "click", "short", "short_press", "short_release", "initial_press"],
+  once: ["single", "single_press", "single_click", "press", "pressed", "click", "short", "short_press", "short_release"],
   twice: ["double", "double_press", "double_click"],
   thrice: ["triple", "triple_press", "triple_click"],
   long: ["long", "long_press", "long_click"],
