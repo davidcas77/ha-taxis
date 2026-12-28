@@ -8,7 +8,7 @@ import type { Route } from "./route.ts";
 const AssistantSession = deferredView("Ask Taxis", async () => (await import("./assistant.tsx")).AssistantSession);
 
 function assistantPage(route: Route): AssistantScope["page"] {
-  if (route.page === "automations") return route.tab === "live" || route.tab === "describe" ? "recipes" : route.tab;
+  if (route.page === "automations") return route.tab === "all" ? "organize" : route.tab === "live" || route.tab === "describe" ? "recipes" : route.tab;
   if (route.page === "rooms") return "guide";
   if (route.page === "settings" && route.tab === "ai") return "ai-admin";
   return route.page;
@@ -23,6 +23,7 @@ function routeScope(route: Route, h: Hierarchy | null): AssistantScope {
     if (route.type === "devices") areaId = h?.devices[route.id]?.areaId ?? null;
     if (route.type === "spaces" && route.id.startsWith("area:")) areaId = route.id.slice(5);
   }
+  if (route.page === "automations" && route.tab === "all") return { page: assistantPage(route), section: "automations", areaId, includeData: false };
   const section = route.page === "areas" || route.page === "parameters" ? route.tab : route.page === "organize" ? route.type : "";
   return { page: assistantPage(route), section, areaId, includeData: false };
 }

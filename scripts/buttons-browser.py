@@ -161,8 +161,9 @@ class ButtonsRegression(fixture.GuideFixture):
     def test_buttons_header_keeps_bookmarked_control_selected(self):
         self.open_control()
         header = self.page.get_by_role('navigation', name='Pages')
-        buttons = header.get_by_role('button', name='Buttons', exact=True)
-        expect(buttons).to_have_attribute('aria-current', 'page')
+        expect(header.get_by_role('button', name='Automations', exact=True)).to_have_attribute('aria-current', 'page')
+        buttons = self.page.get_by_role('tablist', name='Automations').get_by_role('tab', name='Buttons', exact=True)
+        expect(buttons).to_have_attribute('aria-selected', 'true')
         buttons.click()
         expect(self.page).to_have_url(fixture.BASE + '/#automations/buttons/device%3Ademo_wall_buttons')
         expect(self.tree()).to_be_visible()

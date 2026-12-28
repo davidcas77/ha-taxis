@@ -48,6 +48,6 @@ export function RecipesTab({ h }: { h: Hierarchy }) {
   return <RecipeRecords h={h} {...useRecipeCells(h)} />;
 }
 
-export function RecipesPanel({ h }: { h: Hierarchy; go?: (r: Route) => void }) {
-  return <RecipesTab h={h} />;
+export function RecipesPanel({ h, houseOnly, onShowAll }: { h: Hierarchy; go?: (r: Route) => void; houseOnly?: boolean; onShowAll?: () => void }) {
+  return <RecipeRecords h={h} {...useRecipeCells(h)} houseOnly={houseOnly} onShowAll={onShowAll} />;
 }

@@ -32,6 +32,7 @@ import { BlueprintRecords } from "./blueprints.tsx";
 import { AreaCodeField } from "./naming.tsx";
 import { ROLE_LABEL } from "./spaces.tsx";
 import { useTaxis, type OrganizeType, type Route } from "./state.tsx";
+import { ALL_AUTOMATIONS } from "./route.ts";
 import { useStoredValue } from "./storage.ts";
 import { useStoredChoice } from "./storage.ts";
 import { AreaMultiSelect, FilterChips, Pagination, RecordsSplit, useAreaFilter, usePagination } from "./records.tsx";
@@ -270,6 +271,11 @@ export function OrganizePage({ h, type, id, go }: { h: Hierarchy; type: Organize
           details={
             <>
               <BackBar label={TYPE_NAME[type]} onBack={() => select(null)} />
+              {type === "automations" && (
+                <button type="button" className="min-h-11 px-4 text-left text-[13px] text-accent hover:underline" onClick={() => go(ALL_AUTOMATIONS)}>
+                  All automations
+                </button>
+              )}
               <div className={type === "helpers" ? "p-4 max-md:pb-20" : "p-4"}>
                 <Properties h={h} type={type} id={id} go={go} clear={() => select(null)} />
               </div>

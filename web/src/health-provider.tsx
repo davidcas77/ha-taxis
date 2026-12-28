@@ -64,6 +64,13 @@ export function useHealth(): HealthContext {
   return v;
 }
 
+// The results Health already has, without starting a scan.
+export function useHealthResults(): Pick<HealthContext, "report" | "error" | "refresh"> {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useHealthResults outside HealthProvider");
+  return v;
+}
+
 export function useHealthCounts(): { error: number; warning: number } | null {
   const v = useContext(Ctx);
   return v?.report ? { error: v.report.counts.error, warning: v.report.counts.warning } : null;

@@ -108,9 +108,10 @@ Full notes per version: `taxis/CHANGELOG.md`.
 
 ## 3. What is in the app
 
-Top navigation: **Guide · Areas · Organize · Recipes · Buttons · Parameters · Health ·
-Changes · Settings**. Recipes and Buttons are separate pages; their existing
-`#automations/recipes` and `#automations/buttons` deep links remain. Settings has
+Top navigation: **Overview · Rooms · Automations · Changes · Devices · Entities ·
+Helpers · Tools · Settings**. Automations has the tabs **All, Go live, Buttons,
+Describe** and **Ready-made** (`#automations`, `/live`, `/buttons`, `/describe`,
+`/recipes`). Settings has
 **General** and **AI**. The sparkle button (bottom right)
 opens Ask Taxis on any page. The route type and the hash parser are in
 `web/src/route.ts` (`#automations/recipes`, `#automations/buttons/<control>`,
@@ -181,9 +182,16 @@ categories, Zones, Automations, Blueprints (read-only records), **Devices**,
 (remembered per section). Old `#devices` and `#entities` links redirect
 (`shared/route-hash.ts`).
 
+### Automations
+
+The page at `#automations` (`web/src/automations-list.tsx`, rows in
+`automations-data.ts`, [design/automations-page.md](design/automations-page.md))
+lists every automation; Go live, Buttons, Describe and Ready-made are its tabs.
+The older Organize list is `#organize/automations/list`.
+
 ### Recipes
 
-The **Recipes** tab of Automations (`web/src/automations.tsx`): per area what would
+The **Ready-made** tab of Automations (`web/src/automations.tsx`): per area what would
 be created (table or records), with blueprint version, out-of-date detection and
 "Add to changes". Only the recipes that fit an area are listed unless **Show all
 recipes** is on (`shared/recipe-fit.ts`: area type, bedroom flag, capabilities).

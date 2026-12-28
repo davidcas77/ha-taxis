@@ -38,7 +38,8 @@ type Panel = { id: string; action: Action } & (
 
 const openerId = (automationId: string) => `go-live-open-${automationId}`;
 
-export function GoLivePanel({ h, go }: { h: Hierarchy; go: (r: Route) => void }) {
+// `focusId` opens that row's review or confirmation, as its own button would.
+export function GoLivePanel({ h, go, focusId = null }: { h: Hierarchy; go: (r: Route) => void; focusId?: string | null }) {
   const [rows, setRows] = useState<HandoverRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -103,6 +104,16 @@ export function GoLivePanel({ h, go }: { h: Hierarchy; go: (r: Route) => void })
     turn.current++;
     setPanel({ id, action: "hand-back", view: "confirm" });
   };
+
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rows || asked.current === focusId) return;
+    asked.current = focusId;
+    const row = rows.find((r) => r.automationId === focusId);
+    if (!row || busy) return;
+    if (row.status === "ready" || bothOn(row)) void review(row.automationId);
+    else if (row.status !== "blocked") ask(row.automationId);
+  });
 
   const close = () => {
     if (!panel || busy) return;
@@ -452,7 +463,7 @@ function ReadyToInstall({ h, go, busy: switching, empty }: { h: Hierarchy; go: (
         title="Taxis has made no automations yet"
         action={
           <Button className="min-h-11" onClick={() => go(RECIPES)}>
-            Open Recipes
+            Open Ready-made
           </Button>
         }
       />
@@ -480,7 +491,7 @@ function ReadyToInstall({ h, go, busy: switching, empty }: { h: Hierarchy; go: (
       </ul>
       {fit.length > SHOWN && (
         <Button className="min-h-11 self-start" disabled={switching} onClick={() => go(RECIPES)}>
-          {fit.length - SHOWN} more in Recipes
+          {fit.length - SHOWN} more under Ready-made
         </Button>
       )}
     </Section>
