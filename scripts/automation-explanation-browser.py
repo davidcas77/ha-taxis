@@ -145,9 +145,9 @@ class AutomationExplanationBrowser(unittest.TestCase):
             page.goto(BASE + "/#organize/automations")
             nav = page.get_by_role("navigation", name="Pages")
             tools = nav.get_by_role("button", name="Tools", exact=True)
-            for primary in ["Control", "Overview", "Automations", "Changes", "Rooms", "Devices", "Entities", "Buttons", "Helpers"]:
-                # On a phone the last five are in the Tools menu.
-                if primary == "Rooms":
+            for primary in ["Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers"]:
+                # On a phone the last four are in the Tools menu.
+                if primary == "Devices":
                     tools.click()
                 button = nav.get_by_role("button", name=primary, exact=True)
                 expect(button).to_be_visible()

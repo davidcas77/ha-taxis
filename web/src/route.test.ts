@@ -1,29 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeLegacyHash } from "../../shared/route-hash.ts";
-import {
-  AI_SETTINGS,
-  AREAS_HOME,
-  BUTTONS,
-  CONTROL,
-  DESCRIBE,
-  GO_LIVE,
-  GUIDE,
-  JEV_SETTINGS,
-  RECIPES,
-  ROOMS,
-  SETTINGS,
-  parseHash,
-  toHash,
-  type Route,
-} from "./route.ts";
+import { AI_SETTINGS, AREAS_HOME, BUTTONS, DESCRIBE, GO_LIVE, GUIDE, JEV_SETTINGS, RECIPES, ROOMS, SETTINGS, parseHash, toHash, type Route } from "./route.ts";
 
 // The address bar is the app's router: every page must come back from its own hash.
 const ROUTES: Route[] = [
   GUIDE,
-  CONTROL,
   GO_LIVE,
-  { page: "control", areaId: "living room" },
   { page: "guide", areaId: "kitchen" },
   ROOMS,
   AREAS_HOME,
@@ -84,6 +67,12 @@ describe("old links", () => {
     expect(open("#ai")).toEqual(AI_SETTINGS);
   });
 
+  it("open the Overview or the room for the control panel that is gone", () => {
+    expect(open("#control")).toEqual(GUIDE);
+    expect(open("#control/living%20room")).toEqual({ page: "guide", areaId: "living room" });
+    expect(normalizeLegacyHash("#control")).toBe(toHash(GUIDE));
+  });
+
   it("are rewritten in the address bar", () => {
     expect(normalizeLegacyHash("#recipes")).toBe(toHash(RECIPES));
     expect(normalizeLegacyHash("#ai-admin")).toBe(toHash(AI_SETTINGS));
@@ -99,11 +88,11 @@ describe("old links", () => {
 
 describe("the home page", () => {
   it("is the Guide for an empty, bare or unknown hash", () => {
-    for (const hash of ["", "#", "#nothing-here", "#settingsx"]) expect(parseHash(hash), hash).toEqual(CONTROL);
+    for (const hash of ["", "#", "#nothing-here", "#settingsx"]) expect(parseHash(hash), hash).toEqual(GUIDE);
   });
 
   it("is the Guide for a mangled link", () => {
-    expect(parseHash("#area/%E0%A4%A")).toEqual(CONTROL);
+    expect(parseHash("#area/%E0%A4%A")).toEqual(GUIDE);
   });
 
   it("leaves #home for the whole house in Areas", () => {

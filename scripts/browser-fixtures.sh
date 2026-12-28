@@ -75,15 +75,4 @@ else
 fi
 stop_pair
 
-# The control panel presses controls, so this fake house takes writes.
-export MOCK_HA_CONTROL=1
-if writes=1 start_pair control 8127 8102 0; then
-  log="$logs/control-browser.py.log"
-  if ! python scripts/control-browser.py 2>&1 | tee "$log" || ! grep -qx 'OK' "$log"; then
-    printf 'Failed or skipped required case: control-browser\n' >&2
-    failures=1
-  fi
-else
-  failures=1
-fi
 exit "$failures"

@@ -25,7 +25,6 @@ import type { NightRouteHistoryRequest, NightRouteHistoryResponse } from "../../
 import type { NightRouteReviewRequest, NightRouteReviewResponse } from "../../shared/night-route-review.ts";
 import type { NamingSettings } from "../../shared/naming.ts";
 import type { NamingIgnores } from "../../shared/naming-ignores.ts";
-import type { PanelSettings, PanelSettingsResponse } from "../../shared/panel.ts";
 import type { ParameterSettings } from "../../shared/parameters.ts";
 import type { RecipesResponse } from "../../shared/recipes.ts";
 import type { HomeMotionLightResponse, RoomMotionLightHours, RoomMotionLightResponse } from "../../shared/room-motion-light.ts";
@@ -206,8 +205,6 @@ export const api = {
   saveNaming: (naming: NamingSettings) => call<NamingResponse>("api/settings/naming", { method: "PUT", body: JSON.stringify(naming) }),
   namingIgnores: () => call<NamingIgnoresResponse>("api/settings/naming-ignores"),
   saveNamingIgnores: (ignores: NamingIgnores) => call<NamingIgnoresResponse>("api/settings/naming-ignores", { method: "PUT", body: JSON.stringify(ignores) }),
-  panelSettings: () => call<PanelSettingsResponse>("api/settings/panel"),
-  savePanelSettings: (panel: PanelSettings) => call<PanelSettingsResponse>("api/settings/panel", { method: "PUT", body: JSON.stringify(panel) }),
   groups: () => call<GroupsResponse>("api/settings/groups"),
   saveGroups: (groups: GroupSettings) => call<GroupsResponse>("api/settings/groups", { method: "PUT", body: JSON.stringify(groups) }),
   inventory: () => call<InventoryResponse>("api/settings/inventory"),
@@ -228,8 +225,6 @@ export const api = {
   aiUsage: () => call<AiUsageResponse>("api/ai/usage"),
   // What Home Assistant holds that recipes need: blueprints, their automations, timers.
   recipesState: (refresh = false) => call<RecipesResponse>(`api/recipes/state${refresh ? "?refresh=1" : ""}`),
-  // The same, with what each automation controls: the control panel's.
-  recipesControls: () => call<RecipesResponse>("api/recipes/state?controls=1"),
   helperConsumers: (entityId: string, refresh = false) =>
     call<HelperConsumersResponse>(`api/health/helper-consumers/${encodeURIComponent(entityId)}${refresh ? "?refresh=1" : ""}`),
   roomLightControllers: (areaId: string) => call<RoomLightControllersResponse>(`api/health/room-light-controllers?area=${encodeURIComponent(areaId)}`),
@@ -280,5 +275,5 @@ export const api = {
     call<HandoverActionResponse>("api/handover", { method: "POST", body: JSON.stringify({ action: "hand-back", automationId }) }),
 };
 
-/** A control the user pressed. `needsConfirm`: ask, then send again with `confirmed: true`. */
+/** Switches automations on or off. */
 export const control = (request: ControlRequest) => call<ControlResponse>("api/control", { method: "POST", body: JSON.stringify(request) });

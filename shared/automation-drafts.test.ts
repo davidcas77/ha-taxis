@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { CONTROL_SERVICES } from "../server/ha/socket.ts";
 import { rewrite } from "../server/references/rewrite.ts";
 import {
   canonicalConfig,
@@ -482,21 +481,35 @@ describe("draftWords", () => {
 });
 
 // A draft runs inside Home Assistant, not through act(), so the list is its own.
-// It must still not be wider than what the control panel may do.
-describe("against CONTROL_SERVICES", () => {
-  it("is narrower, but for climate.turn_off and transition", () => {
-    for (const [service, rules] of Object.entries(DRAFT_SERVICES)) {
-      if (service === "climate.turn_off") continue;
-      expect(Object.hasOwn(CONTROL_SERVICES, service), service).toBe(true);
-      const control = CONTROL_SERVICES[service];
-      for (const [key, rule] of Object.entries(rules)) {
-        if (key === "transition") continue;
-        expect(Object.hasOwn(control, key), `${service} ${key}`).toBe(true);
-        for (const value of "values" in rule ? rule.values : [rule.min, rule.max]) expect(control[key].check(value), `${service} ${key} ${value}`).toBe(true);
-      }
-      for (const [key, check] of Object.entries(control)) if (check.required) expect(rules[key]?.required, `${service} ${key}`).toBe(true);
-    }
-    expect(Object.hasOwn(CONTROL_SERVICES, "climate.turn_off")).toBe(false);
+// Any widening must be a deliberate edit here.
+describe("the services a draft may run", () => {
+  const percent = { min: 0, max: 100, whole: true, required: true };
+  const transition = { min: 0, max: 60 };
+
+  it("are exactly these, with exactly this data", () => {
+    expect(DRAFT_SERVICES).toEqual({
+      "light.turn_on": { brightness_pct: { min: 1, max: 100, whole: true }, color_temp_kelvin: { min: 1500, max: 9000, whole: true }, transition },
+      "light.turn_off": { transition },
+      "switch.turn_on": {},
+      "switch.turn_off": {},
+      "input_boolean.turn_on": {},
+      "input_boolean.turn_off": {},
+      "fan.turn_on": {},
+      "fan.turn_off": {},
+      "fan.set_percentage": { percentage: percent },
+      "climate.turn_off": {},
+      "climate.set_hvac_mode": { hvac_mode: { values: ["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"], required: true } },
+      "climate.set_temperature": { temperature: { min: -50, max: 150, required: true } },
+      "cover.open_cover": {},
+      "cover.close_cover": {},
+      "cover.stop_cover": {},
+      "cover.set_cover_position": { position: percent },
+    });
+  });
+
+  it("never reach a lock, valve, alarm, script, Home Assistant or an automation", () => {
+    const never = /^(lock|valve|alarm_control_panel|script|homeassistant|automation)\./;
+    expect(Object.keys(DRAFT_SERVICES).filter((service) => never.test(service))).toEqual([]);
   });
 });
 

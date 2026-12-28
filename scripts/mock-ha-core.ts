@@ -2433,7 +2433,7 @@ function withButtonMatchingDemo(reg: MockHome) {
   });
 }
 
-// What the control panel shows and the other demos don't: dimmable lights that
+// What the other demos don't have: dimmable lights that
 // are on, thermostats, covers and players that say what they can do, a vacuum,
 // an alarm and a water leak. Behind MOCK_HA_CONTROL=1, so nothing else moves.
 export function withControlDemo(home: MockHome): MockHome {

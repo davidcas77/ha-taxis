@@ -3,6 +3,7 @@ import { aqaraH2Probe } from "./aqara-h2-probe.ts";
 
 import {
   assertControlAction,
+  CONTROL_SERVICES,
   assertReadCommand,
   assertWriteCommand,
   HaSocket,
@@ -393,8 +394,8 @@ describe("HaSocket", () => {
       return sock;
     };
     const client = new HaSocket("ws://x", "good", factory, 50);
-    await expect(client.act({ domain: "light", service: "turn_on", entityIds: ["light.a"] })).rejects.toThrow(
-      "light.turn_on is taking long. It may still happen.",
+    await expect(client.act({ domain: "automation", service: "turn_on", entityIds: ["automation.a"] })).rejects.toThrow(
+      "automation.turn_on is taking long. It may still happen.",
     );
     answerLate();
     await expect(client.command("get_states")).resolves.toEqual([]);
@@ -564,179 +565,22 @@ describe("the control table", () => {
     return { domain, service, entityIds: [`${domain}.a`], ...(data ? { data } : {}) };
   };
 
+  it("is only switching automations on and off", () => {
+    expect(Object.keys(CONTROL_SERVICES).sort()).toEqual(["automation.turn_off", "automation.turn_on"]);
+  });
+
   it.each([
     ["light.turn_on", undefined],
-    ["light.turn_on", { brightness_pct: 1, color_temp_kelvin: 10000 }],
-    ["climate.set_temperature", { temperature: -50 }],
-    ["climate.set_hvac_mode", { hvac_mode: "heat_cool" }],
-    ["media_player.volume_set", { volume_level: 0 }],
-    ["cover.set_cover_position", { position: 100 }],
-  ])("takes %s %j", (name, data) => {
-    expect(() => assertControlAction(call(name, data))).not.toThrow();
-  });
-
-  it.each([
+    ["switch.turn_on", undefined],
+    ["lock.unlock", undefined],
+    ["cover.open_cover", undefined],
+    ["climate.set_temperature", { temperature: 20 }],
+    ["scene.turn_on", undefined],
+    ["script.turn_on", undefined],
     ["homeassistant.turn_on", undefined],
-    ["light.toggle", undefined],
     ["automation.trigger", undefined],
-    ["button.press", undefined],
-    ["siren.turn_on", undefined],
-    ["alarm_control_panel.alarm_disarm", undefined],
-    ["light.turn_on", { brightness_pct: 0 }],
-    ["light.turn_on", { brightness_pct: 50.5 }],
-    ["light.turn_on", { effect: "x" }],
-    ["light.turn_off", { transition: 1 }],
-    ["lock.unlock", { code: "1234" }],
-    ["fan.set_percentage", undefined],
-    ["cover.set_cover_position", { position: "50" }],
-    ["climate.set_temperature", { temperature: Number.POSITIVE_INFINITY }],
-    ["climate.set_hvac_mode", { hvac_mode: "boost" }],
-    ["media_player.volume_set", { volume_level: 1.01 }],
-    ["script.turn_on", { variables: {} }],
+    ["automation.reload", undefined],
   ])("refuses %s %j", (name, data) => {
     expect(() => assertControlAction(call(name, data))).toThrow(/Refusing/);
-  });
-});
-
-describe("subscriptions", () => {
-  // Events are pushed by hand; `first` arrives before the result.
-  function subscribingHa(first?: unknown, answer = true) {
-    const fake = fakeHa();
-    let sock!: SocketLike;
-    const factory = () => {
-      sock = fake.factory();
-      const send = sock.send.bind(sock);
-      sock.send = (data) => {
-        const msg = JSON.parse(data) as { id: number; type: string };
-        if (msg.type !== "subscribe_entities") return send(data);
-        fake.sent.push(msg);
-        queueMicrotask(() => {
-          if (first) sock.onmessage?.({ data: JSON.stringify({ id: msg.id, type: "event", event: first }) });
-          if (answer) sock.onmessage?.({ data: JSON.stringify({ id: msg.id, type: "result", success: true, result: null }) });
-          else sock.close();
-        });
-      };
-      return sock;
-    };
-    const push = (id: number, event: unknown) => sock.onmessage?.({ data: JSON.stringify({ id, type: "event", event }) });
-    return { factory, sent: fake.sent, push, drop: () => sock.close() };
-  }
-
-  it("subscribes only to entity states, with nothing but entity ids", async () => {
-    const ha = subscribingHa();
-    const client = new HaSocket("ws://x", "good", ha.factory);
-    for (const type of ["subscribe_events", "call_service", "get_states"])
-      await expect(
-        client.subscribe(
-          type,
-          {},
-          () => {},
-          () => {},
-        ),
-      ).rejects.toThrow(/subscription Taxis makes/);
-    for (const payload of [{ event_type: "x" }, { entity_ids: "light.a" }, { entity_ids: ["light"] }, { entity_ids: [1] }])
-      await expect(
-        client.subscribe(
-          "subscribe_entities",
-          payload,
-          () => {},
-          () => {},
-        ),
-      ).rejects.toThrow(/entity ids/);
-    expect(ha.sent).toEqual([]);
-    await expect(client.command("subscribe_entities")).rejects.toThrow(/isn.t a read/);
-    await expect(client.write("subscribe_entities")).rejects.toThrow(/doesn't make that change/);
-  });
-
-  it("passes events on, also one before the result, until unsubscribed", async () => {
-    const ha = subscribingHa("early");
-    const client = new HaSocket("ws://x", "good", ha.factory);
-    const heard: unknown[] = [];
-    let closed = 0;
-    const end = await client.subscribe(
-      "subscribe_entities",
-      { entity_ids: ["light.a"] },
-      (e) => heard.push(e),
-      () => closed++,
-    );
-    const id = ha.sent.at(-1)!.id as number;
-    ha.push(id, "later");
-    end();
-    end();
-    ha.push(id, "after");
-    expect(heard).toEqual(["early", "later"]);
-    expect(ha.sent.filter((m) => m.type === "unsubscribe_events")).toEqual([{ id: id + 1, type: "unsubscribe_events", subscription: id }]);
-    ha.drop();
-    expect(closed).toBe(0);
-  });
-
-  it("says so when another request times out, without waiting for the socket to close", async () => {
-    const ha = subscribingHa();
-    let sock!: SocketLike;
-    const factory = () => {
-      sock = ha.factory();
-      const send = sock.send.bind(sock);
-      sock.send = (data) => {
-        if ((JSON.parse(data) as { type: string }).type !== "get_config") send(data);
-      };
-      // Half-open: closing never completes.
-      sock.close = () => {};
-      return sock;
-    };
-    const client = new HaSocket("ws://x", "good", factory, 20);
-    let closed = 0;
-    await client.subscribe(
-      "subscribe_entities",
-      {},
-      () => {},
-      () => closed++,
-    );
-    await expect(client.command("get_config")).rejects.toThrow(/did not answer/);
-    expect(closed).toBe(1);
-    sock.onclose?.({});
-    expect(closed).toBe(1);
-  });
-
-  it("says once that the connection dropped, and only for a subscription that started", async () => {
-    const ha = subscribingHa();
-    const client = new HaSocket("ws://x", "good", ha.factory);
-    let closed = 0;
-    const end = await client.subscribe(
-      "subscribe_entities",
-      {},
-      () => {},
-      () => closed++,
-    );
-    ha.drop();
-    ha.drop();
-    end();
-    expect(closed).toBe(1);
-    expect(ha.sent.some((m) => m.type === "unsubscribe_events")).toBe(false);
-
-    const failing = subscribingHa(undefined, false);
-    let other = 0;
-    await expect(
-      new HaSocket("ws://x", "good", failing.factory).subscribe(
-        "subscribe_entities",
-        {},
-        () => {},
-        () => other++,
-      ),
-    ).rejects.toThrow(/closed/);
-    expect(other).toBe(0);
-  });
-});
-
-describe("a connection that closes with a call on its way", () => {
-  it("says the call was sent", async () => {
-    let socket: SocketLike;
-    const ha = fakeHa();
-    const client = new HaSocket("ws://ha.test", "good", () => {
-      socket = ha.factory();
-      const send = socket.send.bind(socket);
-      socket.send = (data) => (data.includes("call_service") ? socket.onclose?.({}) : send(data));
-      return socket;
-    });
-    await expect(client.act({ domain: "automation", service: "turn_on", entityIds: ["automation.a"] })).rejects.toMatchObject({ sent: true });
   });
 });

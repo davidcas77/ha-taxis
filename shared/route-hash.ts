@@ -15,12 +15,17 @@
 //   #recipes, #parameters/recipes   #automations/recipes
 //   #buttons, #buttons/<control>    #automations/buttons, #automations/buttons/<control>
 //   #ai-admin, #ai                  #settings/ai
+//
+// The control panel is gone, so its links open the Overview or the same room:
+//
+//   #control, #control/<area>       #guide, #guide/<area>
 
 export const DEVICES_ENTITIES = "devices-entities";
 
 export function normalizeLegacyHash(hash: string): string {
   const parts = hash.replace(/^#/, "").split("/");
   const [head, a, b] = parts;
+  if (head === "control" && parts.length <= 2) return a ? `#guide/${a}` : "#guide";
   if (head === "parameters" && a === "recipes") return "#automations/recipes";
   if (head === "recipes" && parts.length === 1) return "#automations/recipes";
   if (head === "buttons" && parts.length <= 2) return a ? `#automations/buttons/${a}` : "#automations/buttons";

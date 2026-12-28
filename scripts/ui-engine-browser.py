@@ -19,8 +19,8 @@ from browser_common import BASE, launch
 VIEWPORTS = [(1280, 800), (375, 800)]
 
 # The pages of the navigation, in order, and what each tab strip offers.
-NAV = ["Control", "Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers", "Tools", "Settings"]
-TOOLS = ["Areas", "Organize", "Recipes", "Go live", "Parameters", "Health"]
+NAV = ["Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers", "Tools", "Settings"]
+TOOLS = ["Areas", "Organize", "Recipes", "Go live", "Describe", "Parameters", "Health"]
 ORGANIZE_TYPES = ["spaces", "labels", "category-automation", "category-script", "category-scene", "category-helpers",
                   "zones", "automations", "blueprints", "devices", "entities", "helpers"]
 PARAMETER_TABS = ["capabilities", "helpers", "area-codes", "house", "occupancy", "lighting", "media", "climate", "fan", "exterior", "covers", "safety"]
@@ -258,8 +258,6 @@ class UiEngine(unittest.TestCase):
         self.open(page, "#guide")
         nav = page.get_by_role("navigation", name="Pages")
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
-        # On a phone, Rooms is in the Tools menu.
-        nav.get_by_role("button", name="Tools", exact=True).click()
         nav.get_by_role("button", name="Rooms", exact=True).click()
         page.wait_for_url("**/#rooms")
         page.get_by_role("heading", name="Rooms", exact=True).wait_for()
@@ -267,9 +265,7 @@ class UiEngine(unittest.TestCase):
         page.get_by_label("Search rooms", exact=True).fill(room["name"])
         page.get_by_role("main").get_by_role("button", name=re.compile(r"^" + re.escape(room["name"]))).click()
         page.wait_for_url("**/#guide/living_room")
-        nav.get_by_role("button", name="Tools", exact=True).click()
         expect(nav.get_by_role("button", name="Rooms", exact=True)).to_have_attribute("aria-current", "page")
-        page.keyboard.press("Escape")
 
         tools = nav.get_by_role("button", name="Tools", exact=True)
         tools.focus()
@@ -373,7 +369,7 @@ class UiEngine(unittest.TestCase):
 
     def test_an_empty_or_unknown_link_opens_home(self):
         page = self.new_page(1280, 800)
-        for route, current in [("", "Control"), ("#", "Control"), ("#nowhere", "Control"), ("#guide", "Overview")]:
+        for route, current in [("", "Overview"), ("#", "Overview"), ("#nowhere", "Overview"), ("#control", "Overview"), ("#guide", "Overview")]:
             with self.subTest(route=route):
                 page.goto("about:blank")
                 page.goto(BASE + "/" + route, wait_until="networkidle")

@@ -24,7 +24,7 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
       const { read, cached } = await reader.read(refresh, { snapshot: refresh });
       const pending = changes.list();
       const hierarchy = previewHierarchy(read, pending);
-      return c.json<HierarchyResponse>({ ok: true, hierarchy, cached, ...(pending.length ? { live: read.live } : {}) });
+      return c.json<HierarchyResponse>({ ok: true, hierarchy, cached });
     } catch (e) {
       const message = ctx.errorText(e);
       logger.error("Reading Home Assistant failed", message);
@@ -51,7 +51,7 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
         canonicalLightGroups(read.live, settings.naming()),
         areaThermostats(read.live),
       );
-      // For the control panel only, which asks: every config takes a while to read.
+      // Only when asked: every config takes a while to read.
       // Failing here leaves the recipes' answer as it is.
       let controls: Record<string, string[]> | undefined;
       if (c.req.query("controls") === "1")

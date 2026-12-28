@@ -126,11 +126,10 @@ service; anything else is refused.
   the review says in words that nothing then protects the room from frost.
 
 This list is not `CONTROL_SERVICES` in `server/ha/socket.ts`, and `assertControlAction`
-does not guard drafts: a draft runs inside Home Assistant, not through `act()`. The
-control list is wider (locks, valves, scenes, scripts, media). A test compares the
-two: every draft service and data key is in `CONTROL_SERVICES` with a range no wider
-than there, or in a short list of named exceptions (`climate.turn_off`,
-`transition`).
+does not guard drafts: a draft runs inside Home Assistant, not through `act()`, which
+only switches automations on and off. The draft list is its own: a test pins it whole,
+so any widening is a deliberate edit, and no lock, valve, alarm, script,
+`homeassistant` or automation service is in it.
 
 Any string with `{{`, `{%` or `{#` is refused, alias included: Home Assistant would
 render it as a template.
@@ -216,7 +215,7 @@ live. For a draft, on and off are not the same thing.
   The answer points to the Describe tab.
 - Any request that asks `on` for an automation is judged on a fresh read, as opening a
   cover is, never on `reader.lastRead()`: a draft installed a moment ago must count.
-- The panel shows a draft with Off only. The server's refusal is the guard.
+- The server's refusal is the guard.
 - Home Assistant's own page can still switch it on. Taxis can't prevent that, and the
   page says so.
 
@@ -259,9 +258,7 @@ Each of these treats an automation change without `button_map` as a recipe today
 
 New in 0.8.1, or keyed on the `taxis_` prefix alone:
 
-- `server/routes/control.ts` (the refusal above), and the panel's rows
-  (`web/src/control/row.tsx`). `shared/panel.ts` lists a draft among the user's own
-  automations, which is right: it is not one of the room's recipes;
+- `server/routes/control.ts` (the refusal above);
 - `server/routes/handover.ts` and `shared/handover.ts` (above).
   No draft id then reaches `server/changes/handover.ts`, and a test pins that. As a
   second guard `switchAutomation` in `server/changes/switch-automation.ts`, which takes
@@ -334,10 +331,10 @@ check pass apply. Tests use an invented house.
 - [ ] A draft that failed to load (unavailable, no `id` in its state) and one installed
       after the last read are both refused `on` by the control route.
 - [ ] A config that can't be read during Apply refuses the draft.
-- [ ] The draft services are compared with `CONTROL_SERVICES` by a test.
+- [ ] The draft services are pinned by a test.
 - [ ] A call that would pass the monthly cap makes no provider request, tested like
       `night-route-draft.test.ts`.
-- [ ] The control panel and Go live behave as before for everything that is not a
+- [ ] Switching automations and Go live behave as before for everything that is not a
       draft. The list of files that may call `act()` is unchanged.
 - [ ] A garage relabelled as a blind is refused with data shaped as Home Assistant sends
       it (list without classes, state with the user's class), and so is any cover whose

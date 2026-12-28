@@ -1,5 +1,5 @@
-// The "Describe" page: what it sends and when, what it says, and what Changes and
-// the panel show of a draft. Invented data.
+// The "Describe" page: what it sends and when, what it says, and what Changes
+// shows of a draft. Invented data.
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,23 +10,9 @@ import type { AutomationDraft } from "../../shared/automation-drafts.ts";
 import { validateInput } from "../../shared/changes.ts";
 import type { Change } from "../../shared/types.ts";
 import { ChangeDetails } from "./change-description.tsx";
-import { ControlRow } from "./control/row.tsx";
 import { answerText, createComposer, offersOff, offersOn, offLine, STARTS_UNKNOWN, switchInput, turnOff, warningLines } from "./describe-data.ts";
 import { DraftItem } from "./describe.tsx";
 import { readDraftChecks } from "./draft-checks.ts";
-
-vi.mock("./control/hooks.ts", () => ({
-  usePanel: () => ({
-    act: vi.fn(),
-    h: { entities: { "automation.renamed": { automationId: "taxis_draft_0123456789abcdef" }, "automation.mine": { automationId: "mine" } } },
-  }),
-  useStates: () => () => ({ s: "off", a: {} }),
-  useStatus: () => ({ loaded: true, state: "live" }),
-  useNow: () => 0,
-  useLiveStream: () => {},
-  favourites: { subscribe: () => () => {}, get: () => [] },
-}));
-vi.mock("./control/star.tsx", () => ({ Star: () => null }));
 
 const ID = "taxis_draft_0123456789abcdef";
 const draft: AutomationDraft = {
@@ -278,17 +264,6 @@ describe("a draft in Changes", () => {
     expect(await readDraftChecks([{ ...change(draft), after: { recipe: "motion_lights" } }], read)).toBeNull();
     expect(read).not.toHaveBeenCalled();
     expect((await readDraftChecks([change(draft)], read))?.get(1)).toEqual(pending);
-  });
-});
-
-describe("the control panel row", () => {
-  const row = (entityId: string) =>
-    renderToStaticMarkup(createElement(ControlRow, { control: { entityId, name: "A", domain: "automation", deviceClass: null } as never }));
-
-  it("offers a draft Off only, whatever its entity id", () => {
-    expect(row("automation.renamed")).toContain("Switch off A");
-    expect(row("automation.renamed")).not.toContain('role="switch"');
-    expect(row("automation.mine")).toContain('role="switch"');
   });
 });
 

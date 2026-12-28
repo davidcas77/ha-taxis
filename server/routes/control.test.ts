@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CONTROL_INTENTS, controlCalls, type ControlEntity, type ControlResponse } from "../../shared/control.ts";
+import { CONTROL_INTENTS, controlCalls, type ControlResponse } from "../../shared/control.ts";
 import { testStore } from "../ai/test-store.ts";
 import { createApp } from "../app.ts";
 import { applyHistory } from "../changes/history.ts";
@@ -30,13 +30,12 @@ function setup(options: { writes?: boolean; act?: (action: ControlAction) => Pro
   const { store, close } = testStore();
   cleanups.push(close);
   const states: State[] = [
-    state("light.a", { supported_color_modes: ["color_temp"] }),
-    state("light.old", {}, { disabled: true }),
+    state("automation.a"),
+    state("automation.old", {}, { disabled: true }),
+    state("light.a"),
     state("lock.front"),
     state("switch.a"),
-    state("cover.blind", { device_class: "blind", supported_features: 15 }),
     state("cover.garage", { device_class: "garage", supported_features: 15 }),
-    state("cover.group", { supported_features: 15, entity_id: ["cover.blind", "cover.garage"] }),
   ];
   const sent: ControlAction[] = [];
   const reads: string[] = [];
@@ -85,14 +84,15 @@ function setup(options: { writes?: boolean; act?: (action: ControlAction) => Pro
   return { post, sent, states, reads, logger };
 }
 
-const on = { intent: "on", entityIds: ["light.a"] };
+const on = { intent: "on", entityIds: ["automation.a"] };
+const off = { intent: "off", entityIds: ["automation.a"] };
 
 describe("POST /api/control", () => {
-  it("turns an intent into the service, and logs the press without its values", async () => {
+  it("turns an intent into the service, and logs the press", async () => {
     const t = setup();
-    expect(await t.post({ intent: "brightness", entityIds: ["light.a"], value: 37 })).toEqual({ status: 200, body: { ok: true } });
-    expect(t.sent).toEqual([{ domain: "light", service: "turn_on", entityIds: ["light.a"], data: { brightness_pct: 37 } }]);
-    expect(t.logger.info).toHaveBeenCalledWith("Control: brightness, 1 entities (light)");
+    expect(await t.post(off)).toEqual({ status: 200, body: { ok: true } });
+    expect(t.sent).toEqual([{ domain: "automation", service: "turn_off", entityIds: ["automation.a"], data: { stop_actions: true } }]);
+    expect(t.logger.info).toHaveBeenCalledWith("Control: off, 1 automations");
   });
 
   it.each([
@@ -101,17 +101,17 @@ describe("POST /api/control", () => {
     {},
     { ...on, service: "toggle" },
     { ...on, intent: "toggle" },
+    { ...on, intent: "brightness" },
+    { ...on, intent: "unlock" },
     { ...on, entityIds: [] },
-    { ...on, entityIds: "light.a" },
-    { ...on, entityIds: ["light.a", "light.a"] },
+    { ...on, entityIds: "automation.a" },
+    { ...on, entityIds: ["automation.a", "automation.a"] },
     { ...on, entityIds: ["all"] },
-    { ...on, entityIds: ["light.A"] },
-    { ...on, entityIds: Array.from({ length: 501 }, (_, i) => `light.n${i}`) },
+    { ...on, entityIds: ["automation.A"] },
+    { ...on, entityIds: Array.from({ length: 501 }, (_, i) => `automation.n${i}`) },
+    { ...on, value: 1 },
     { ...on, value: null },
-    { ...on, value: {} },
-    { ...on, value: "x".repeat(65) },
-    { ...on, confirmed: false },
-    { ...on, confirmed: "true" },
+    { ...on, confirmed: true },
   ])("refuses the body %j", async (body) => {
     const t = setup();
     expect((await t.post(body)).status).toBe(400);
@@ -130,71 +130,65 @@ describe("POST /api/control", () => {
     expect(t.sent).toEqual([]);
   });
 
-  it("refuses a disabled entity, and an unknown one after one fresh look", async () => {
+  it("refuses a disabled automation, and an unknown one after one fresh look", async () => {
     const t = setup();
-    expect((await t.post({ intent: "on", entityIds: ["light.old"] })).status).toBe(400);
-    await t.post(on);
+    expect((await t.post({ intent: "off", entityIds: ["automation.old"] })).status).toBe(400);
+    await t.post(off);
     t.reads.length = 0;
-    expect(await t.post({ intent: "on", entityIds: ["light.nope"] })).toMatchObject({ status: 400, body: { ok: false } });
+    expect(await t.post({ intent: "off", entityIds: ["automation.nope"] })).toMatchObject({ status: 400, body: { ok: false } });
     expect(t.reads.filter((r) => r === "get_states")).toHaveLength(1);
     expect(t.sent).toHaveLength(1);
   });
 
-  it("finds an entity added since the cached read, and does not drop the cache for a press", async () => {
+  it.each(["light.a", "lock.front", "switch.a", "cover.garage"])("refuses %s, which isn't an automation", async (entityId) => {
     const t = setup();
-    await t.post(on);
-    t.states.push(state("light.new"));
+    for (const intent of ["on", "off"]) {
+      expect((await t.post({ intent, entityIds: [entityId] })).status).toBe(400);
+      expect((await t.post({ intent, entityIds: ["automation.a", entityId] })).status).toBe(400);
+    }
+    expect(t.sent).toEqual([]);
+  });
+
+  it("finds an automation added since the cached read, and does not drop the cache for a press", async () => {
+    const t = setup();
+    await t.post(off);
+    t.states.push(state("automation.new"));
     t.reads.length = 0;
-    expect((await t.post({ intent: "on", entityIds: ["light.new"] })).status).toBe(200);
+    expect((await t.post({ intent: "off", entityIds: ["automation.new"] })).status).toBe(200);
     expect(t.reads.filter((r) => r === "get_states")).toHaveLength(1);
     t.reads.length = 0;
-    await t.post(on);
+    await t.post(off);
     expect(t.reads).toEqual([]);
   });
 
-  it.each([
-    [{ intent: "unlock", entityIds: ["lock.front"] }],
-    [{ intent: "open", entityIds: ["cover.garage"] }],
-    [{ intent: "open", entityIds: ["cover.blind", "cover.garage"] }],
-    [{ intent: "open", entityIds: ["cover.group"] }],
-    [{ intent: "position", entityIds: ["cover.garage"], value: 1 }],
-  ])("asks first for %j, whatever the page says about it", async (body) => {
-    const t = setup();
-    expect(await t.post(body)).toMatchObject({ status: 409, body: { ok: false, needsConfirm: true } });
-    expect(t.sent).toEqual([]);
-    expect((await t.post({ ...body, confirmed: true })).status).toBe(200);
-    expect(t.sent.length).toBeGreaterThan(0);
-  });
+  // More than one call: they go in hundreds.
+  const many = Array.from({ length: 101 }, (_, i) => `automation.n${i}`);
+  const inMany = async (act: (action: ControlAction) => Promise<void>) => {
+    const t = setup({ act });
+    t.states.push(...many.map((id) => state(id)));
+    return { t, res: await t.post({ intent: "on", entityIds: many }) };
+  };
+  const second = (action: ControlAction) => action.entityIds.length === 1;
 
-  it("does not ask to close a garage, or to open a blind", async () => {
-    const t = setup();
-    expect((await t.post({ intent: "position", entityIds: ["cover.garage"], value: 0 })).status).toBe(200);
-    expect((await t.post({ intent: "close", entityIds: ["cover.garage"] })).status).toBe(200);
-    expect((await t.post({ intent: "open", entityIds: ["cover.blind"] })).status).toBe(200);
-  });
-
-  it("says how many devices did not respond, without the token", async () => {
-    const t = setup({
-      act: async (action) => {
-        if (action.domain === "switch") throw new Error(`Timeout near ${TOKEN}`);
-      },
+  it("says how many did not respond, without the token", async () => {
+    const { t, res } = await inMany(async (action) => {
+      if (second(action)) throw new Error(`Timeout near ${TOKEN}`);
     });
-    const res = await t.post({ intent: "on", entityIds: ["light.a", "switch.a"] });
     expect(res.status).toBe(502);
-    expect(res.body).toMatchObject({ ok: false, error: expect.stringContaining("1 of 2 devices didn't respond. Home Assistant said: Timeout near") });
+    expect(res.body).toMatchObject({ ok: false, error: expect.stringContaining("1 of 101 devices didn't respond. Home Assistant said: Timeout near") });
     expect(JSON.stringify(res.body)).not.toContain(TOKEN);
     expect(JSON.stringify(t.logger.error.mock.calls)).not.toContain(TOKEN);
     expect(t.sent).toHaveLength(2);
   });
 
-  it("names the one device that did not respond, without a count", async () => {
+  it("names the one that did not respond, without a count", async () => {
     const t = setup({
       act: async () => {
         throw new Error("No such service");
       },
     });
-    const res = await t.post({ intent: "on", entityIds: ["light.a"] });
-    expect(res.body).toEqual({ ok: false, error: "light.a didn't respond. Home Assistant said: No such service" });
+    const res = await t.post(on);
+    expect(res.body).toEqual({ ok: false, error: "automation.a didn't respond. Home Assistant said: No such service" });
   });
 
   const gone = () => new Unreachable("The connection to Home Assistant closed.");
@@ -205,34 +199,26 @@ describe("POST /api/control", () => {
     ["isn't answering when nothing was sent", gone, "Home Assistant isn't answering. Try again in a moment."],
     ["may have done it when the call had gone out", sentAndGone, dropped],
   ])("says Home Assistant %s", async (_, error, sentence) => {
-    for (const entityIds of [["light.a"], ["light.a", "switch.a"]]) {
-      const t = setup({
-        act: async () => {
-          throw error();
-        },
-      });
-      expect(await t.post({ intent: "on", entityIds })).toEqual({ status: 502, body: { ok: false, error: sentence } });
-    }
+    const fail = async () => {
+      throw error();
+    };
+    const expected = { status: 502, body: { ok: false, error: sentence } };
+    expect(await setup({ act: fail }).post(on)).toEqual(expected);
+    expect((await inMany(fail)).res).toEqual(expected);
   });
 
   it("keeps counting when only some calls lost the connection", async () => {
-    const t = setup({
-      act: async (action) => {
-        if (action.domain === "switch") throw sentAndGone();
-      },
+    const { res } = await inMany(async (action) => {
+      if (second(action)) throw sentAndGone();
     });
-    const res = await t.post({ intent: "on", entityIds: ["light.a", "switch.a"] });
-    expect(res.body).toEqual({ ok: false, error: `1 of 2 devices: t${dropped.slice(1)}` });
+    expect(res.body).toEqual({ ok: false, error: `1 of 101 devices: t${dropped.slice(1)}` });
   });
 
   it("words a slow service as maybe still happening, not as Home Assistant's answer", async () => {
-    const t = setup({
-      act: async (action) => {
-        if (action.domain === "switch") throw new SlowService("switch.turn_on");
-      },
+    const { res } = await inMany(async (action) => {
+      if (second(action)) throw new SlowService("automation.turn_on");
     });
-    const res = await t.post({ intent: "on", entityIds: ["light.a", "switch.a"] });
-    expect(res).toEqual({ status: 502, body: { ok: false, error: "1 of 2 devices are taking long. It may still happen." } });
+    expect(res).toEqual({ status: 502, body: { ok: false, error: "1 of 101 devices are taking long. It may still happen." } });
   });
 
   it("takes 20 presses at once and no more", async () => {
@@ -256,7 +242,7 @@ describe("an automation made from a description", () => {
 
   it.each([
     ["alone", draft(), ["automation.my_evening"]],
-    ["among other things", draft(), ["light.a", "automation.mine", "automation.my_evening"]],
+    ["among other things", draft(), ["automation.a", "automation.mine", "automation.my_evening"]],
     ["unavailable, with no id in its state", state("automation.my_evening", {}, { state: "unavailable", unique_id: DRAFT }), ["automation.my_evening"]],
   ])("is not switched on: %s", async (_, automation, entityIds) => {
     const t = setup();
@@ -310,8 +296,6 @@ describe("a press and the reads", () => {
   function pressing() {
     let now = 1_000_000;
     let fullReads = 0;
-    const light: Record<string, unknown> = {};
-    const cover: Record<string, unknown> = { supported_features: 15 };
     let down = false;
     const reader = new HaReader({
       ha: {
@@ -319,10 +303,7 @@ describe("a press and the reads", () => {
           if (down) throw new Error("Home Assistant is away.");
           if (type === "get_states") {
             fullReads += 1;
-            return [
-              { entity_id: "light.a", state: "off", attributes: { ...light } },
-              { entity_id: "cover.a", state: "closed", attributes: { ...cover } },
-            ] as T;
+            return [{ entity_id: "automation.a", state: "off", attributes: {} }] as T;
           }
           return (type === "get_config" ? {} : []) as T;
         },
@@ -336,79 +317,59 @@ describe("a press and the reads", () => {
     const ctx = { reader, ha: { act }, target: { ok: true }, logger: { info() {}, error() {} }, errorText: String } as unknown as AppContext;
     const app = new Hono().route("/", controlRoutes(ctx));
     const post = async (body: unknown) => (await app.request("/control", { method: "POST", body: JSON.stringify(body) })).status;
-    return { post, act, reader, light, cover, fail: () => (down = true), reads: () => fullReads, wait: (ms: number) => (now += ms) };
+    return { post, act, reader, fail: () => (down = true), reads: () => fullReads, wait: (ms: number) => (now += ms) };
   }
 
-  it("sends from an old read, or a dropped one, without reading", async () => {
+  it("switches off from an old read, or a dropped one, without reading", async () => {
     const t = pressing();
-    expect(await t.post(on)).toBe(200);
+    expect(await t.post(off)).toBe(200);
     expect(t.reads()).toBe(1);
     t.wait(3_600_000);
-    expect(await t.post(on)).toBe(200);
+    expect(await t.post(off)).toBe(200);
     t.reader.invalidate();
-    expect(await t.post(on)).toBe(200);
+    expect(await t.post(off)).toBe(200);
     expect(t.reads()).toBe(1);
     expect(t.act).toHaveBeenCalledTimes(3);
   });
 
-  it.each([{ intent: "open" }, { intent: "position", value: 50 }])("judges $intent of a cover from a recent read, not an old one", async (press) => {
+  it("switches on from a read made now", async () => {
     const t = pressing();
-    await t.post(on);
-    t.cover.device_class = "garage";
-    t.wait(30_001);
     expect(await t.post(on)).toBe(200);
-    expect(t.reads()).toBe(1);
-    expect(await t.post({ ...press, entityIds: ["cover.a"] })).toBe(409);
+    expect(await t.post(on)).toBe(200);
     expect(t.reads()).toBe(2);
-    expect(t.act).toHaveBeenCalledTimes(2);
   });
 
-  it("refuses to open a cover when the recent read fails, whatever the old one says", async () => {
+  it("refuses to switch on when the fresh read fails, whatever the old one says", async () => {
     const t = pressing();
-    await t.post(on);
-    t.wait(30_001);
+    await t.post(off);
     t.fail();
-    expect(await t.post({ intent: "open", entityIds: ["cover.a"] })).toBe(502);
+    expect(await t.post(on)).toBe(502);
     expect(t.act).toHaveBeenCalledTimes(1);
-  });
-
-  it("looks once more before refusing what the old read couldn't do", async () => {
-    const t = pressing();
-    await t.post(on);
-    t.light.supported_color_modes = ["brightness"];
-    expect(await t.post({ intent: "brightness", entityIds: ["light.a"], value: 50 })).toBe(200);
-    expect(t.reads()).toBe(2);
   });
 
   it("spends exactly one fresh read on a refusal, also the first time", async () => {
     const t = pressing();
-    expect(await t.post({ intent: "kelvin", entityIds: ["light.a"], value: 3000 })).toBe(400);
+    const unknown = { intent: "off", entityIds: ["automation.nope"] };
+    expect(await t.post(unknown)).toBe(400);
     expect(t.reads()).toBe(1);
-    expect(await t.post({ intent: "kelvin", entityIds: ["light.a"], value: 3000 })).toBe(400);
+    expect(await t.post(unknown)).toBe(400);
     expect(t.reads()).toBe(2);
     expect(t.act).not.toHaveBeenCalled();
   });
 });
 
 describe("the table and the intents", () => {
-  const attributes = { supported_features: 0xffff, supported_color_modes: ["color_temp"], hvac_modes: ["heat"] };
-  const domains = [...new Set(Object.keys(CONTROL_SERVICES).map((name) => name.split(".")[0]))];
-  const values: Record<string, number | string> = { brightness: 50, kelvin: 3000, percentage: 50, position: 50, temperature: 20, mode: "heat", volume: 50 };
-
   it("produces only listed calls, and reaches every listed one", () => {
-    const reached = new Set<string>();
-    for (const domain of [...domains, "button", "alarm_control_panel", "siren", "number", "select", "remote", "update", "homeassistant"]) {
-      const entities: Record<string, ControlEntity> = { [`${domain}.a`]: { domain, deviceClass: null, disabled: false, attributes } };
-      for (const intent of CONTROL_INTENTS) {
-        const plan = controlCalls({ intent, entityIds: [`${domain}.a`], value: values[intent] }, entities);
-        if (!plan.ok) continue;
-        for (const call of plan.calls) {
-          expect(() => assertControlAction(call)).not.toThrow();
-          reached.add(`${call.domain}.${call.service}`);
-        }
-      }
-    }
-    expect([...reached].sort()).toEqual(Object.keys(CONTROL_SERVICES).sort());
+    const entities = { "automation.a": { domain: "automation", disabled: false } };
+    const reached = CONTROL_INTENTS.flatMap((intent) => {
+      const plan = controlCalls({ intent, entityIds: ["automation.a"] }, entities);
+      if (!plan.ok) throw new Error(plan.error);
+      return plan.calls.map((call) => {
+        expect(() => assertControlAction(call)).not.toThrow();
+        return `${call.domain}.${call.service}`;
+      });
+    });
+    expect(reached.sort()).toEqual(Object.keys(CONTROL_SERVICES).sort());
   });
 });
 

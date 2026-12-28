@@ -39,8 +39,6 @@
   --danger: #b4232c;
   --danger-soft: #fbeceb;
   --on-accent: #ffffff;
-  /* The warm tint of a room with its lights on (control panel). */
-  --lamp: #ffb938;
   color-scheme: light;
 }
 
@@ -62,7 +60,6 @@
     --danger: #f0716f;
     --danger-soft: #2c1719;
     --on-accent: #0e1418;
-    --lamp: #b87616;
     color-scheme: dark;
   }
 }
@@ -162,60 +159,4 @@ button:not(:disabled),
    header's focus ring sits inside the cell so the scroll area never clips it. */
 th :is(button, [role="button"]):focus-visible {
   outline-offset: 0;
-}
-
-/* Control panel. A lit card is tinted with --lamp, so its quieter colours are
-   stronger to stay at least 4.5:1. Tailwind's colours read --color-*. */
-.panel-lit {
-  --color-muted: #47525b;
-  --color-accent: #0b5a70;
-  --color-danger: #9c1a22;
-}
-@media (prefers-color-scheme: dark) {
-  .panel-lit {
-    --color-muted: #ccd5da;
-    --color-accent: #93d9ee;
-    --color-danger: #ffb4b3;
-  }
-}
-.panel-card,
-.panel-track,
-.panel-knob {
-  transition:
-    background-color 180ms ease,
-    translate 180ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .panel-card,
-  .panel-track,
-  .panel-knob {
-    transition: none;
-  }
-}
-
-/* A slider with nothing on: the bare track, muted. */
-.panel-empty {
-  appearance: none;
-  background: transparent;
-}
-.panel-empty::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--off);
-  opacity: 0.45;
-}
-.panel-empty::-webkit-slider-thumb {
-  appearance: none;
-  width: 2px;
-  height: 4px;
-  opacity: 0;
-}
-.panel-empty::-moz-range-track {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--off);
-  opacity: 0.45;
-}
-.panel-empty::-moz-range-thumb {
-  opacity: 0;
 }

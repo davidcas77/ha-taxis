@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The control panel is gone.** Taxis is for organising your home and its automations, not for running it. It now opens on Overview, old links to the panel open the Overview or the matching room, and it can no longer command any device: it only switches automations on and off.
+
 ## 0.8.2
 
 - **Device classes you set in Home Assistant.** Taxis now reads them, so a "Show as" you chose shows as yours, and changing it is no longer reported as failed. When Taxis can't read one it says Unknown and leaves it alone. Sensors with a class you set are now included in the motion-light, room walk-through and drawing-link checks.

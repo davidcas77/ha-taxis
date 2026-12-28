@@ -5,7 +5,7 @@ import { DRAFT_DESCRIPTION_MAX, DRAFT_ROOMS_MAX, type InstalledDraftItem } from 
 import type { Change, Hierarchy } from "../../shared/types.ts";
 import { api, control } from "./api.ts";
 import { DraftSections } from "./change-description.tsx";
-import { useLiveStream, useStates, useStatus } from "./control/hooks.ts";
+import { useLiveStream, useStates, useStatus } from "./live/hooks.ts";
 import {
   answerText,
   askable,

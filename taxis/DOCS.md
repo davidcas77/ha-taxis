@@ -5,9 +5,8 @@ the areas on each floor, and every device and entity in them, and lets you
 organise it: rename, move, label and categorise, then apply the changes to Home
 Assistant in one go.
 
-**Control** is the panel for the house and opens first. Open **Overview** to pick up a
-room's setup or find a place to start. **Rooms** opens the
-room chooser. **Devices** and **Entities** open their inventory views. **Buttons** opens button mapping.
+**Overview** opens first: pick up a room's setup there or find a place to start.
+**Rooms** opens the room chooser. **Devices** and **Entities** open their inventory views. **Buttons** opens button mapping.
 **Changes** holds proposals waiting for review. **Tools** contains Go live, Areas,
 Organize, Recipes, Parameters and Health. **Settings** contains editing
 preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxis).
@@ -603,38 +602,6 @@ runs from one time to a later one on the same day (the end can be 23:59 at the
 latest); a day is in one group only, and a day in none has no comfort time. Taxis
 writes the line in one spelling, and hovering over it spells it out.
 
-## Control panel
-
-Taxis opens with a panel for the whole house. There is nothing to build: it is made
-from your floors, areas and what each device is, and it follows when you change them.
-
-- **The house**: who is home, how many lights are on, what is open or unlocked, and
-  anything urgent such as a leak. Press a figure for the list behind it.
-- **Favourites**: open a room and press the star on a control or scene to pin it, up to 60. **Edit** changes their order. Everyone who opens Taxis sees the same favourites.
-- **Rooms**: one card each, with the temperature, whether the room is occupied, and a
-  light switch with brightness for the whole room. A card glows when its lights are on.
-  Open it for everything in the room, its automations included.
-- **Devices without a room** are listed by kind (Lights, Climate, Media and so on), open
-  when the panel has no room card yet. When Taxis can suggest a room for some of them it says
-  how many, and **Put them in rooms** opens the page where you review them; the panel assigns
-  nothing itself.
-- **Who is in charge**: each card says _Automatic_, _Paused_, _By hand_ (you used a
-  switch, and the automation waits), _Your own_ (your automations, not Taxis's) or
-  _Manual_. You can pause and resume a room from its card.
-- **Search**: find a room or device and use it right there. The **/** key goes to the
-  search field.
-
-A press shows at once. If the device doesn't follow within five seconds, the control
-goes back and Taxis says that it didn't respond.
-
-Changes made anywhere show within about a second. If the connection drops, the page
-says that what it shows may be old. Unlocking a door, opening a garage door or gate and
-opening a valve ask first. Hidden, disabled, configuration and diagnostic entities are
-left out. An alarm panel needs its code, so it opens in Home Assistant.
-
-Home Assistant's activity log shows these presses under the Supervisor user, not under
-the person who pressed.
-
 ## Go live
 
 **Overview → Go live**, or **Tools → Go live**. This page lists every automation Taxis
@@ -703,8 +670,7 @@ editor: change your description and ask again.
 
 **Switching.** **Turn on** adds a change, so everything is checked again before it goes on.
 **Turn off** switches it off at once, stops what it is doing and, unless you edited it in
-Home Assistant, adds a change so that a restart doesn't switch it on again. The control
-panel only switches a draft off. A switch made in Home Assistant itself lasts until the
+Home Assistant, adds a change so that a restart doesn't switch it on again. A switch made in Home Assistant itself lasts until the
 next restart or reload.
 
 **Deleting.** Taxis never deletes a draft. Delete it in Home Assistant under
@@ -1647,9 +1613,9 @@ automations off, and back on, when you confirm it.
 
 What Taxis never does:
 
-- It never acts on your house by itself. It calls a service only when someone
-  presses a control on the [control panel](#control-panel) or confirms
-  [Go live](#go-live), and only from a fixed list. No AI feature can do it. The
+- It never acts on your house by itself. It cannot command a device: the only
+  services it calls switch automations on and off, when someone presses **Turn off**
+  under [Describe](#describe) or confirms [Go live](#go-live). No AI feature can do it. The
   automations it writes run inside Home Assistant and call the services they need,
   and a button can only be given the actions on the fixed list in
   [Buttons](#buttons).

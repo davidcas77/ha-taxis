@@ -155,7 +155,7 @@ function foreignItems(c: Ctx): HealthItem[] {
   return [...c.items.filter((i) => i.kind === "automation" && !i.id.startsWith("taxis_")), ...unlisted];
 }
 
-const PANEL_DOMAINS: ReadonlySet<string> = new Set(["light", "cover", "climate", "fan", "switch", "media_player"]);
+const SHOWN_DOMAINS: ReadonlySet<string> = new Set(["light", "cover", "climate", "fan", "switch", "media_player"]);
 
 // Someone else's blueprint given something pressed (an entity, or a device that
 // has one) and no motion sensor: a button or remote starts it.
@@ -167,7 +167,7 @@ function pressedBlueprint(c: Ctx, f: Foreign): boolean {
   return [...f.uses, ...named(input)].some((id) => PRESS_ENTITY.test(id));
 }
 
-// For the control panel: what each automation Taxis didn't make controls. One
+// What each automation Taxis didn't make controls. One
 // whose config or targets can't be read is absent, and so is one seen to be
 // started only by a button or remote, which puts no room in charge. What can't
 // be told apart still counts.
@@ -176,7 +176,7 @@ export function automationControls(input: Omit<HandoverInput, "related" | "unans
   const out: Record<string, string[]> = {};
   for (const f of foreignItems(c).map((item) => describe(c, item))) {
     if (!f.item.entityId || pressOnly(f) || pressedBlueprint(c, f)) continue;
-    const ids = [...f.controls].filter((id) => PANEL_DOMAINS.has(id.split(".")[0]) && c.exists(id));
+    const ids = [...f.controls].filter((id) => SHOWN_DOMAINS.has(id.split(".")[0]) && c.exists(id));
     if (ids.length) out[f.item.entityId] = ids;
   }
   return out;
