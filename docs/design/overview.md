@@ -1,5 +1,7 @@
 # Overview
 
+Status: built and reviewed; first released in 0.8.4. Not yet tried with a real Home Assistant.
+
 The Overview answers two questions on about one screen: which room to work on, and what is wrong.
 Detail lives in Health and on the room page.
 

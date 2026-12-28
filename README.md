@@ -48,8 +48,7 @@ Requires Home Assistant OS or a Supervised installation (the ones with
   and arrives switched off.
 - **Overview and Rooms.** Overview lists your rooms, what each has, can have and
   needs checking, beside what needs attention. Find a room or continue with your
-  last one. Select an automation
-  to see its equipment requirements, detected sources and readiness. Match
+  last one. Select an automation to see its equipment requirements, detected sources and readiness. Match
   missing equipment with reporting entities whose names point to the room. Set
   the automation's parameters and review its proposed native groups,
   group members and automations. **Devices** and **Entities** open the
