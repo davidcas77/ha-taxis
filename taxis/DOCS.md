@@ -89,7 +89,7 @@ anyone was in the room.
 
 On supervised Taxis, **Settings → AI → Motion and light monitor** lets you opt
 in to checking the last 24 hours for up to one eligible pair about once an hour
-as the **Local Home monitor** runs. Home shows which pair was checked, the
+as the **Local Home monitor** runs. Overview shows which pair was checked, the
 coverage and the most recent pattern still in memory. Checks rotate through
 eligible room pairs. Use the room check when you want a particular pair or the
 seven-day window.
@@ -592,7 +592,7 @@ rows show a dash. Left empty, the cell shows the suggestion in grey with
 "suggested": the area's only counted light (whatever its role), or else its main
 lights, or nothing when the area has several lights and none is a main light. A
 chosen light that stops counting in the area (excluded, or gone) is left out, and
-if none is left the suggestion is used again; the Recipes cell says so.
+if none is left the suggestion is used again; the Ready-made cell says so.
 
 Temperatures are in the unit Home Assistant is set to; the defaults are degrees
 Celsius. **Comfort periods** are written as days followed by time ranges, with a
@@ -691,7 +691,7 @@ next restart or reload.
 **Deleting.** Taxis never deletes a draft. Delete it in Home Assistant under
 **Settings → Automations & scenes**.
 
-## Recipes
+## Ready-made
 
 **Automations → Ready-made.** By default the list shows only the recipes that fit
 each area, so a row that says _Missing requirements_ means something is really
@@ -863,7 +863,7 @@ above the heating ones. The device's own limits and step still apply.
 
 **Which climate entities run.** An **AC** runs in both seasons. **Heating** and
 **Valve** (set on the Capabilities tab) run in the heating season only: while the
-season is cooling they are left out, the Recipes cell says which, and the recipe
+season is cooling they are left out, the Ready-made cell says which, and the recipe
 needs an AC that counts. A change of season changes the thermostats the automation
 controls, so the cell says **Out of date**. The preset boxes on the Climate tab
 suggest what the area's thermostats report, an AC's own presets included.
@@ -877,7 +877,7 @@ and change between heating and cooling.
 eco, away, sleep; night uses the sleep one) and the thermostat offers it, the
 thermostat gets the preset; any other thermostat, or any case with no preset, gets
 a temperature (kept inside the thermostat's own lowest and highest, and on its
-step). The Recipes cell lists each thermostat and which of the two it will get.
+step). The Ready-made cell lists each thermostat and which of the two it will get.
 Only what differs from what the thermostat shows is sent, so nothing is sent when
 it is already right. A thermostat that is unavailable is left alone.
 
@@ -935,7 +935,7 @@ The rate sensor is a derivative helper on the humidity helper: how fast the humi
 changes, in % per second, smoothed over two minutes. Taxis makes it the way the
 Helpers page does (the `derivative` setup dialog, with the unit of time a second and
 three decimals), gives it the id and puts it in the area. If it is removed, the
-Recipes cell says it is missing and the fix makes it again.
+Ready-made cell says it is missing and the fix makes it again.
 
 _The fan goes on_ when the humidity rises at least _On: rise rate_ (0.03 %/s, 1.8 %
 a minute), or is at least _On: above the reference_ (10 %) above the reference
@@ -1021,7 +1021,7 @@ may tell you twice. Installing adds `taxis/appliance_done.yaml`, the pause switc
 #### Announce
 
 One script for the whole house, `script.taxis_announce`, in the House row of the
-Recipes page. Called with a **message** (and, if you like, a **volume** in %), it
+Ready-made tab. Called with a **message** (and, if you like, a **volume** in %), it
 speaks on the speakers of the areas that are occupied, not asleep and not paused:
 an area counts when it has a speaker that counts (a TV is not a speaker) and
 Occupancy (installed or in the list), is occupied when its occupied sensor is on,
@@ -1182,10 +1182,10 @@ Records view. On a phone, choose an option from the list to open its details.
    record what you observe. If you adjust the settings or replace equipment,
    check the new behavior again.
 
-For house-wide maintenance, expand **Whole-house guide** at the bottom of Home.
+For house-wide maintenance, expand **Whole-house guide** at the bottom of Overview.
 It includes the original checklist, explanations of helpers and recipes, house
 modes, and automation ideas. **Tools → Health** opens the full report. Selecting
-a Health priority on Home opens the report filtered to that check.
+a Health priority on Overview opens the report filtered to that check.
 
 **Guest, away and sleep.** Three manual toggles (`away`, `sleep`, `guest`) that
 the recipes respect. _Away_ stops automatic indoor lights from turning on. _Sleep_
@@ -1504,7 +1504,7 @@ The code is the word each area's entity IDs start with. Taxis finds the one your
 IDs already use (`livingroom` for Living Room, say), and you can set your own.
 When no entity settles it, the code is the area's ID. Two areas cannot share a
 code, detected or set: the table marks both rows and blocks saving until each
-has its own. Helpers and Recipes also block plans whose generated IDs collide.
+has its own. Helpers and Ready-made also block plans whose generated IDs collide.
 The columns sort when you click their headers. Use **Save area codes** to store
 your choices, **Undo changes** to discard your draft, or **Back to detected
 codes** to remove your overrides before saving.
@@ -1922,7 +1922,7 @@ What each of the AI and Jev services receives, and when:
   - when you approve and send an anonymous whole-home question: only that
     question and the exact numbered report preview, without the local room key,
     pending Changes or earlier messages;
-  - when **Automatic home analysis** is enabled and Home is open: up to eight
+  - when **Automatic home analysis** is enabled and Overview is open: up to eight
     anonymous case numbers with issue types, severity, small counts and a coverage
     flag. Changed evidence can cause at most one Strong request per 24 hours;
   - when you allow **AI-assisted planning** for Home investigation: anonymous
