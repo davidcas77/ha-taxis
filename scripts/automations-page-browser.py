@@ -35,7 +35,8 @@ class AutomationsPage(unittest.TestCase):
         return page
 
     def total(self, page):
-        titles = page.locator("main h2").all_inner_texts()
+        # In one step: a locator finds the headings and reads them in two, and a row can move group in between.
+        titles = page.evaluate("() => [...document.querySelectorAll('main h2')].map((h) => h.innerText)")
         for title in titles:
             self.assertRegex(title, r"^(Needs attention|On|Off) \(\d+\)$")
         return sum(int(re.search(r"\d+", title).group()) for title in titles)
@@ -164,7 +165,7 @@ class AutomationsPage(unittest.TestCase):
         page = context.new_page()
         page.on("pageerror", lambda error: self.errors.append(str(error)))
         held = []
-        page.route("**/api/handover*", held.append)
+        page.route("**/api/handover*", lambda route: held.append(route))
         page.goto(BASE + "/#automations")
         status = page.get_by_role("status").filter(has_text="Still checking what needs attention…")
         expect(status).to_be_visible()
