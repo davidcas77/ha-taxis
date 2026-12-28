@@ -45,7 +45,7 @@ type E = {
   disabled?: boolean;
 };
 
-type Dev = { id: string; name: string; area?: string };
+type Dev = { id: string; name: string; area?: string; via?: string; disabled?: boolean };
 
 function house(entities: E[], o: { devices?: Dev[]; areas?: RawRegistry["areas"]; floors?: RawRegistry["floors"] } = {}) {
   const reg: RawRegistry = {
@@ -55,7 +55,7 @@ function house(entities: E[], o: { devices?: Dev[]; areas?: RawRegistry["areas"]
       { area_id: "living_room", name: "Living room", floor_id: "ground" },
       { area_id: "kitchen", name: "Kitchen", floor_id: "ground" },
     ],
-    devices: (o.devices ?? []).map((d) => ({ id: d.id, name: d.name, area_id: d.area })),
+    devices: (o.devices ?? []).map((d) => ({ id: d.id, name: d.name, area_id: d.area, via_device_id: d.via, disabled_by: d.disabled ? "user" : undefined })),
     entities: [],
     labels: [],
     states: [],
@@ -1553,5 +1553,186 @@ describe("groups that point at entities that don't exist", () => {
 
   it("is raised for a group of any platform that lists members that are gone", () => {
     expect(ids(check([{ id: "light.hue_room", platform: "hue", members: ["light.gone"] }]), "groups")).toEqual(["groups:light.hue_room"]);
+  });
+});
+
+describe("2: a hub whose devices stopped reporting", () => {
+  // A bridge with n plugs behind it, the first `down` of them unavailable.
+  const run = (n: number, down: number, o: { changed?: number; state?: string; extra?: E[]; devices?: Dev[]; items?: HealthItem[] } = {}) => {
+    const plugs = Array.from({ length: n }, (_, i) => i + 1);
+    const entities: E[] = plugs.map((i) => ({
+      id: `switch.plug_${i}`,
+      device: `plug_${i}`,
+      state: i <= down ? (o.state ?? "unavailable") : "off",
+      changed: o.changed ?? 2 * H,
+    }));
+    return check([...entities, ...(o.extra ?? [])], {
+      devices: [
+        { id: "bridge", name: "Test bridge", area: "kitchen" },
+        ...plugs.map((i) => ({ id: `plug_${i}`, name: `Plug ${i}`, via: "bridge" })),
+        ...(o.devices ?? []),
+      ],
+      items: o.items,
+    });
+  };
+  const hub = "unavailable:hub:bridge";
+
+  it("reports one finding for the hub, before the devices are reported on their own", () => {
+    const r = run(4, 4);
+    expect(ids(r, "unavailable")).toEqual([hub]);
+    expect(one(r, hub)).toMatchObject({
+      severity: "warning",
+      area: "kitchen",
+      entity: "switch.plug_1",
+      entities: ["switch.plug_1", "switch.plug_2", "switch.plug_3", "switch.plug_4"],
+      title: "Test bridge: 4 of 4 devices behind it are not reporting",
+    });
+    expect(one(r, hub).detail).toContain("for about 2 hours");
+    expect(one(r, hub).detail).toContain("Plug 1, Plug 2, Plug 3 and Plug 4");
+  });
+
+  it("needs at least 3 devices and 80% of them", () => {
+    expect(ids(run(2, 2), "unavailable")).toEqual([]);
+    expect(ids(run(5, 3), "unavailable")).toEqual([]);
+    expect(ids(run(5, 4), "unavailable")).toEqual([hub]);
+  });
+
+  it("waits an hour, and does not count unknown", () => {
+    expect(ids(run(4, 4, { changed: H / 2 }), "unavailable")).toEqual([]);
+    expect(ids(run(4, 4, { state: "unknown" }), "unavailable")).toEqual([]);
+  });
+
+  it("leaves disabled devices and entities out of the count", () => {
+    // Counting the disabled devices would make it 3 of 5.
+    const r = run(3, 3, {
+      extra: [
+        { id: "switch.old_1", device: "old_1", disabled: true },
+        { id: "switch.old_2", device: "old_2", disabled: true },
+      ],
+      devices: [
+        { id: "old_1", name: "Old 1", via: "bridge" },
+        { id: "old_2", name: "Old 2", via: "bridge" },
+      ],
+    });
+    expect(one(r, hub).title).toBe("Test bridge: 3 of 3 devices behind it are not reporting");
+  });
+
+  it("leaves out a device that is disabled, whatever its entities say", () => {
+    // Counting the two disabled devices would make it 3 of 5.
+    const old = [1, 2];
+    const r = run(3, 3, {
+      extra: old.map((i) => ({ id: `switch.old_${i}`, device: `old_${i}` })),
+      devices: old.map((i) => ({ id: `old_${i}`, name: `Old ${i}`, via: "bridge", disabled: true })),
+    });
+    expect(one(r, hub).title).toBe("Test bridge: 3 of 3 devices behind it are not reporting");
+  });
+
+  // Two plugs down, and a third device that decides whether there are 3.
+  const third = (states: string[], domain = "sensor") =>
+    ids(
+      run(2, 2, {
+        extra: states.map((state, i) => ({ id: `${domain}.multi_${i}`, device: "multi", state, changed: 2 * H })),
+        devices: [{ id: "multi", name: "Multi", via: "bridge" }],
+      }),
+      "unavailable",
+    );
+
+  it("counts a device as down when at least half of its entities are unavailable", () => {
+    expect(third(["unavailable", "1", "1"])).toEqual([]);
+    expect(third(["unavailable", "unavailable", "1", "1"])).toEqual([hub]);
+  });
+
+  it("does not count a button for or against a device", () => {
+    // Against: 1 of 1 counted, not 1 of 3.
+    const r = run(2, 2, {
+      extra: [
+        { id: "sensor.multi", device: "multi", state: "unavailable", changed: 2 * H },
+        { id: "button.multi_1", device: "multi", state: "unknown" },
+        { id: "button.multi_2", device: "multi", state: "unknown" },
+      ],
+      devices: [{ id: "multi", name: "Multi", via: "bridge" }],
+    });
+    expect(ids(r, "unavailable")).toEqual([hub]);
+    // For: a device with only a button is not down.
+    expect(third(["unavailable"], "button")).toEqual([]);
+  });
+
+  it("is an error when an automation uses one of the entities", () => {
+    const items = [automation("a", { triggers: [{ trigger: "state", entity_id: "switch.plug_2" }], actions: [] })];
+    const f = one(run(4, 4, { items }), hub);
+    expect(f.severity).toBe("error");
+    expect(f.detail).toContain("Used by Automation");
+  });
+
+  it("stands next to the findings per device after the usual threshold", () => {
+    expect(ids(run(4, 4, { changed: 25 * H }), "unavailable").sort()).toEqual(
+      ["unavailable:device:plug_1", "unavailable:device:plug_2", "unavailable:device:plug_3", "unavailable:device:plug_4", hub].sort(),
+    );
+  });
+
+  it("leaves out a device that looks down when we can't tell for how long", () => {
+    // Counting the two undated devices would make it 3 of 5.
+    const undated = [1, 2];
+    const r = run(3, 3, {
+      extra: undated.map((i) => ({ id: `switch.undated_${i}`, device: `undated_${i}`, state: "unavailable" })),
+      devices: undated.map((i) => ({ id: `undated_${i}`, name: `Undated ${i}`, via: "bridge" })),
+    });
+    expect(one(r, hub).title).toBe("Test bridge: 3 of 3 devices behind it are not reporting");
+  });
+
+  // The bridge's own entity.
+  const own = (state: string, domain = "sensor") =>
+    one(run(4, 4, { extra: [{ id: `${domain}.bridge`, device: "bridge", state, changed: 2 * H }] }), hub).detail;
+  const anyCause = "A shared cause (the hub, its power, its network connection, or the app that runs it)";
+
+  it("points between the hub and its devices when the hub itself still reports", () => {
+    const detail = own("12");
+    expect(detail).toContain("Test bridge itself is still reporting");
+    expect(detail).toContain("between the hub and its devices (their radio network, or the app that runs it)");
+    expect(detail).not.toContain(anyCause);
+  });
+
+  it("points at the hub too when it has nothing that shows it still reports", () => {
+    expect(one(run(4, 4), hub).detail).toContain(anyCause);
+    expect(own("unavailable")).toContain(anyCause);
+    expect(own("unknown")).toContain(anyCause);
+    expect(own("2026-10-26T10:00:00Z", "button")).toContain(anyCause);
+  });
+
+  it("raises nothing for a hub that doesn't exist", () => {
+    const plugs = [1, 2, 3];
+    const r = check(
+      plugs.map((i) => ({ id: `switch.plug_${i}`, device: `plug_${i}`, state: "unavailable", changed: 2 * H })),
+      { devices: plugs.map((i) => ({ id: `plug_${i}`, name: `Plug ${i}`, via: "gone" })) },
+    );
+    expect(ids(r, "unavailable")).toEqual([]);
+  });
+
+  it("counts only the devices directly behind each hub", () => {
+    // A second hub behind the bridge, with its own plugs.
+    const inner = [1, 2, 3, 4];
+    const r = run(3, 3, {
+      extra: [
+        { id: "sensor.inner", device: "inner", state: "unavailable", changed: 2 * H },
+        ...inner.map((i) => ({ id: `switch.deep_${i}`, device: `deep_${i}`, state: "unavailable", changed: 2 * H })),
+      ],
+      devices: [{ id: "inner", name: "Inner hub", via: "bridge" }, ...inner.map((i) => ({ id: `deep_${i}`, name: `Deep ${i}`, via: "inner" }))],
+    });
+    expect(one(r, hub).title).toBe("Test bridge: 4 of 4 devices behind it are not reporting");
+    expect(one(r, "unavailable:hub:inner").title).toBe("Inner hub: 4 of 4 devices behind it are not reporting");
+  });
+
+  it("is in the hub's area, not the area of the devices behind it", () => {
+    const plugs = [1, 2, 3];
+    const r = check(
+      plugs.map((i) => ({ id: `switch.plug_${i}`, device: `plug_${i}`, state: "unavailable", changed: 2 * H })),
+      {
+        devices: [
+          { id: "bridge", name: "Test bridge", area: "kitchen" },
+          ...plugs.map((i) => ({ id: `plug_${i}`, name: `Plug ${i}`, area: "living_room", via: "bridge" })),
+        ],
+      },
+    );
+    expect(one(r, hub).area).toBe("kitchen");
   });
 });
