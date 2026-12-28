@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.8.3
 
-- **One page for automations.** Automations now shows every automation in your home: what needs attention, what is on and what is off, whose it is and what it controls, with one button to make a new one. Go live, Buttons, Describe and the ready-made ones are tabs beside it.
+- **One page for automations.** Automations now shows every automation in your home: what needs attention, what is on and what is off, whose it is and what it controls, with one button to make a new one. Go live, Buttons, Describe and the ready-made ones are tabs beside it. Recipes is now called Ready-made and is one of those tabs; old links to it still work.
 - **What each room can do.** A room page now says what you already have, what you can have now with the devices that are there (one press adds the helpers and automations to Changes), what to check and what to add for more. Overview lists this for every room. Motion lights added step by step now also reads a light-level helper that is still waiting in Changes.
-- **The control panel is gone.** Taxis is for organising your home and its automations, not for running it. It now opens on Overview, old links to the panel open the Overview or the matching room, and it can no longer command any device: it only switches automations on and off.
+- **The control panel is gone.** Taxis is for organising your home and its automations, not for running it. It now opens on Overview, old links to the panel open the Overview or the matching room, and it can no longer command any device: it only switches automations on and off. Favourites you pinned in the panel are no longer used. Updating switches nothing on or off.
 
 ## 0.8.2
 

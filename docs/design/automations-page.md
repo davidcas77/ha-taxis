@@ -1,5 +1,7 @@
 # The Automations page
 
+Status: built and reviewed; first released in 0.8.3. Not yet tried with a real Home Assistant.
+
 One place for every automation in the home. `#automations` is the list; Go live,
 Buttons, Describe and Ready-made are tabs beside it. The list reads and links; it
 switches nothing and calls no new service.

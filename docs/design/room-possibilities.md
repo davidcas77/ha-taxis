@@ -1,5 +1,7 @@
 # What each room can do
 
+Status: built and reviewed; first released in 0.8.3. Not yet tried with a real Home Assistant.
+
 ## The owner's request
 
 The user comes in and Taxis tells them what each room can do with the sensors and

@@ -177,7 +177,7 @@ Every outside address Taxis can contact, and when:
 - **Local Home monitor** reads Home Assistant about hourly while supervised
   Taxis is running, when enabled. Local investigation and separately enabled
   retained trace checks also stay local. Optional **Automatic home analysis**
-  ranks up to eight anonymous cases while Home is open using the Strong model.
+  ranks up to eight anonymous cases while Overview is open using the Strong model.
   Home investigation can separately use **AI-assisted planning** with Strong or
   **Jev background ranking** with a saved Jev key. Either sends only anonymous
   case and path numbers, categories, counts and possible check sequences.
@@ -186,7 +186,7 @@ Every outside address Taxis can contact, and when:
   Jev settings requires fresh permission for Jev ranking.
 - **Motion and light monitor** is a separate opt-in within **Settings → AI**.
   With the Local Home monitor enabled, it checks up to one room pair per hour
-  over the last 24 hours. Home shows the latest observation and latest pattern
+  over the last 24 hours. Overview shows the latest observation and latest pattern
   while they are retained in memory. Motion and light history and results stay
   local, including when provider-backed Home features are enabled.
 - **Load models** sends the request for the provider's model list. A connection
