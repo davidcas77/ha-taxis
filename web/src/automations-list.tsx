@@ -28,6 +28,8 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
     error: null,
     loading: true,
   });
+  // Its own count, so that Try again reads it even when Home Assistant gives nothing new.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     void api.handover().then((r) => {
@@ -36,7 +38,7 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
     return () => {
       active = false;
     };
-  }, [h.fetchedAt]);
+  }, [h.fetchedAt, attempt]);
   const recipes = useRecipeCells(h);
   const outOfDate = useMemo(
     () => new Set(recipes.cells.filter((cell) => cell.status === "out-of-date").map((cell) => cellAutomationId(cell, h, naming))),
@@ -71,6 +73,7 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
   ].filter(Boolean);
   const tryAgain = () => {
     setHandover((current) => ({ ...current, error: null, loading: true }));
+    setAttempt((n) => n + 1);
     retryControls();
     void reload(true);
     if (health.error !== null) void health.refresh();
@@ -79,6 +82,11 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
   return (
     <>
       <PageHeader title="Automations" actions={<NewAutomation go={go} />} />
+      {(handover.loading || (!recipes.installed && !recipes.error)) && (
+        <p role="status" className="text-[13px] text-muted">
+          Still checking what needs attention…
+        </p>
+      )}
       {missing.length > 0 && (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-[13px] text-warn">
           Taxis couldn't read {missing.join(", ")}.

@@ -108,9 +108,11 @@ export function GoLivePanel({ h, go, focusId = null }: { h: Hierarchy; go: (r: R
   const asked = useRef<string | null>(null);
   useEffect(() => {
     if (!rows || asked.current === focusId) return;
-    asked.current = focusId;
     const row = rows.find((r) => r.automationId === focusId);
-    if (!row || busy) return;
+    // Asked for during a switch: opened once it is over.
+    if (row && busy) return;
+    asked.current = focusId;
+    if (!row) return;
     if (row.status === "ready" || bothOn(row)) void review(row.automationId);
     else if (row.status !== "blocked") ask(row.automationId);
   });

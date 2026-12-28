@@ -159,6 +159,21 @@ class AutomationsPage(unittest.TestCase):
             expect(page.get_by_role("button", name="Switch over")).to_be_visible()
         self.assertEqual((self.errors, self.writes), ([], []))
 
+    def test_it_says_while_it_is_still_checking(self):
+        context = self.browser.new_context(viewport={"width": 1360, "height": 900})
+        page = context.new_page()
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        held = []
+        page.route("**/api/handover*", held.append)
+        page.goto(BASE + "/#automations")
+        status = page.get_by_role("status").filter(has_text="Still checking what needs attention…")
+        expect(status).to_be_visible()
+        self.assertEqual(self.total(page), len(self.automations))
+        for route in held:
+            route.continue_()
+        expect(status).to_have_count(0)
+        self.assertEqual(self.errors, [])
+
     def test_a_failed_hand_over_read_still_lists_and_can_be_tried_again(self):
         context = self.browser.new_context(viewport={"width": 360, "height": 780}, color_scheme="dark")
         page = context.new_page()

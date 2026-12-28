@@ -30,7 +30,9 @@ filtering. A disabled automation there says "Disabled in Home Assistant".
 ## When a read fails
 
 The list still shows from the hierarchy, says in one line what is missing and
-offers Try again. Nothing slow delays the first paint.
+offers Try again. Nothing slow delays the first paint. While the hand-over or
+installed state is still being read, one status line says so, because a row may
+yet move to "Needs attention".
 
 ## Links
 
