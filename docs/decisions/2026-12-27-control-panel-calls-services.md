@@ -1,5 +1,7 @@
 # Taxis may call services, but only for a control someone pressed
 
+Replaced on 2026-12-28 by [Taxis has no control panel](2026-12-28-no-control-panel.md).
+
 Decided by David, 2026-12-27: "besides the organizer of entities and automations,
 make this the home assistant control panel every user wants".
 
@@ -18,4 +20,4 @@ Before this, Taxis never called a Home Assistant service. A control panel has to
 Everything else in the rules stands: Taxis never deletes a device or an entity, and
 changes to the configuration still go through review and Apply.
 
-Design: [control-panel.md](../design/control-panel.md), [go-live.md](../design/go-live.md).
+Design: [go-live.md](../design/go-live.md).

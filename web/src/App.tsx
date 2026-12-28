@@ -9,7 +9,6 @@ import {
   HeartPulse,
   House,
   Layers,
-  LayoutGrid,
   List,
   Loader2,
   MapPin,
@@ -18,7 +17,6 @@ import {
   RefreshCw,
   Settings,
   SlidersHorizontal,
-  Sparkles,
   Wrench,
   Workflow,
   Rocket,
@@ -29,7 +27,7 @@ import { AskTaxis } from "./assistant-launcher.tsx";
 import { deferredView } from "./deferred-view.tsx";
 import { HealthProvider, useHealthCounts } from "./health-provider.tsx";
 import { rememberHomeRoom } from "./home-room-memory.ts";
-import { AREAS_HOME, BUTTONS, CONTROL, DESCRIBE, GO_LIVE, GUIDE, RECIPES, ROOMS, SETTINGS, toHash } from "./route.ts";
+import { AREAS_HOME, BUTTONS, DESCRIBE, GO_LIVE, GUIDE, RECIPES, ROOMS, SETTINGS, toHash } from "./route.ts";
 import type { Filters } from "./spaces.tsx";
 import { useStoredFlag } from "./storage.ts";
 import { TaxisProvider, useNotices, useRoute, useTaxis, type Route, type Selection } from "./state.tsx";
@@ -37,7 +35,6 @@ import { Button, Page, PageHeader } from "./ui.tsx";
 
 const AreasPage = deferredView("Areas", async () => (await import("./areas-page.tsx")).AreasPage);
 const AutomationsPage = deferredView("Automations", async () => (await import("./automations.tsx")).AutomationsPage);
-const ControlPage = deferredView("Control", async () => (await import("./control-page.tsx")).ControlPage);
 const ChangesPage = deferredView("Changes", async () => (await import("./changes.tsx")).ChangesPage);
 const FloorPlanPanel = deferredView("the floor plan", async () => (await import("./floor-plan.tsx")).FloorPlanPanel);
 const GuidePage = deferredView("the guide", async () => (await import("./guide.tsx")).GuidePage);
@@ -60,10 +57,9 @@ export function App() {
 const iconClass = "size-4 shrink-0";
 
 function Shell() {
-  const { hierarchy, liveHierarchy, changes, loading, error, reload } = useTaxis();
+  const { hierarchy, changes, loading, error, reload } = useTaxis();
   const [route, go] = useRoute();
   const [query, setQuery] = useState("");
-  const [asking, setAsking] = useState(false);
   // Kept in this browser, like the folded floors.
   const [maintenance, setMaintenance] = useStoredFlag("taxis:tree:show-maintenance");
   const [disabled, setDisabled] = useStoredFlag("taxis:tree:show-disabled");
@@ -111,7 +107,7 @@ function Shell() {
   useEffect(() => {
     if (roomId && roomExists) rememberHomeRoom(roomId);
   }, [roomExists, roomId]);
-  const returnRoom = page !== "guide" && page !== "rooms" && page !== "control" && roomContext ? hierarchy?.areas[roomContext] : undefined;
+  const returnRoom = page !== "guide" && page !== "rooms" && roomContext ? hierarchy?.areas[roomContext] : undefined;
 
   // Picking a space ends a search, so the right pane shows what was picked.
   const select = useCallback(
@@ -126,21 +122,17 @@ function Shell() {
     <div className="flex h-full min-w-0 flex-col">
       <header className="shrink-0 border-b border-line bg-surface">
         <div className="grid min-w-0 grid-cols-[1fr_auto_auto] items-center gap-x-2 px-3 pt-1.5 md:grid-cols-[auto_minmax(0,1fr)_auto_auto] md:px-4 md:py-1.5">
-          <a href={toHash(CONTROL)} className="flex min-h-10 items-center gap-1.5 justify-self-start rounded-md sm:min-h-8">
+          <a href={toHash(GUIDE)} className="flex min-h-10 items-center gap-1.5 justify-self-start rounded-md sm:min-h-8">
             <Layers className="size-5 text-accent" aria-hidden />
             <span className="text-base font-semibold tracking-tight">Taxis</span>
           </a>
           <nav aria-label="Pages" className="contents">
-            <div className="col-span-3 col-start-1 row-start-2 grid min-w-0 grid-cols-[repeat(4,auto)] items-center justify-start gap-x-0.5 sm:grid-cols-[repeat(5,auto)] md:col-span-1 md:col-start-2 md:row-start-1 md:gap-x-1 xl:flex">
-              <NavButton active={page === "control"} onClick={() => go(CONTROL)}>
-                <LayoutGrid className={`${iconClass} hidden sm:block`} aria-hidden />
-                Control
-              </NavButton>
+            <div className="col-span-3 col-start-1 row-start-2 grid min-w-0 grid-cols-[repeat(4,auto)] items-center justify-start gap-x-0.5 md:col-span-1 md:col-start-2 md:row-start-1 md:gap-x-1 xl:flex">
               <NavButton active={page === "guide" && !roomId} onClick={() => go(GUIDE)}>
                 <House className={`${iconClass} hidden sm:block`} aria-hidden />
                 Overview
               </NavButton>
-              <NavButton wide active={page === "rooms" || Boolean(roomId)} onClick={() => go(ROOMS)}>
+              <NavButton active={page === "rooms" || Boolean(roomId)} onClick={() => go(ROOMS)}>
                 <MapPin className={`${iconClass} hidden sm:block`} aria-hidden />
                 Rooms
               </NavButton>
@@ -186,7 +178,7 @@ function Shell() {
               </NavButton>
             </div>
             <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-x-0.5 md:col-start-3 md:gap-x-1">
-              <ToolsNavigation route={route} go={go} ask={page === "control" ? () => setAsking(true) : undefined} />
+              <ToolsNavigation route={route} go={go} />
               <NavButton active={page === "settings"} onClick={() => go(page === "settings" ? route : SETTINGS)} label="Settings">
                 <Settings className={iconClass} aria-hidden />
               </NavButton>
@@ -231,7 +223,7 @@ function Shell() {
         </div>
       )}
 
-      {changes.length > 0 && route.page !== "changes" && route.page !== "control" && (
+      {changes.length > 0 && route.page !== "changes" && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-warn-soft px-4 py-1.5 text-[13px] text-warn">
           You're seeing the house with {changes.length} change{changes.length === 1 ? "" : "s"} that aren't in Home Assistant yet.
           <button type="button" className="font-medium underline" onClick={() => go({ page: "changes" })}>
@@ -264,8 +256,6 @@ function Shell() {
             "Nothing to show yet. Fix the problem above, then refresh."
           )}
         </div>
-      ) : route.page === "control" ? (
-        <ControlPage h={liveHierarchy ?? hierarchy} areaId={route.areaId} />
       ) : route.page === "guide" ? (
         <GuidePage h={hierarchy} areaId={route.areaId} go={go} />
       ) : route.page === "rooms" ? null : route.page === "organize" ? (
@@ -307,7 +297,7 @@ function Shell() {
           </Page>
         </div>
       )}
-      <AskTaxis route={route} h={hierarchy} go={go} open={asking} setOpen={setAsking} />
+      <AskTaxis route={route} h={hierarchy} go={go} />
     </div>
   );
 }
@@ -348,7 +338,6 @@ const TOOLS = [
 
 // What the header has no room for on a phone.
 const PHONE_TOOLS = [
-  { label: "Rooms", icon: MapPin, route: ROOMS },
   { label: "Devices", icon: Cpu, route: { page: "organize", type: "devices", id: null } },
   { label: "Entities", icon: List, route: { page: "organize", type: "entities", id: null } },
   { label: "Buttons", icon: MousePointerClick, route: BUTTONS },
@@ -361,7 +350,7 @@ function navButtonTone(active: boolean) {
   return active ? "bg-accent-soft font-medium text-accent" : "text-muted hover:bg-sunken hover:text-fg";
 }
 
-function ToolsNavigation({ route, go, ask }: { route: Route; go: (route: Route) => void; ask?: () => void }) {
+function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => void }) {
   const [open, setOpen] = useState(false);
   const disclosure = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -382,7 +371,6 @@ function ToolsNavigation({ route, go, ask }: { route: Route; go: (route: Route) 
   }, [open]);
 
   const isActive = (target: Route) => {
-    if (target.page === "rooms" && route.page === "guide") return route.areaId !== null;
     if (route.page !== target.page) return false;
     if (route.page === "automations") return target.page === "automations" && route.tab === target.tab;
     if (route.page === "organize" && target.page === "organize") {
@@ -426,19 +414,6 @@ function ToolsNavigation({ route, go, ask }: { route: Route; go: (route: Route) 
         hidden={!open}
         className="absolute right-0 top-full z-30 mt-1 max-h-[75dvh] w-48 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg"
       >
-        {ask && (
-          <button
-            type="button"
-            onClick={() => {
-              closeAndFocus();
-              ask();
-            }}
-            className={`flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] sm:hidden ${navButtonTone(false)}`}
-          >
-            <Sparkles className={iconClass} aria-hidden />
-            Ask Taxis
-          </button>
-        )}
         {[...PHONE_TOOLS.map((tool) => ({ ...tool, phone: true })), ...TOOLS.map((tool) => ({ ...tool, phone: false }))].map(
           ({ label, icon: Icon, route: target, phone }) => {
             const active = isActive(target);
@@ -449,7 +424,7 @@ function ToolsNavigation({ route, go, ask }: { route: Route; go: (route: Route) 
                 aria-current={active ? "page" : undefined}
                 onClick={() => {
                   closeAndFocus();
-                  go(active && target.page !== "health" && target.page !== "rooms" ? route : target);
+                  go(active && target.page !== "health" ? route : target);
                 }}
                 className={`${phone ? "flex sm:hidden" : "flex"} min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] ${navButtonTone(active)}`}
               >

@@ -148,7 +148,7 @@ export type RecipeInstalled = {
 export const NOTHING_INSTALLED: RecipeInstalled = { blueprints: {}, automations: {}, scripts: {}, timers: {}, controllers: {} };
 
 export type RecipesResponse =
-  // controls: automation entity id -> what it controls (automationControls), for the control panel.
+  // controls: automation entity id -> what it controls (automationControls), sent when asked.
   { ok: true; installed: RecipeInstalled; controls?: Record<string, string[]>; fetchedAt?: string } | { ok: false; error: string };
 
 // ---------------------------------------------------------------------------

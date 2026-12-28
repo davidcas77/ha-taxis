@@ -38,8 +38,8 @@ automations that going live switched off.
 ## Switching an automation
 
 An automation is switched with `automation.turn_on` or `automation.turn_off`, sent
-through `act()` (see [control-panel.md](control-panel.md), "The rule about
-services"), and only when someone presses Go live or Hand back. The result is checked by
+through `act()` (see [the decision](../decisions/2026-12-28-no-control-panel.md)),
+and only when someone presses Go live or Hand back. The result is checked by
 reading the state again. This works for automations written in YAML too, and the
 state survives a restart.
 
@@ -49,7 +49,7 @@ restart. The review names it.
 The first design saved the config twice, with and then without `initial_state`, to
 avoid calling a service. It worked on a real Home Assistant (2026.12.2), but a
 failure between the two saves would have left the user's config changed. It was
-dropped on 2026-12-27, when the control panel changed the rule.
+dropped on 2026-12-27, when the rule about calling services changed.
 
 ## Order, failure and undo
 

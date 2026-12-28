@@ -69,7 +69,6 @@ import {
   type NamingSettings,
 } from "../shared/naming.ts";
 import type { Hierarchy } from "../shared/types.ts";
-import { MAX_FAVOURITES, type PanelSettings } from "../shared/panel.ts";
 
 // App settings, one JSON value per key in SQLite: naming, the naming
 // suggestions the user ignored, groups, the capability inventory, the recipe parameters and the optional AI.
@@ -119,20 +118,6 @@ export function settingsStore(db: DatabaseSync) {
     },
     saveNamingIgnores(s: NamingIgnores): void {
       put.run("namingIgnores", JSON.stringify(s));
-    },
-    panel(): PanelSettings {
-      const row = get.get("panel") as { value: string } | undefined;
-      if (!row) return { favourites: [] };
-      try {
-        // Same as groups: validate again in case the row was edited by hand.
-        const checked = validatePanel(JSON.parse(row.value));
-        return checked.ok ? checked.value : { favourites: [] };
-      } catch {
-        return { favourites: [] };
-      }
-    },
-    savePanel(s: PanelSettings): void {
-      put.run("panel", JSON.stringify(s));
     },
     groups(): GroupSettings {
       const row = get.get("groups") as { value: string } | undefined;
@@ -705,15 +690,4 @@ export function validateAi(input: unknown): { ok: true; value: AiSettings; key?:
     prices: Object.fromEntries(priceEntries),
   };
   return key === undefined ? { ok: true, value } : { ok: true, value, key };
-}
-
-// The control panel's favourites: entity ids in the user's order. Ids Home
-// Assistant no longer has are kept; the panel skips them.
-export function validatePanel(input: unknown): { ok: true; value: PanelSettings } | { ok: false; error: string } {
-  const favourites = input && typeof input === "object" ? (input as { favourites?: unknown }).favourites : undefined;
-  if (!Array.isArray(favourites) || !favourites.every((id) => typeof id === "string" && id.length <= 255 && INVENTORY_ENTITY_ID.test(id)))
-    return { ok: false, error: "The favourites weren't readable." };
-  const unique = [...new Set(favourites as string[])];
-  if (unique.length > MAX_FAVOURITES) return { ok: false, error: `There is room for ${MAX_FAVOURITES} favourites.` };
-  return { ok: true, value: { favourites: unique } };
 }

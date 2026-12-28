@@ -164,11 +164,6 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
         <Button tone="ghost" onClick={() => go(GUIDE)}>
           Overview
         </Button>
-        {areaId && (
-          <a href={`#control/${encodeURIComponent(areaId)}`} className="rounded-md px-2.5 py-1.5 text-[13px] hover:bg-sunken">
-            Control
-          </a>
-        )}
       </nav>
       {guideAlert}
       {active && room ? (

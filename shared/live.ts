@@ -1,4 +1,4 @@
-// Live states, as the server streams them to the control panel (GET /api/live).
+// Live states, as the server streams them to the pages (GET /api/live).
 // Pure functions. Only the attributes listed here ever leave the server: an
 // entity's others (entity_picture, access_token…) are dropped.
 
@@ -45,7 +45,7 @@ const BY_DOMAIN: Record<string, readonly string[]> = {
 
 export function trimAttributes(entityId: string, attributes: Record<string, unknown> = {}): Record<string, unknown> {
   const domain = entityId.split(".")[0];
-  // Nothing of a person's: where they are is not the panel's business beyond the state.
+  // Nothing of a person's: where they are is not Taxis's business beyond the state.
   if (domain === "person") return {};
   const keys = [...COMMON, ...(Object.hasOwn(BY_DOMAIN, domain) ? BY_DOMAIN[domain] : [])];
   return Object.fromEntries(keys.filter((k) => Object.hasOwn(attributes, k)).map((k) => [k, attributes[k]]));

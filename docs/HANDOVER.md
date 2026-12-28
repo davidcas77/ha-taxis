@@ -28,9 +28,9 @@ give advice; neither can change anything.
 
 Hard rules that hold everywhere:
 
-- Taxis **calls a service only when a user presses a control**, through `act()` and its own
-  fixed list ([design/control-panel.md](design/control-panel.md); David, 2026-12-27; before
-  that it never called one). It **never deletes a device or an entity**,
+- Taxis **cannot command a device**. The only services it calls are `automation.turn_on`
+  and `automation.turn_off`, when a user asks, through `act()` and its own fixed list
+  ([decision](decisions/2026-12-28-no-control-panel.md); David, 2026-12-28). It **never deletes a device or an entity**,
   and deletes floors, areas, labels and categories **only when the user asks,
   through the change list**. The WebSocket and REST commands it may send are an
   allowlist (`server/ha/socket.ts`, `server/ha/rest.ts`); tests fail if one is
@@ -116,7 +116,8 @@ opens Ask Taxis on any page. The route type and the hash parser are in
 `web/src/route.ts` (`#automations/recipes`, `#automations/buttons/<control>`,
 `#settings/ai`, `#guide`, ...). Old hashes (`#recipes`, `#buttons`, `#ai-admin`,
 `#ai`, `#parameters/recipes`, `#devices`, `#entities`) are rewritten by
-`shared/route-hash.ts` before parsing; an empty or unknown hash opens the Guide.
+`shared/route-hash.ts` before parsing; an empty or unknown hash opens the Guide. Old `#control` and
+`#control/<area>` links open the Guide and that room.
 
 **The UI engine (one product, not one page at a time).** `web/src/ui.tsx` holds the
 primitives every page uses: `Page`, `PageHeader`, `Section`, `Card`, `Toolbar`,
@@ -328,7 +329,7 @@ Automations from blueprints are meant to be tried one at a time. **Check this be
 saying it again:** nothing in Apply turns a new automation off,
 and the tests expect the automation to be `on` once installed. The blueprints are written
 so that a restart never fires an action. The user switches a recipe on or off in Home Assistant,
-with Go live, or on the control panel.
+or with Go live.
 
 **Button actions** (`shared/button-actions.ts`, tested in its `.test.ts`):
 

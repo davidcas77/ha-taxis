@@ -13,7 +13,7 @@ import {
 } from "../../shared/automation-draft-api.ts";
 import type { ControlRequest, ControlResponse } from "../../shared/control.ts";
 import type { Change, ChangeInput } from "../../shared/types.ts";
-import { cell } from "./control/store.ts";
+import { cell } from "./live/store.ts";
 
 export type Preview = Extract<DraftContextResponse, { ok: true }>;
 export type Answer = Extract<DraftResponse, { ok: true }>;

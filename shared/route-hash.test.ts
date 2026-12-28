@@ -55,6 +55,13 @@ describe("Automations and Settings", () => {
     expect(normalizeLegacyHash("#ai")).toBe("#settings/ai");
   });
 
+  it("opens the Overview or the same room for the control panel's links", () => {
+    expect(normalizeLegacyHash("#control")).toBe("#guide");
+    expect(normalizeLegacyHash("#control/kitchen")).toBe("#guide/kitchen");
+    expect(normalizeLegacyHash("#control/a%20b")).toBe("#guide/a%20b");
+    expect(normalizeLegacyHash("#control/a/b")).toBe("#control/a/b");
+  });
+
   it("leaves the new links alone", () => {
     for (const hash of ["#automations/recipes", "#automations/buttons", "#automations/buttons/x", "#settings", "#settings/ai", "#guide", "#guide/kitchen"]) {
       expect(normalizeLegacyHash(hash), hash).toBe(hash);
