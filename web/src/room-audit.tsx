@@ -8,7 +8,7 @@ import type { RecipeInstalled } from "../../shared/recipes.ts";
 import type { AreaNode, EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
 import type { RoomRecord } from "./guide-room-selection.ts";
-import { IntegrationIncidentCard } from "./integration-incident.tsx";
+import { RoomIncidents } from "./integration-incident.tsx";
 import { roomAudit, roomReading, type SharedMotionInputs } from "./room-audit-data.ts";
 import { hasEnabledMotionLighting, RoomLightBehavior } from "./room-light-behavior.tsx";
 import { RoomMotionLightReview } from "./room-motion-light-review.tsx";
@@ -281,7 +281,10 @@ export function RoomAudit({
   installed,
   go,
   open,
+  outagesShown = false,
 }: {
+  // The page around it already shows the room's outages.
+  outagesShown?: boolean;
   h: Hierarchy;
   room: AreaNode;
   assessment: AreaReadiness | null;
@@ -337,13 +340,7 @@ export function RoomAudit({
         </p>
       ) : (
         <>
-          {data.integrations.length > 0 && (
-            <section aria-label="Integration issues in this room" className="grid gap-2">
-              {data.integrations.map((incident) => (
-                <IntegrationIncidentCard key={incident.entry.id} incident={incident} h={h} room={room} go={go} />
-              ))}
-            </section>
-          )}
+          {!outagesShown && <RoomIncidents incidents={data.integrations} h={h} room={room} go={go} />}
           {inspectLights && (
             <section aria-label="Existing lighting behavior" className="rounded-lg border border-line bg-surface p-3 text-xs">
               <RoomLightBehavior h={h} result={controllers} go={go} />

@@ -5,9 +5,10 @@ devices, entities, helpers and automations in one place.
 
 - **Organise.** Your home as floors, areas, devices and entities, to rename, move and
   label. You review every change before it is applied.
-- **Automate.** Taxis finds what each room can do, writes ordinary Home Assistant
-  automations for it, and hands the room over from your own automations, and back,
-  with one press.
+- **Automate.** For each room Taxis says what you already have, what you can have
+  now with the devices that are there, and what to add if you want more. It writes
+  ordinary Home Assistant automations and their helpers, and hands the room over
+  from your own automations, and back, with one press.
 
 It runs as a Home Assistant app and opens from the sidebar. It needs no token
 and no account. Out of the box it talks only to your own Home Assistant; the

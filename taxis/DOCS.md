@@ -5,7 +5,7 @@ the areas on each floor, and every device and entity in them, and lets you
 organise it: rename, move, label and categorise, then apply the changes to Home
 Assistant in one go.
 
-**Overview** opens first: pick up a room's setup there or find a place to start.
+**Overview** opens first: pick up a room's setup there, or see what your rooms can do.
 **Rooms** opens the room chooser. **Devices** and **Entities** open their inventory views. **Buttons** opens button mapping.
 **Changes** holds proposals waiting for review. **Tools** contains Go live, Areas,
 Organize, Recipes, Parameters and Health. **Settings** contains editing
@@ -1113,11 +1113,38 @@ Low batteries and Not reporting send their messages to the notify services on th
 House tab, or to Home Assistant's notifications when there are none, as Left open
 does.
 
+## Rooms: what they can do
+
+**Overview** lists every room with what it already has, what it can have now and
+what needs a check, with a total for the house. No room type is needed.
+
+A room page starts with four groups:
+
+- **You have it already.** A Taxis automation that is installed (with its state),
+  or one of your own automations that looks like it does the same job: it is on,
+  controls the same lights, thermostat, fan or players, and starts from a motion
+  or presence sensor (a humidity sensor for the fan). **Set up anyway** is there
+  when you want the Taxis one too.
+- **You can have it now.** Everything it needs is there. **Set up** shows what will
+  be made and which of your automations control the same devices, then adds the helpers and
+  automations to **Changes** in one press. Nothing is written to Home Assistant
+  until you apply, and applied automations are switched on. When another of your
+  automations also controls the same devices, the row says that both would act.
+- **Check these first.** Something is there but not usable, for example a sensor
+  that isn't reporting, or equipment with no room that may belong here. When an
+  integration or a hub is down, its silent devices are one row.
+- **If you want more.** A kind of device that is missing, where to place it and
+  what it gives. Taxis never names a brand, and never suggests buying a kind of
+  device the room already has.
+
+Taxis says when it hasn't yet checked what is installed, and when it is checking
+or couldn't check your own automations (with **Try again**).
+The **Room audit** section at the bottom holds the detailed evidence.
+
 ## Guide
 
-Open a room from **Rooms** or continue from **Home**. The room lists its
-automation options on the left in Records view. On a phone, choose an option
-from the list to open its details.
+**Set up in detail** on a room page lists its automation options on the left in
+Records view. On a phone, choose an option from the list to open its details.
 
 1. Choose the automation. The equipment step shows the required sources and
    the optional sources that can improve how it works. For example, lighting

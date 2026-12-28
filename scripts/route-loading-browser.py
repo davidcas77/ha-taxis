@@ -112,7 +112,7 @@ class RouteLoadingBrowser(unittest.TestCase):
         page = self.open_browser(width)
         page.goto(self.root + "#guide", wait_until="networkidle")
         expect(page.get_by_role("heading", name="Overview", exact=True)).to_be_visible()
-        expect(page.get_by_role("heading", name="Suggested rooms")).to_be_visible()
+        expect(page.get_by_role("heading", name="What your rooms can do")).to_be_visible()
         self.assertIn("guide", self.chunks())
         self.assertFalse(COLD_EXCLUSIONS & self.chunks(), COLD_EXCLUSIONS & self.chunks())
         timings = page.evaluate("""() => performance.getEntriesByType('resource').flatMap(entry => {

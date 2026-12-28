@@ -83,17 +83,25 @@ class GuideFixture(unittest.TestCase):
                 self.prefs = copy.deepcopy(route.request.post_data_json)
             route.fulfill(json={"ok": True, "guide": self.prefs, "revision": str(len(self.puts))})
         self.page.route("**/api/settings/guide", preferences)
+        self.controls, self.starts, self.batches = {}, {}, 0
+        self.controls_failure = False
         def recipes(route):
-            self.recipe_reads.append(route.request.url)
-            if self.read_failure:
+            # The read of what the user's own automations control is counted apart.
+            controls = "controls=1" in route.request.url
+            if not controls:
+                self.recipe_reads.append(route.request.url)
+            if self.read_failure or (controls and self.controls_failure):
                 route.fulfill(status=502, json={"ok": False, "error": "Fixture blueprint read failed"})
             else:
                 snapshot = self.recipe_snapshot or self.body["hierarchy"]["fetchedAt"]
-                route.fulfill(json={"ok": True, "installed": copy.deepcopy(self.installed), "fetchedAt": snapshot})
+                body = {"ok": True, "installed": copy.deepcopy(self.installed), "fetchedAt": snapshot}
+                # The read of the automations may be newer than the one the page holds.
+                route.fulfill(json={**body, "fetchedAt": "2027-01-01T00:00:00.000Z", "controls": self.controls, "starts": self.starts} if controls else body)
         self.page.route("**/api/recipes/state*", recipes)
         def changes(route):
             if route.request.method == "POST":
                 body = route.request.post_data_json
+                self.batches += "changes" in body
                 # One edit goes to /api/changes; several edits go in one request to /api/changes/batch.
                 for item in body["changes"] if "changes" in body else [body]:
                     self.posts.append(item)
@@ -375,6 +383,59 @@ class GuideRegression(GuideFixture):
         self.assertEqual(fields["entities"], ["binary_sensor.living_pir"])
         self.assertEqual(self.applies, [])
 
+    def test_room_shows_what_it_can_do_and_sets_it_up_in_one_press(self):
+        self.add_entity("climate.living_ac", "thermostat")
+        self.add_entity("binary_sensor.living_window_contact", "window", "window")
+        self.body["hierarchy"]["entities"]["binary_sensor.living_window_contact"]["state"] = "unavailable"
+        self.add_entity("automation.evening_heat", "automation", platform="automation", area=None, name="Evening heat")
+        self.body["hierarchy"]["entities"]["automation.evening_heat"]["state"] = "on"
+        self.add_entity("automation.sunset_lamp", "automation", platform="automation", area=None, name="Sunset lamp")
+        self.body["hierarchy"]["entities"]["automation.sunset_lamp"]["state"] = "on"
+        self.controls = {"automation.evening_heat": ["climate.living_ac"], "automation.sunset_lamp": ["light.living_bulb"]}
+        self.starts = {"automation.evening_heat": ["binary_sensor.living_pir"], "automation.sunset_lamp": ["sun.sun"]}
+        self.controls_failure = True
+        self.open(True)
+        failed = self.page.get_by_role("status").filter(has_text="Taxis couldn't check your own automations.")
+        expect(failed).to_be_visible()
+        self.controls_failure = False
+        failed.get_by_role("button", name="Try again", exact=True).click()
+        expect(failed).to_have_count(0)
+        room = self.page.get_by_role("region", name="What this room can do", exact=True)
+        have = room.get_by_role("region", name=re.compile("^You have it already"))
+        expect(have).to_contain_text("Your automation “Evening heat” looks like it does this.")
+        have.get_by_role("button", name="Set up anyway: Climate only when someone is in", exact=True).click()
+        anyway = have.get_by_role("group", name="Set up Climate only when someone is in", exact=True)
+        expect(anyway).to_contain_text("Evening heat")
+        expect(anyway).to_contain_text("Both would act.")
+        anyway.get_by_role("button", name="Cancel", exact=True).click()
+        expect(anyway).to_have_count(0)
+        self.assertEqual(self.posts, [])
+        now = room.get_by_role("region", name=re.compile("^You can have it now"))
+        expect(now).to_contain_text("Lights with motion")
+        expect(now).to_contain_text("Your automation “Sunset lamp” also controls these lights. Both would act.")
+        check = room.get_by_role("region", name=re.compile("^Check these first"))
+        expect(check).to_contain_text("Check binary_sensor.living_window_contact")
+        expect(check).to_contain_text("It isn't reporting.")
+        more = room.get_by_role("region", name=re.compile("^If you want more"))
+        expect(more).to_contain_text("Add a presence sensor")
+        expect(more).not_to_contain_text("window")
+        self.assertEqual(self.posts, [])
+        room.get_by_role("button", name="Set up: Lights with motion", exact=True).press("Enter")
+        panel = room.get_by_role("group", name="Set up Lights with motion", exact=True)
+        expect(panel).to_contain_text("New automation: Living room – Motion lights (Taxis)")
+        expect(panel).to_contain_text("Sunset lamp")
+        expect(panel).not_to_contain_text("Evening heat")
+        self.assertEqual(self.posts, [])
+        panel.get_by_role("button", name="Add to changes", exact=True).click()
+        expect(now).to_contain_text("Waiting in Changes")
+        self.assertEqual(self.batches, 1)
+        kinds = [item["kind"] for item in self.posts]
+        self.assertIn("helper", kinds)
+        self.assertEqual([item["fields"]["automation_id"] for item in self.posts if item["kind"] == "automation"], ["taxis_occupancy_living", "taxis_motion_lights_living"])
+        self.assertLess(kinds.index("helper"), kinds.index("automation"))
+        self.assertEqual(self.prefs["areas"]["living_room"]["goals"], ["lighting"])
+        self.assertEqual(self.applies, [])
+
     def test_room_lighting_separates_button_rules_and_disabled_motion_rules(self):
         self.prefs["areas"]["living_room"] = {"profile": "living", "goals": ["lighting"]}
         self.add_entity("timer.studio_occupancy_hold", "helper", platform="timer", name="Occupancy hold")
@@ -394,6 +455,7 @@ class GuideRegression(GuideFixture):
             self.controllers["controllers"].append({"id": key, "entityId": entity_id, "name": name, "state": state,
                 "triggers": [trigger], "targets": [{"id": "light.living_bulb", "effects": [effect]}]})
         self.page.goto(BASE + "/#guide/living_room", wait_until="networkidle")
+        self.page.get_by_text("Room audit", exact=True).click()
         lighting = self.page.get_by_role("region", name="Existing lighting behavior", exact=True)
         expect(lighting.get_by_text("Motion lighting (2 disabled) · Button shortcuts (1 enabled) · Other or unclear triggers (1 unverified)", exact=True)).to_be_visible()
         expect(lighting.get_by_text("Check the disabled motion rules’ triggers, conditions and targets before enabling one.", exact=True)).to_be_visible()

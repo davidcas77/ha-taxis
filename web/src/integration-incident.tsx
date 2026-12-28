@@ -27,6 +27,27 @@ function EntityEvidence({ entities, h }: { entities: readonly EntityItem[]; h: H
   );
 }
 
+export function RoomIncidents({
+  incidents,
+  h,
+  room,
+  go,
+}: {
+  incidents: readonly IntegrationIncident[];
+  h: Hierarchy;
+  room: AreaNode;
+  go: (route: Route) => void;
+}) {
+  if (!incidents.length) return null;
+  return (
+    <section aria-label="Integration issues in this room" className="grid gap-2">
+      {incidents.map((incident) => (
+        <IntegrationIncidentCard key={incident.entry.id} incident={incident} h={h} room={room} go={go} />
+      ))}
+    </section>
+  );
+}
+
 export function IntegrationIncidentCard({
   incident,
   h,

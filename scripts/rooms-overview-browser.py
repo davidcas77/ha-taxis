@@ -161,6 +161,7 @@ class RoomsOverviewRegression(unittest.TestCase):
         self.page.get_by_role("textbox", name="Search rooms").fill("οροφοσ kitchen")
         self.page.get_by_role("button", name=re.compile("^Kitchen")).click()
         expect(self.page).to_have_url(re.compile(r"#guide/room_03$"))
+        self.page.get_by_text("Room audit", exact=True).click()
         expect(self.page.get_by_role("region", name="Room overview")).to_be_visible()
         self.page.get_by_role("button", name="All rooms", exact=True).click()
         expect(outcome).to_have_value("motion_lights")

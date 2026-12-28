@@ -85,6 +85,8 @@ export function RoomGuide({
   saveTest,
   saveAutomationTest,
   overview,
+  summary,
+  possibilities,
 }: {
   h: Hierarchy;
   area: AreaReadiness;
@@ -98,7 +100,11 @@ export function RoomGuide({
   saveTest: (record: GuideTestRecord) => Promise<string | null>;
   saveAutomationTest: (automation: RoomAutomation, record: GuideTestRecord) => Promise<string | null>;
   overview?: (open: (record: RoomRecord) => void) => ReactNode;
+  // The equipment of the room in one line, and what it can do.
+  summary?: string;
+  possibilities?: (open: (record: RoomRecord, step?: RoomStep) => void) => ReactNode;
 }) {
+  const [auditOpen, setAuditOpen] = useState(false);
   const { busy, changes, inventorySaving, parametersSaving } = useTaxis();
   const [selection, setSelection] = useState(() => initialSelection(area));
   const [showDetails, setShowDetails] = useState(() => readRoomAutomationSelection(area.areaId)?.record === selection.record);
@@ -126,8 +132,8 @@ export function RoomGuide({
     }
     return move({ record, step: area.automations.find(({ key }) => key === record)?.stage === "changes" ? "review" : "equipment" });
   };
-  const openFromOverview = (record: RoomRecord) => {
-    if (!select(record)) return;
+  const openFromOverview = (record: RoomRecord, next?: RoomStep) => {
+    if (next ? !move({ record, step: next }) : !select(record)) return;
     requestAnimationFrame(() => {
       setup.current?.focus({ preventScroll: true });
       setup.current?.scrollIntoView({ block: "start" });
@@ -162,8 +168,13 @@ export function RoomGuide({
   const roomOnly = area.equipmentConfirmed && area.choice?.goals.length === 0;
   return (
     <>
-      <PageHeader title={area.name} description={area.floor} icon={<LampDesk className="size-5 text-accent" aria-hidden />} />
-      {overview?.(openFromOverview)}
+      <PageHeader
+        title={area.name}
+        description={summary ? `${area.floor} · ${summary}` : area.floor}
+        icon={<LampDesk className="size-5 text-accent" aria-hidden />}
+      />
+      {possibilities?.(openFromOverview)}
+      <h2 className="text-base font-semibold">Set up in detail</h2>
       <RecordsSplit
         paneDefault={300}
         paneMin={222}
@@ -340,6 +351,12 @@ export function RoomGuide({
           </>
         }
       />
+      {overview && (
+        <details onToggle={(event) => setAuditOpen(event.currentTarget.open)}>
+          <summary className="cursor-pointer rounded-lg border border-line bg-surface px-3 py-2.5 text-[13px] font-medium hover:bg-sunken">Room audit</summary>
+          {auditOpen && <div className="mt-3">{overview(openFromOverview)}</div>}
+        </details>
+      )}
     </>
   );
 }

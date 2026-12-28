@@ -75,12 +75,26 @@ export const slug = (s: string): string =>
 const objectId = (entityId: string) => entityId.slice(entityId.indexOf(".") + 1);
 const startsWithCode = (id: string, code: string) => code.length > 0 && (id === code || id.startsWith(`${code}_`));
 
-const HELPER_TYPE_WORD = { lights: "light", motion: "motion", presence: "presence", door: "door", window: "window", temperature: "temperature", humidity: "humidity", illuminance: "illuminance", media: "media" } as const;
-export const defaultAggregationMarker = (key: HelperKey): string => ["temperature", "humidity", "illuminance"].includes(key) ? "avg" : "all";
+const HELPER_TYPE_WORD = {
+  lights: "light",
+  motion: "motion",
+  presence: "presence",
+  door: "door",
+  window: "window",
+  temperature: "temperature",
+  humidity: "humidity",
+  illuminance: "illuminance",
+  media: "media",
+} as const;
+export const defaultAggregationMarker = (key: HelperKey): string => (["temperature", "humidity", "illuminance"].includes(key) ? "avg" : "all");
 
 export function sharedHelperSuffix(naming: Pick<NamingSettings, "typeWords" | "aggregationMarkers">, key: HelperKey): string {
   const word = HELPER_TYPE_WORD[key];
-  const configured = Object.hasOwn(naming.typeWords, word) ? naming.typeWords[word]! : (word === "door" || word === "window") && Object.hasOwn(naming.typeWords, "opening") ? naming.typeWords.opening! : DEFAULT_TYPE_WORDS[word];
+  const configured = Object.hasOwn(naming.typeWords, word)
+    ? naming.typeWords[word]!
+    : (word === "door" || word === "window") && Object.hasOwn(naming.typeWords, "opening")
+      ? naming.typeWords.opening!
+      : DEFAULT_TYPE_WORDS[word];
   return [slug(configured), naming.aggregationMarkers?.[key] ?? defaultAggregationMarker(key)].filter(Boolean).join("_");
 }
 
@@ -105,9 +119,15 @@ export function typeWord(e: EntityItem, s: NamingSettings, suffix: string = obje
 // group of every physical motion sensor in this area may be called motion_all.
 function allAreaMotion(e: EntityItem, area: AreaNode, h: Hierarchy): boolean {
   if (e.domain !== "binary_sensor" || !e.members.length) return false;
-  const physicalMotion = (entity: EntityItem) => entity.domain === "binary_sensor" && entity.role === "motion" && !entity.members.length && entity.platform !== "group" && counted(entity);
-  const sources = area.entityIds.map(id => h.entities[id]).filter((entity): entity is EntityItem => Boolean(entity) && physicalMotion(entity));
-  return sources.length > 0 && e.members.length === sources.length && new Set(e.members).size === sources.length && sources.every(source => e.members.includes(source.entityId));
+  const physicalMotion = (entity: EntityItem) =>
+    entity.domain === "binary_sensor" && entity.role === "motion" && !entity.members.length && entity.platform !== "group" && counted(entity);
+  const sources = area.entityIds.map((id) => h.entities[id]).filter((entity): entity is EntityItem => Boolean(entity) && physicalMotion(entity));
+  return (
+    sources.length > 0 &&
+    e.members.length === sources.length &&
+    new Set(e.members).size === sources.length &&
+    sources.every((source) => e.members.includes(source.entityId))
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -134,7 +154,10 @@ export function detectAreaCode(
   area: AreaNode,
   h: Hierarchy,
 ): { code: string; count: number; total: number; candidates: string[]; fallback: "id" | "name" | null } {
-  const ids = area.entityIds.map((id) => h.entities[id]).filter((e): e is EntityItem => Boolean(e) && counted(e)).map((e) => objectId(e.entityId));
+  const ids = area.entityIds
+    .map((id) => h.entities[id])
+    .filter((e): e is EntityItem => Boolean(e) && counted(e))
+    .map((e) => objectId(e.entityId));
   const firstTokens = new Map<string, number>();
   for (const id of ids) {
     const t = id.split("_")[0];
@@ -145,11 +168,25 @@ export function detectAreaCode(
   // brand or device ("dryer", "sonoff", "k90") instead.
   const compact = [area.id.replace(/_/g, ""), slug(area.name).replace(/_/g, "")];
   const related = (t: string) => t.length >= 3 && compact.some((c) => c.startsWith(t) || t.startsWith(c));
-  const topFirst = [...firstTokens.entries()].filter(([t]) => related(t)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => t);
+  const topFirst = [...firstTokens.entries()]
+    .filter(([t]) => related(t))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([t]) => t);
   // Another area's own names never count as this area's prefix (a hallway
   // switch named "bathroom_…" says Bathroom, not Hallway).
-  const foreign = new Set(Object.values(h.areas).filter((a) => a.id !== area.id).flatMap((a) => [a.id, a.id.replace(/_/g, ""), slug(a.name), slug(a.name).replace(/_/g, "")]));
-  const candidates = [...new Set([area.id, area.id.replace(/_/g, ""), slug(area.name), slug(area.name).replace(/_/g, ""), ...topFirst].filter((x): x is string => Boolean(x) && !foreign.has(x)))];
+  const foreign = new Set(
+    Object.values(h.areas)
+      .filter((a) => a.id !== area.id)
+      .flatMap((a) => [a.id, a.id.replace(/_/g, ""), slug(a.name), slug(a.name).replace(/_/g, "")]),
+  );
+  const candidates = [
+    ...new Set(
+      [area.id, area.id.replace(/_/g, ""), slug(area.name), slug(area.name).replace(/_/g, ""), ...topFirst].filter(
+        (x): x is string => Boolean(x) && !foreign.has(x),
+      ),
+    ),
+  ];
   const score = (c: string) => ids.filter((id) => startsWithCode(id, c)).length;
   // The best-used prefix wins; on a tie, the area's own id.
   const ranked = candidates.map((c) => ({ c, n: score(c) })).sort((a, b) => b.n - a.n || (a.c === area.id ? -1 : b.c === area.id ? 1 : 0));
@@ -163,7 +200,18 @@ export function detectAreaCode(
   return { code, count: found ? best.n : 0, total: ids.length, candidates: ranked.filter((r) => r.n > 0).map((r) => r.c), fallback };
 }
 
+// Worked out once per hierarchy and settings: every planner asks for them, and
+// each answer reads all the entities.
+const knownCodes = new WeakMap<Hierarchy, WeakMap<NamingSettings, Record<string, AreaCode>>>();
 export function areaCodes(h: Hierarchy, s: NamingSettings): Record<string, AreaCode> {
+  let bySettings = knownCodes.get(h);
+  if (!bySettings) knownCodes.set(h, (bySettings = new WeakMap()));
+  let codes = bySettings.get(s);
+  if (!codes) bySettings.set(s, (codes = detectAreaCodes(h, s)));
+  return codes;
+}
+
+function detectAreaCodes(h: Hierarchy, s: NamingSettings): Record<string, AreaCode> {
   const out: Record<string, AreaCode> = {};
   for (const area of Object.values(h.areas)) {
     const d = detectAreaCode(area, h);
@@ -332,7 +380,12 @@ function dropLeadingPrefix(tokens: string[], prefixes: string[]): string[] {
 // "LR" for Living Room: names often start with the area's initials.
 const initials = (name: string) => {
   const words = name.split(/\s+/).filter(Boolean);
-  return words.length >= 2 ? words.map((w) => w[0]).join("").toLowerCase() : "";
+  return words.length >= 2
+    ? words
+        .map((w) => w[0])
+        .join("")
+        .toLowerCase()
+    : "";
 };
 
 function fill(pattern: string, parts: Record<string, string>): string {
@@ -351,7 +404,9 @@ export function analyzeArea(area: AreaNode, h: Hierarchy, s: NamingSettings, cod
     .filter(([id]) => id !== area.id)
     .flatMap(([id, c]) => [c.code, ...c.aliases].filter((p) => p.length >= 3).map((p) => ({ id, p })))
     .sort((a, b) => b.p.length - a.p.length);
-  const otherNames = Object.values(h.areas).filter((a) => a.id !== area.id).map((a) => a.name);
+  const otherNames = Object.values(h.areas)
+    .filter((a) => a.id !== area.id)
+    .map((a) => a.name);
   const taken = new Set(Object.keys(h.entities));
   const proposed = new Set<string>();
   const counts: Record<NamingStatus, number> = { ok: 0, "old-prefix": 0, "other-area": 0, "no-area": 0 };
@@ -434,7 +489,10 @@ export function analyzeArea(area: AreaNode, h: Hierarchy, s: NamingSettings, cod
     // Names often start with the area's code instead of its name ("Living
     // lamp", "LR ledstrip", "Livingroom spots"): drop that too.
     for (const p of [code, ...mine.aliases, initials(area.name), ...others.map((o) => o.p)].filter(Boolean)) {
-      const words = p.split("_").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[ _-]?");
+      const words = p
+        .split("_")
+        .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("[ _-]?");
       bare = bare.replace(new RegExp(`^\\s*${words}\\b`, "i"), " ");
     }
     bare = bare.replace(/\s+/g, " ").trim();

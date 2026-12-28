@@ -81,6 +81,7 @@ class MotionLightBrowser(unittest.TestCase):
 
     def open_room_check(self, area="kitchen"):
         self.page.goto(f"{BASE}/#guide/{area}")
+        self.page.get_by_text("Room audit", exact=True).click()
         room = self.page.get_by_role("region", name="Room overview")
         room.get_by_text("Check motion and light patterns", exact=True).click()
         return room.locator("details").filter(has=self.page.get_by_text("Check motion and light patterns", exact=True)).first

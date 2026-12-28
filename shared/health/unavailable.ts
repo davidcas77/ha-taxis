@@ -8,7 +8,7 @@ import { HOUR, itemKey, itemName, bump, timeOf, ageText, names, type Ctx, invent
 // ---------------------------------------------------------------------------
 
 // Entities whose state is often unknown without anything being wrong.
-const QUIET_DOMAINS = new Set(["button", "input_button", "event", "scene", "tts", "stt", "notify", "wake_word", "conversation", "ai_task"]);
+export const QUIET_DOMAINS = new Set(["button", "input_button", "event", "scene", "tts", "stt", "notify", "wake_word", "conversation", "ai_task"]);
 
 type Out = { entity: EntityItem; since: number; ms: number };
 

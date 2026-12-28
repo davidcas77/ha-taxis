@@ -598,6 +598,15 @@ describe("motion lights", () => {
 
   const ready = () => cell(plan([motion, spots, lights, ...runtime], { installed: occupancyThere }), "motion_lights");
 
+  it("reads a light level helper that is queued, and none that is neither there nor queued", () => {
+    const lux = (changes: Change[]) => {
+      const c = cell(plan([motion, spots, lights, ...runtime], { installed: occupancyThere, changes }), "motion_lights");
+      return JSON.stringify(autoInput(c)).includes(luxMean.id);
+    };
+    expect(lux([])).toBe(false);
+    expect(lux([change({ kind: "helper", targetId: luxMean.id, after: { helper: "min_max", entity_id: luxMean.id } })])).toBe(true);
+  });
+
   it("is ready and fills the blueprint with the defaults, the lights, the occupied sensor and the switch", () => {
     const c = ready();
     expect(c.status).toBe("ready");
