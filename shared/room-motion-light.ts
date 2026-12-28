@@ -21,11 +21,7 @@ export function roomMotionLightSignal(h: Hierarchy, areaId: string, item: Entity
     return false;
   if (item.deviceId && (!Object.hasOwn(h.devices, item.deviceId) || h.devices[item.deviceId].disabled)) return false;
   return signal === "motion"
-    ? item.domain === "binary_sensor" &&
-        item.role === "motion" &&
-        item.deviceClass === "motion" &&
-        item.deviceClassOverride === null &&
-        !onCameraDevice(h, item)
+    ? item.domain === "binary_sensor" && item.role === "motion" && item.deviceClass === "motion" && !onCameraDevice(h, item)
     : item.domain === "light" && item.role === "light";
 }
 

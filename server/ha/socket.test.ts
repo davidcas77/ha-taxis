@@ -74,6 +74,7 @@ describe("read-only guard", () => {
     const automation = { domain: "automation", item_id: "fixture_automation" };
     const restrictedReads = new Map<string, Record<string, unknown>>([
       ["blueprint/substitute", aqaraH2Probe()],
+      ["config/entity_registry/get_entries", { entity_ids: ["sensor.fixture"] }],
       ["trace/list", automation],
       ["trace/get", { ...automation, run_id: "a".repeat(32) }],
       ["neonplan3d/building/get", { plan: "main" }],
@@ -102,6 +103,28 @@ describe("read-only guard", () => {
     expect(fake.sent.at(-1)).toMatchObject({ type: "blueprint/substitute", ...probe });
     expect(WRITE_COMMANDS.has("blueprint/substitute")).toBe(false);
     client.close();
+  });
+
+  it("reads full registry entries only for named entities of a domain with device classes", () => {
+    const read = (payload: Record<string, unknown>) => () => assertReadCommand("config/entity_registry/get_entries", payload);
+    const hundred = Array.from({ length: 100 }, (_, i) => `sensor.s${i}`);
+    expect(read({ entity_ids: ["binary_sensor.a", "cover.b_2", "sensor.c", "switch.d"] })).not.toThrow();
+    expect(read({ entity_ids: hundred })).not.toThrow();
+    for (const payload of [
+      {},
+      { entity_ids: [] },
+      { entity_ids: "sensor.a" },
+      { entity_ids: [...hundred, "sensor.one_more"] },
+      { entity_ids: ["sensor.a"], extra: true },
+      { entity_ids: ["light.a"] },
+      { entity_ids: ["sensor.A"] },
+      { entity_ids: ["sensor.a.b"] },
+      { entity_ids: ["sensor"] },
+      { entity_ids: [`sensor.${"a".repeat(249)}`] },
+      { entity_ids: [null] },
+      { entity_ids: ["sensor.a", , "sensor.b"] },
+    ])
+      expect(read(payload), JSON.stringify(payload).slice(0, 80)).toThrow(/Refusing to read entity registry entries/);
   });
 
   it("reads the list of integrations, and no other command for config entries", () => {

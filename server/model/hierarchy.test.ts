@@ -94,6 +94,23 @@ describe("buildHierarchy", () => {
     expect(result.entities["binary_sensor.kitchen_pir"].deviceClass).toBe("motion");
   });
 
+  it("tells a chosen class, an unset one and one that wasn't read apart", () => {
+    const r = raw();
+    r.entities.push(
+      { entity_id: "binary_sensor.chosen", platform: "demo", device_class: "window" },
+      { entity_id: "binary_sensor.unset", platform: "demo", device_class: null },
+      { entity_id: "binary_sensor.unread", platform: "demo" },
+      { entity_id: "light.lamp", platform: "demo" },
+    );
+    r.states.push({ entity_id: "sensor.not_registered", state: "1" });
+    const { entities } = buildHierarchy(r, "now");
+    expect(entities["binary_sensor.chosen"].deviceClassOverride).toBe("window");
+    expect(entities["binary_sensor.unset"].deviceClassOverride).toBeNull();
+    expect(entities["binary_sensor.unread"].deviceClassOverride).toBeUndefined();
+    expect(entities["light.lamp"].deviceClassOverride).toBeNull();
+    expect(entities["sensor.not_registered"].deviceClassOverride).toBeNull();
+  });
+
   it("marks maintenance and disabled entities", () => {
     expect(h.entities["sensor.kitchen_pir_battery"].maintenance).toBe(true);
     expect(h.entities["switch.old_plug"].disabled).toBe(true);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Device classes you set in Home Assistant.** Taxis now reads them, so a "Show as" you chose shows as yours, and changing it is no longer reported as failed. When Taxis can't read one it says Unknown and leaves it alone. Sensors with a class you set are now included in the motion-light, room walk-through and drawing-link checks.
+
 ## 0.8.1
 
 - **Control panel.** Taxis now opens with a live panel for the whole house, built from your floors, areas and devices with nothing to set up. Control lights, climate, covers, media, locks, scenes and scripts, pin favourites, find anything by name, and see for each room whether its automations are running, paused or yours. Taxis calls Home Assistant services only when you press a control, from a fixed list. Devices that aren't in a room yet are listed by kind and ready to use, with a link to where Taxis suggests rooms for them.

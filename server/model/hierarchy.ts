@@ -12,6 +12,7 @@ import {
 } from "../../shared/types.ts";
 import { categoryScopeFor, entityRole } from "../../shared/roles.ts";
 import { parseDuration } from "../../shared/recipes.ts";
+import { hasDeviceClasses } from "../../shared/device-classes.ts";
 
 // Raw shapes as Home Assistant's WebSocket registry commands return them. Only
 // the fields Taxis reads are typed; everything else is ignored.
@@ -195,7 +196,8 @@ export function buildHierarchy(raw: RawRegistry, fetchedAt: string): Hierarchy {
       domain,
       role: entityRole(domain, deviceClass),
       deviceClass,
-      deviceClassOverride: text(reg?.device_class),
+      // No class on a registry entry that can have one means it wasn't read (server/ha/registry.ts).
+      deviceClassOverride: reg && hasDeviceClasses(domain) && reg.device_class === undefined ? undefined : text(reg?.device_class),
       state: st ? String(st.state) : null,
       ...(domain === "automation" ? { automationId: text(reg?.unique_id) ?? text(st?.attributes?.id) } : {}),
       ...(domain === "timer" ? { timerDuration: parseDuration(st?.attributes?.duration) } : {}),

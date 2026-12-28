@@ -4,7 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import { buildMockRegistry, handleMock } from "../../scripts/mock-ha-core.ts";
 import { validateInput } from "../../shared/changes.ts";
 import type { ChangeInput } from "../../shared/types.ts";
+import { readRegistry } from "../ha/registry.ts";
 import { buildHierarchy, type RawRegistry } from "../model/hierarchy.ts";
+import { classesRead, fakeHa } from "../references/fake-ha.ts";
 import { applyChanges } from "./apply.ts";
 import { overlayChanges } from "./overlay.ts";
 import { changeStore } from "./store.ts";
@@ -16,7 +18,7 @@ function setup() {
   db.exec(`CREATE TABLE changes (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, op TEXT NOT NULL, target_id TEXT NOT NULL,
     scope TEXT, before TEXT NOT NULL, after TEXT NOT NULL, created_at TEXT NOT NULL)`);
   const store = changeStore(db);
-  const ha = buildMockRegistry();
+  const ha = classesRead(buildMockRegistry());
   const writes: { type: string; payload: Record<string, unknown> }[] = [];
   const writer = {
     async write<T>(type: string, payload: Record<string, unknown>): Promise<T> {
@@ -239,6 +241,68 @@ describe("showing an entity as another device class", () => {
     expect(results[0]).toMatchObject({ ok: false });
     expect(results[0].message).toMatch(/device class was changed in Home Assistant/);
     expect(t.writes).toEqual([]);
+  });
+});
+
+describe("a device class through the real registry read", () => {
+  const id = "binary_sensor.study_skylight";
+  const show = (device_class: string | null): ChangeInput => ({ kind: "entity", op: "update", targetId: id, fields: { device_class } });
+  const real = () => {
+    const t = setup();
+    const fake = fakeHa(t.ha);
+    const live = async () => buildHierarchy(await readRegistry(fake.ha), "now");
+    const add = async (input: ChangeInput) => t.store.add(input, await live());
+    const apply = () => applyChanges(t.store.list(), fake.ha, (scope) => readRegistry(fake.ha, scope));
+    return { ...t, fake, live, add, apply };
+  };
+
+  it("applies a change, reads it back and keeps the user's class as before; clearing it works too", async () => {
+    const t = real();
+    expect(await t.add(show("motion"))).toBeNull();
+    expect((await t.apply()).results).toMatchObject([{ ok: true, message: "Applied." }]);
+    expect((await t.live()).entities[id]).toMatchObject({ role: "motion", deviceClassOverride: "motion" });
+
+    t.store.remove(t.store.list()[0].id);
+    expect(await t.add(show(null))).toBeNull();
+    expect(t.store.list()[0]).toMatchObject({ before: { device_class: "motion" }, after: { device_class: null } });
+    expect((await t.apply()).results).toMatchObject([{ ok: true, message: "Applied." }]);
+    expect((await t.live()).entities[id]).toMatchObject({ deviceClass: "opening", deviceClassOverride: null });
+  });
+
+  it("refuses to queue a class it couldn't read, but still queues other fields", async () => {
+    const t = real();
+    t.fake.failRead.add("config/entity_registry/get_entries");
+    expect(await t.add(show("motion"))).toMatch(/couldn't read the device class/);
+    expect(t.store.list()).toEqual([]);
+    expect(await t.add({ kind: "entity", op: "update", targetId: id, fields: { name: "Skylight" } })).toBeNull();
+  });
+
+  it("sends nothing when the class can't be read at Apply, even over an unset before", async () => {
+    const t = real();
+    await t.add(show("motion"));
+    expect(t.store.list()[0].before).toEqual({ device_class: null });
+    t.fake.failRead.add("config/entity_registry/get_entries");
+    const { results } = await t.apply();
+    expect(results[0]).toMatchObject({ ok: false, message: expect.stringMatching(/couldn't read.*nothing was sent/i) });
+    expect(t.fake.writes().ws).toEqual([]);
+  });
+
+  it("says so when the class can't be read back", async () => {
+    const t = real();
+    await t.add(show("motion"));
+    t.fake.after = (call) => {
+      if (call.ws?.kind === "write") t.fake.failRead.add("config/entity_registry/get_entries");
+    };
+    const { results } = await t.apply();
+    expect(results[0]).toMatchObject({ ok: false, message: expect.stringMatching(/was sent, but Taxis couldn't read it back/) });
+  });
+
+  it("still takes a second edit of a queued change when the class is unread by then", async () => {
+    const t = real();
+    await t.add(show("motion"));
+    t.fake.failRead.add("config/entity_registry/get_entries");
+    expect(await t.add(show("door"))).toBeNull();
+    expect(t.store.list()[0]).toMatchObject({ before: { device_class: null }, after: { device_class: "door" } });
   });
 });
 

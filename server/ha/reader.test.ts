@@ -123,6 +123,32 @@ describe("ConfigCache", () => {
 });
 
 describe("HaReader", () => {
+  it("logs why device classes were not read, once, and never an entity id", async () => {
+    const fake = fakeHa(buildMockRegistry());
+    for (let i = 0; i < 250; i++) fake.home.entities.push({ entity_id: `sensor.extra_${i}`, platform: "demo" });
+    const real = fake.ha.command;
+    let answer: () => Promise<unknown> = () =>
+      Promise.reject(Object.assign(new Error("Entity ID sensor.extra_1 is an invalid entity ID"), { code: "invalid_format" }));
+    fake.ha.command = <T>(type: string, payload?: Record<string, unknown>) =>
+      type === "config/entity_registry/get_entries" ? (answer() as Promise<T>) : real<T>(type, payload);
+    const t = readerOver(fake);
+    const line = async () => {
+      await t.reader.read(true);
+      return String(vi.mocked(t.logger.info).mock.lastCall?.[0]);
+    };
+
+    const refused = await line();
+    expect(refused).toMatch(/\d+ device classes not read: invalid_format$/);
+    expect(refused.match(/invalid_format/g)).toHaveLength(1);
+    expect(refused).not.toContain("sensor.");
+
+    answer = () => Promise.reject(new Error("Home Assistant did not answer within 20s."));
+    expect(await line()).toMatch(/not read: Home Assistant did not answer within 20s\.$/);
+
+    answer = () => Promise.resolve({});
+    expect(await line()).toMatch(/not read: Home Assistant's answer had no usable entry for some entities$/);
+  });
+
   function readerOver(fake = fakeHa(buildMockRegistry()), extra: Partial<ReaderDeps> = {}) {
     const clock = clockAt();
     const logger = quiet();

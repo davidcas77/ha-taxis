@@ -94,7 +94,6 @@ describe("room motion and light comparison route", () => {
       { disabled_by: "user" },
       { hidden_by: "integration" },
       { original_device_class: "opening" },
-      { device_class: "motion" },
     ]) {
       const original = { ...raw };
       Object.assign(raw, patch);
@@ -102,7 +101,21 @@ describe("room motion and light comparison route", () => {
       for (const key of Object.keys(patch) as (keyof typeof patch)[]) delete raw[key];
       Object.assign(raw, original);
     }
+    // A class the user set counts as it is; Home Assistant reports it in the state.
+    const state = t.raw.states.find(({ entity_id }) => entity_id === motion)!;
+    raw.device_class = "vibration";
+    state.attributes = { ...state.attributes, device_class: "vibration" };
+    expect((await t.get()).status).toBe(404);
     expect(t.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("reads history for a sensor the user set to motion", async () => {
+    const t = fixture();
+    Object.assign(
+      t.raw.entities.find(({ entity_id }) => entity_id === motion)!,
+      { original_device_class: "opening", device_class: "motion" },
+    );
+    expect((await t.get()).status).toBe(200);
   });
 
   it("does not read history for a camera’s motion sensor assigned to a room", async () => {

@@ -91,10 +91,20 @@ function demo() {
     const reading = inspectPlan(plan);
     return inspectWalkthroughRoom(h, plan, reading, roomOpportunities(h, plan, reading).rooms[0].rooms[index]);
   };
-  return { plan, check };
+  return { h, plan, check };
 }
 
 describe("room device placement walkthrough", () => {
+  it("blames an unread device class only when no class is known", () => {
+    const { h, check } = demo();
+    const door = h.entities["binary_sensor.door"];
+    const detail = () => check().issues.find(({ entityId }) => entityId === door.entityId)?.detail;
+    Object.assign(door, { deviceClass: null, deviceClassOverride: undefined });
+    expect(detail()).toMatch(/couldn't read/);
+    door.deviceClass = "vibration";
+    expect(detail()).toMatch(/individual room sensor/);
+  });
+
   it("groups light positions and identifies area-only channels, shared contacts, misplaced and unsupported drawing links", () => {
     const { check } = demo();
     const { channels, issues } = check();
