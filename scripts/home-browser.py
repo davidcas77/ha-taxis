@@ -345,17 +345,18 @@ class HomeRegression(unittest.TestCase):
         self.page.route("**/api/health/report*", lambda route: held.append(route))
         self.page.route("**/api/health/repairs", lambda route: held.append(route))
         self.open_home()
-        heading = self.page.get_by_role("heading", name="Rooms")
-        expect(self.page.get_by_role("table", name="Rooms").get_by_role("button").first).to_be_visible()
+        heading = self.page.get_by_role("heading", name="Rooms", exact=True)
+        first_room = self.page.get_by_role("table", name="Rooms").get_by_role("button").first
+        expect(first_room).to_be_visible()
         attention = self.page.get_by_role("region", name="Needs attention")
-        expect(attention.get_by_text("Reading Health checks…")).to_have_count(1)
-        top = heading.bounding_box()["y"]
+        expect(attention.get_by_text("Reading Health checks…")).to_be_visible()
+        top, first_top = heading.bounding_box()["y"], first_room.bounding_box()["y"]
         self.page.screenshot(path=screenshot_dir() / "overview-390-loading.png")
         for route in held:
             route.continue_()
         expect(attention.locator("ol a").filter(visible=True)).to_have_count(3)
         expect(attention.get_by_role("link", name=re.compile("Home Assistant repair"))).to_be_visible()
-        self.assertEqual(heading.bounding_box()["y"], top)
+        self.assertEqual((heading.bounding_box()["y"], first_room.bounding_box()["y"]), (top, first_top))
 
     def test_no_rooms_offers_area_organization_and_ignores_stale_resume(self):
         h = self.body["hierarchy"]

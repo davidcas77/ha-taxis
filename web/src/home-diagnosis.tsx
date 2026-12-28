@@ -74,9 +74,9 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
           </Button>
         </div>
       )}
-      {!error && (loading || !report) && (
+      {!error && loading && report && (
         <p role="status" className="sr-only">
-          {report ? "Updating the diagnosis…" : "Reading Health checks…"}
+          Updating the diagnosis…
         </p>
       )}
       {reportIsOlder && !error && !loading && (
@@ -116,8 +116,8 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
               </li>
             ))}
           </ol>
-          <p aria-hidden className="text-xs">
-            &nbsp;
+          <p role="status" className="text-xs text-muted">
+            Reading Health checks…
           </p>
         </>
       )}
