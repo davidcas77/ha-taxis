@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Device classes you set in Home Assistant.** Taxis now reads them, so a "Show as" you chose shows as yours, and changing it is no longer reported as failed. When Taxis can't read one it says Unknown and leaves it alone. Sensors with a class you set are now included in the motion-light, room walk-through and drawing-link checks.
 - **Health.** When most devices behind a hub stop reporting, Health names the hub to check first.
 
 ## 0.8.1

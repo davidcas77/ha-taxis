@@ -21,7 +21,6 @@ export function floorPlanHistoryChannel(h: Hierarchy, item?: EntityItem): FloorP
     item.hidden ||
     item.maintenance ||
     item.restored ||
-    item.deviceClassOverride !== null ||
     item.platform === "switch_as_x" ||
     isHelperEntity(item) ||
     onCameraDevice(h, item)

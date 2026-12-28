@@ -38,7 +38,8 @@ export type EntityItem = {
   role: EntityRole;
   deviceClass: string | null;
   // The class the user chose in the registry (null: the integration's own).
-  deviceClassOverride: string | null;
+  // Undefined means Taxis couldn't read it: never treat that the same as null.
+  deviceClassOverride: string | null | undefined;
   state: string | null;
   // An automation's config id (what Home Assistant's editor knows it by). Its
   // entity id comes from its name and needn't resemble it. Automations only.
