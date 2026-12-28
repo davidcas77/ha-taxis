@@ -256,6 +256,10 @@ export async function applyChanges(
         payload.categories = wanted;
         continue;
       }
+      // Before sameValue, which takes an unread class for an unset one.
+      if (c.op === "update" && key === "device_class" && now[key] === undefined) {
+        return "Taxis couldn't read its device class from Home Assistant, so nothing was sent. Try again.";
+      }
       if (c.op === "update" && !sameValue(now[key], c.before[key]) && !sameValue(now[key], wanted)) {
         return `Its ${FIELD_NAMES[key] ?? key} was changed in Home Assistant after you made this edit (it's now ${JSON.stringify(now[key] ?? null)}). Remove this change and edit it again.`;
       }
@@ -526,6 +530,7 @@ export function verify(
       if (!sameValue(item.labels ?? [], want)) return `Its labels read ${JSON.stringify(item.labels ?? [])} in Home Assistant, not ${JSON.stringify(want)}.`;
       continue;
     }
+    if (key === "device_class" && item[key] === undefined) return "Its device class was sent, but Taxis couldn't read it back to check it.";
     if (!sameValue(item[key], expected)) {
       return `Its ${FIELD_NAMES[key] ?? key} reads ${JSON.stringify(item[key] ?? null)} in Home Assistant, not ${JSON.stringify(expected)}.`;
     }

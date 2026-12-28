@@ -1,4 +1,5 @@
 import { BLUEPRINT_PATH_RE, SCRIPT_PATHS } from "../../shared/blueprints.ts";
+import { hasDeviceClasses } from "../../shared/device-classes.ts";
 import { NEON_PLAN_ID } from "../../shared/floor-plan.ts";
 import { DAY_KEYS, MAX_RANGES_PER_DAY } from "../../shared/periods.ts";
 import { isAqaraH2Probe } from "./aqara-h2-probe.ts";
@@ -47,8 +48,8 @@ export const READ_COMMANDS = new Set([
   "config/area_registry/list",
   "config/device_registry/list",
   "config/entity_registry/list",
-  // The full registry entries of some covers, for their classes: the list has
-  // neither. {entity_ids}, checked below.
+  // The full registry entries of named entities, for their device classes, which
+  // the list leaves out: {entity_ids: [...]}.
   "config/entity_registry/get_entries",
   "config/label_registry/list",
   "config/category_registry/list",
@@ -76,27 +77,34 @@ export const READ_COMMANDS = new Set([
   "neonplan3d/building/get",
 ]);
 
-function isCoverEntries(payload: Record<string, unknown>): boolean {
+export const MAX_CLASS_READ_IDS = 100;
+const CLASS_READ_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+/** An entity whose device class Taxis asks for. */
+export const isClassReadId = (id: unknown): id is string =>
+  typeof id === "string" && id.length <= 255 && CLASS_READ_ID.test(id) && hasDeviceClasses(id.split(".")[0]);
+
+function assertEntriesRead(payload: Record<string, unknown>): void {
   const ids = payload.entity_ids;
-  return (
-    Reflect.ownKeys(payload).length === 1 &&
-    Array.isArray(ids) &&
-    ids.length >= 1 &&
-    ids.length <= 100 &&
-    // Spread, so that a hole in the list is checked too.
-    [...ids].every((id) => typeof id === "string" && id.length <= 255 && /^cover\.[a-z0-9_]+$/.test(id))
-  );
+  if (
+    Reflect.ownKeys(payload).length !== 1 ||
+    !Object.hasOwn(payload, "entity_ids") ||
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    ids.length > MAX_CLASS_READ_IDS ||
+    ![...ids].every(isClassReadId)
+  )
+    throw new Error(`Refusing to read entity registry entries without 1 to ${MAX_CLASS_READ_IDS} ids of entities that have a device class.`);
 }
 
 export function assertReadCommand(type: string, payload: Record<string, unknown> = {}): void {
   if (!READ_COMMANDS.has(type)) {
     throw new Error(`Refusing to send "${type}" to Home Assistant: it isn't a read.`);
   }
-  if (type === "config/entity_registry/get_entries" && !isCoverEntries(payload))
-    throw new Error("Refusing to read registry entries of anything but 1 to 100 covers.");
   if (type === "blueprint/substitute" && !isAqaraH2Probe(payload))
     throw new Error("Refusing to substitute a blueprint outside the fixed Aqara H2 router check.");
   if (type === "repairs/list_issues" && Object.keys(payload).length > 0) throw new Error("Refusing to send extra fields with the Home Assistant Repairs list.");
+  if (type === "config/entity_registry/get_entries") assertEntriesRead(payload);
   if (type === "trace/list" || type === "trace/get") assertAutomationTracePayload(type, payload);
   if (type === "neonplan3d/plans/list" && Reflect.ownKeys(payload).length) throw new Error("Refusing to send extra fields with the NeonPlan plans list.");
   if (

@@ -15,7 +15,7 @@ const commandsOf = async (scope?: Parameters<typeof readRegistry>[1]) => {
 };
 
 describe("readRegistry", () => {
-  it("reads everything by default: twelve commands", async () => {
+  it("reads everything by default: twelve commands and one batch of device classes", async () => {
     const { raw, types } = await commandsOf();
     expect(types.sort()).toEqual(
       [
@@ -24,13 +24,14 @@ describe("readRegistry", () => {
         "config/area_registry/list",
         "config/device_registry/list",
         "config/entity_registry/list",
+        "config/entity_registry/get_entries",
         "config/label_registry/list",
         "get_states",
         "config_entries/get",
         ...CATEGORY_SCOPES.map(() => "config/category_registry/list"),
       ].sort(),
     );
-    expect(types).toHaveLength(8 + CATEGORY_SCOPES.length);
+    expect(types).toHaveLength(9 + CATEGORY_SCOPES.length);
     expect(raw.areas.length).toBeGreaterThan(0);
     expect(raw.states.length).toBeGreaterThan(0);
     expect(raw.config.version).toBeDefined();
@@ -48,7 +49,7 @@ describe("readRegistry", () => {
     expect(types).not.toContain("get_states");
     expect(types).not.toContain("get_config");
     expect(types).not.toContain("config_entries/get");
-    expect(types).toHaveLength(5 + CATEGORY_SCOPES.length);
+    expect(types).toHaveLength(6 + CATEGORY_SCOPES.length);
     expect(raw.states).toEqual([]);
     expect(raw.entities.length).toBeGreaterThan(0);
   });
@@ -65,6 +66,65 @@ describe("readRegistry", () => {
     expect(part.types).toHaveLength(full.types.length - 2);
     expect(part.raw.entities).toEqual(full.raw.entities);
     expect(part.raw.states).toEqual(full.raw.states);
+  });
+
+  const classes = (raw: { entities: { entity_id: string; device_class?: string | null; original_device_class?: string | null }[] }, id: string) => {
+    const e = raw.entities.find((x) => x.entity_id === id)!;
+    return "device_class" in e ? [e.device_class, e.original_device_class] : "unread";
+  };
+  const window = "binary_sensor.study_skylight";
+  const other = "binary_sensor.kitchen_motion";
+
+  it("reads a chosen class and an unset one", async () => {
+    const fake = fakeHa(buildMockRegistry());
+    fake.home.entities.find((e) => e.entity_id === window)!.device_class = "window";
+    const raw = await readRegistry(fake.ha);
+    expect(classes(raw, window)).toEqual(["window", null]);
+    expect(classes(raw, other)).toEqual([null, "motion"]);
+    expect(classes(raw, "light.desk")).toBe("unread");
+  });
+
+  it("leaves both fields off when the entry is missing or malformed, or the command fails", async () => {
+    for (const entry of [null, "window", [], {}, { device_class: 3 }, Object.create({ device_class: null })]) {
+      const fake = fakeHa(buildMockRegistry());
+      const command = <T>(type: string, payload?: Record<string, unknown>) =>
+        type === "config/entity_registry/get_entries" ? Promise.resolve({ [window]: entry } as T) : fake.ha.command<T>(type, payload);
+      expect(classes(await readRegistry({ command }), window), JSON.stringify(entry)).toBe("unread");
+    }
+    const fake = fakeHa(buildMockRegistry());
+    fake.failRead.add("config/entity_registry/get_entries");
+    const raw = await readRegistry(fake.ha);
+    expect(classes(raw, window)).toBe("unread");
+    expect(raw.states.length).toBeGreaterThan(0);
+  });
+
+  it("asks in batches of at most 100, only for the four domains, and a failed batch is alone", async () => {
+    const fake = fakeHa(buildMockRegistry());
+    for (let i = 0; i < 250; i++) fake.home.entities.push({ entity_id: `sensor.extra_${i}`, platform: "demo" });
+    const asked: string[][] = [];
+    const command = <T>(type: string, payload?: Record<string, unknown>) => {
+      if (type !== "config/entity_registry/get_entries") return fake.ha.command<T>(type, payload);
+      asked.push(payload!.entity_ids as string[]);
+      return asked.length === 2 ? Promise.reject(new Error("forced")) : fake.ha.command<T>(type, payload);
+    };
+    const raw = await readRegistry({ command });
+    const wanted = fake.home.entities.map((e) => e.entity_id).filter((id) => /^(binary_sensor|cover|sensor|switch)\./.test(id));
+    expect(asked.flat()).toEqual(wanted);
+    expect(asked.every((batch) => batch.length <= 100)).toBe(true);
+    expect(asked.length).toBeGreaterThan(2);
+    const unread = raw.entities.filter((e) => wanted.includes(e.entity_id) && !("device_class" in e)).map((e) => e.entity_id);
+    expect(unread).toEqual(asked[1]);
+  });
+
+  it("asks nothing without the entities part, or when no entity has a device class", async () => {
+    for (const scope of [READS.states, READS.entitiesAndStates, ["deviceClasses"] as const]) {
+      expect((await commandsOf(scope)).types).not.toContain("config/entity_registry/get_entries");
+    }
+    const home = buildMockRegistry();
+    home.entities = home.entities.filter((e) => e.entity_id.startsWith("light."));
+    const fake = fakeHa(home);
+    await readRegistry(fake.ha);
+    expect(fake.ws.map((c) => c.type)).not.toContain("config/entity_registry/get_entries");
   });
 
   it("fakes used by the tests blank the same pieces as the real read", async () => {

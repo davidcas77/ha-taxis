@@ -80,7 +80,9 @@ export async function readCoverClasses(ha: Pick<RecipeWs, "command">, drafts: re
       const entries = await ha.command<unknown>("config/entity_registry/get_entries", { entity_ids: ids.slice(i, i + 100) });
       if (!record(entries)) continue;
       for (const [id, entry] of Object.entries(entries))
-        if (record(entry)) out[id] = { chosen: text(entry.device_class), original: text(entry.original_device_class) };
+        // A class left out of the entry is unread, not unset.
+        if (record(entry) && [entry.device_class, entry.original_device_class].every((c) => c === null || typeof c === "string"))
+          out[id] = { chosen: text(entry.device_class), original: text(entry.original_device_class) };
     } catch {
       // Unread: the drafts that open these covers are refused.
     }

@@ -636,15 +636,19 @@ function ShowAsCell({ e }: { e: EntityItem }) {
   const { propose, busy } = useTaxis();
   const domain = e.domain;
   if (!(e.inRegistry && hasDeviceClasses(domain))) return <span className="text-muted">–</span>;
+  const unread = e.deviceClassOverride === undefined;
   return (
     <select
       aria-label={`Show ${e.name} as`}
       className={`${inputClass} w-40! min-w-0 max-w-full`}
-      disabled={busy}
+      disabled={busy || unread}
+      title={unread ? "Taxis couldn't read this from Home Assistant. Refresh to try again." : undefined}
       value={e.deviceClassOverride ?? ""}
       onChange={(ev) => void propose({ kind: "entity", op: "update", targetId: e.entityId, fields: { device_class: ev.target.value || null } })}
     >
-      <option value="">{e.deviceClassOverride === null && e.deviceClass ? `Default (${e.deviceClass.replace(/_/g, " ")})` : "Default"}</option>
+      <option value="">
+        {unread ? "Unknown" : e.deviceClassOverride === null && e.deviceClass ? `Default (${e.deviceClass.replace(/_/g, " ")})` : "Default"}
+      </option>
       {[
         ...new Set([
           ...(e.deviceClassOverride && !DEVICE_CLASS_OPTIONS[domain].includes(e.deviceClassOverride) ? [e.deviceClassOverride] : []),

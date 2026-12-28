@@ -917,9 +917,9 @@ describe("how much of Home Assistant one Apply reads", () => {
 
   it("a registry edit: one read for the check, one for the result, one full read to finish", async () => {
     const counts = await commandsDuringApply(setup(), [AREA_RENAME]);
-    // hierarchy (10) + registries (9) + full (12). A full read before every
-    // check, as Apply used to do, would be 2 x 12 here and another 12 on the next view.
-    expect(total(counts)).toBe(31);
+    // hierarchy (11) + registries (10) + full (13). A full read before every
+    // check, as Apply used to do, would be 2 x 13 here and another 13 on the next view.
+    expect(total(counts)).toBe(34);
     expect(counts.get_states).toBe(2);
   });
 
@@ -932,8 +932,8 @@ describe("how much of Home Assistant one Apply reads", () => {
       },
     ]);
     // Preflight and pre-write Space membership checks each read the hierarchy
-    // (10 each), then helpers before (3), one poll (1), after (3), and full (12).
-    expect(total(counts)).toBe(39);
+    // (11 each), then helpers before (3), one poll (1), after (3), and full (13).
+    expect(total(counts)).toBe(42);
   });
 
   it("keeps a snapshot after Apply and on an explicit Refresh only", async () => {

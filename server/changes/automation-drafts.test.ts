@@ -525,6 +525,9 @@ describe("the house a draft is judged against", () => {
     expect(await judge("cover.study", entry(null, null))).toMatch(/can only open/);
     expect(await judge("cover.study", { "cover.study": null })).toMatch(/can only open/);
     expect(await judge("cover.study", {})).toMatch(/can only open/);
+    // A class the entry leaves out is unread, not unset.
+    expect(await judge("cover.study", { "cover.study": { original_device_class: "blind" } })).toMatch(/can only open/);
+    expect(await judge("cover.study", { "cover.study": { device_class: "blind" } })).toMatch(/can only open/);
     expect(await judge("cover.group", { "cover.group": { device_class: null, original_device_class: "blind" } })).toMatch(/group of covers/);
     const failed = await readCoverClasses(
       {

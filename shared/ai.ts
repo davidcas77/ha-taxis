@@ -18,7 +18,14 @@ export const TIER_HINT: Record<AiTier, string> = {
   strong: "For complex planning and review.",
 };
 // Callers name the task; the shared service selects its configured model tier.
-export const AI_TASK_TIERS = { naming: "low", classification: "low", explanation: "medium", analysis: "medium", planning: "strong", review: "strong" } as const satisfies Record<string, AiTier>;
+export const AI_TASK_TIERS = {
+  naming: "low",
+  classification: "low",
+  explanation: "medium",
+  analysis: "medium",
+  planning: "strong",
+  review: "strong",
+} as const satisfies Record<string, AiTier>;
 export type AiTask = keyof typeof AI_TASK_TIERS;
 // Keep the old job names readable in historical usage rows.
 export type LedgerJob = AiTask | AiTier | "quick" | "ask" | "test";
@@ -174,7 +181,15 @@ export type AiTestResult = {
 };
 export type AiTestResponse = { ok: true; test: AiTestResult } | { ok: false; error: string };
 
-export type AiModelUsage = { provider: AiProviderId; model: string; calls: number; unpricedCalls: number; inputTokens: number; outputTokens: number; costUsd: number };
+export type AiModelUsage = {
+  provider: AiProviderId;
+  model: string;
+  calls: number;
+  unpricedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+};
 export type AiUsage = {
   // Calendar month in UTC, "2026-10".
   month: string;

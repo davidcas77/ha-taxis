@@ -785,6 +785,16 @@ export function mockEntitySubscription(reg: MockHome | RawRegistry, entityIds?: 
   };
 }
 
+// A registry entry in full, with both device classes always there. A mock entity
+// that never recorded the integration's class has it in its state, unless the
+// user's choice has replaced it there.
+export function fullEntry(reg: MockHome | RawRegistry, entity: RawRegistry["entities"][number]) {
+  const device_class = entity.device_class ?? null;
+  const reported = reg.states.find((s) => s.entity_id === entity.entity_id)?.attributes?.device_class;
+  const original_device_class = entity.original_device_class !== undefined ? entity.original_device_class : device_class ? null : (reported ?? null);
+  return { ...entity, device_class, original_device_class };
+}
+
 // One command, answered (and for writes, applied) like Home Assistant would.
 export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<string, unknown>): MockReply {
   const home = reg as Partial<MockHome> & RawRegistry;
@@ -854,17 +864,15 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
       return ok(reg.areas);
     case "config/device_registry/list":
       return ok(reg.devices);
+    // As Home Assistant answers: the list has neither device class, get_entries has both.
     case "config/entity_registry/list":
-      return ok(reg.entities);
-    // The full entries: unlike the list, they carry both classes.
+      return ok(reg.entities.map(({ device_class: _chosen, original_device_class: _original, ...listed }) => listed));
     case "config/entity_registry/get_entries":
       return ok(
         Object.fromEntries(
-          (Array.isArray(p.entity_ids) ? p.entity_ids : []).map((id) => {
-            const entry = reg.entities.find((e) => e.entity_id === id);
-            const shown = (reg.states.find((s) => s.entity_id === id)?.attributes as Config | undefined)?.device_class;
-            const full = entry && { ...entry, device_class: entry.device_class ?? null, original_device_class: entry.original_device_class ?? shown ?? null };
-            return [String(id), full ?? null];
+          (p.entity_ids as string[]).map((id) => {
+            const entity = reg.entities.find((e) => e.entity_id === id);
+            return [id, entity ? fullEntry(reg, entity) : null];
           }),
         ),
       );
@@ -1133,6 +1141,8 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
         entity.entity_id = next;
       }
       const { categories, ...rest } = p as { categories?: Record<string, string | null> };
+      // The integration's own class is only in the state until the first override: keep it.
+      if ("device_class" in rest && entity.original_device_class === undefined) entity.original_device_class = fullEntry(reg, entity).original_device_class;
       pick(
         entity,
         Object.keys(rest).filter((k) => ["name", "icon", "area_id", "labels", "hidden_by", "disabled_by", "device_class"].includes(k)),
@@ -1159,7 +1169,7 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
         }
         entity.categories = merged;
       }
-      return ok({ entity_entry: entity });
+      return ok({ entity_entry: fullEntry(reg, entity) });
     }
     default:
       return fail(`Mock HA does not know ${type}.`);

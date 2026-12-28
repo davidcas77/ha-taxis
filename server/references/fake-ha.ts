@@ -3,10 +3,10 @@
 // read and, as important, what was NOT written. Not a test file itself, so
 // vitest doesn't collect it.
 
-import { buildMockRegistry, handleMock, handleMockRest, type MockHome, type MockRestReply } from "../../scripts/mock-ha-core.ts";
+import { buildMockRegistry, fullEntry, handleMock, handleMockRest, type MockHome, type MockRestReply } from "../../scripts/mock-ha-core.ts";
 import { HaRest } from "../ha/rest.ts";
 import { FULL_READ, type ReadScope } from "../ha/registry.ts";
-import { assertReadCommand, assertWriteCommand } from "../ha/socket.ts";
+import { assertReadCommand, assertWriteCommand, isClassReadId } from "../ha/socket.ts";
 import type { RawRegistry } from "../model/hierarchy.ts";
 
 export type WsCall = { kind: "read" | "write"; type: string; payload: Record<string, unknown> };
@@ -23,12 +23,25 @@ export function onlyParts(home: RawRegistry, scope: ReadScope = FULL_READ): RawR
     floors: want.has("floors") ? copy.floors : [],
     areas: want.has("areas") ? copy.areas : [],
     devices: want.has("devices") ? copy.devices : [],
-    entities: want.has("entities") ? copy.entities : [],
+    entities: want.has("entities")
+      ? copy.entities.map(({ device_class, original_device_class, ...listed }) => {
+          if (!want.has("deviceClasses") || !isClassReadId(listed.entity_id)) return listed;
+          const full = fullEntry(home, { ...listed, device_class, original_device_class });
+          return { ...listed, device_class: full.device_class, original_device_class: full.original_device_class };
+        })
+      : [],
     labels: want.has("labels") ? copy.labels : [],
     categories: want.has("categories") ? copy.categories : { automation: [], script: [], scene: [], helpers: [] },
     integrations: want.has("integrations") ? copy.integrations : [],
     states: want.has("states") ? copy.states : [],
   };
+}
+
+// For fixtures that hand raw entities straight to buildHierarchy, as if their
+// classes had been read: none chosen unless the fixture says so.
+export function classesRead<T extends RawRegistry>(home: T): T {
+  for (const e of home.entities) e.device_class ??= null;
+  return home;
 }
 
 export function fakeHa(home: MockHome = buildMockRegistry()) {

@@ -560,6 +560,10 @@ export function planMerge(existing: Change[], input: ChangeInput, h: Hierarchy):
   // A field that is already pending keeps the value from when it was first
   // edited, so a second edit can't hide a change Home Assistant made since.
   const baseOf = (key: string) => (pending && key in pending.before ? pending.before[key] : current[key]);
+  // An unread class compares equal to "unset" (sameValue), so it can't be a "before".
+  if (kind === "entity" && "device_class" in fields && baseOf("device_class") === undefined) {
+    return { action: "none", reason: "Taxis couldn't read the device class from Home Assistant. Refresh and try again." };
+  }
   const after: Record<string, unknown> = { ...(pending?.after ?? {}), ...fields };
   const before: Record<string, unknown> = {};
 

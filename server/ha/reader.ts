@@ -5,7 +5,7 @@ import { readBlueprints } from "../health/assemble.ts";
 import { snapshot, type Snapshot } from "../references/snapshot.ts";
 import type { AppLogger } from "../log.ts";
 import type { ConfigKind, HaConfig, HaRest, RestApi } from "./rest.ts";
-import { readRegistry, type ReadScope } from "./registry.ts";
+import { FULL_READ, readRegistry, type ReadScope } from "./registry.ts";
 import type { HaSocket } from "./socket.ts";
 
 // Everything Taxis remembers about what it read from Home Assistant, and the
@@ -215,14 +215,17 @@ export class HaReader {
     const { clock, logger } = this.deps;
     const started = clock();
     const generation = this.generation;
-    const raw = await readRegistry(ha);
+    let whyUnread = "";
+    const raw = await readRegistry(ha, FULL_READ, (reason) => (whyUnread = `: ${reason}`));
     const fetchedAt = new Date(clock()).toISOString();
     const hierarchy = buildHierarchy(raw, fetchedAt);
     const c = hierarchy.counts;
+    const unread = Object.values(hierarchy.entities).filter((e) => e.deviceClassOverride === undefined).length;
     logger.info(
       `Read Home Assistant ${hierarchy.home.haVersion ?? ""} in ${clock() - started} ms: ` +
         `${number(c.floors)} floors, ${number(c.areas)} areas, ${number(c.devices)} devices, ` +
-        `${number(c.entities)} entities (${number(c.disabledEntities)} disabled), ${number(c.unassigned)} not in any area`,
+        `${number(c.entities)} entities (${number(c.disabledEntities)} disabled), ${number(c.unassigned)} not in any area` +
+        (unread ? `, ${number(unread)} device classes not read${whyUnread}` : ""),
     );
     if (keepSnapshot) this.saveSnapshot(raw, hierarchy, fetchedAt);
     const read = { raw, live: hierarchy };

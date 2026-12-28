@@ -723,3 +723,32 @@ describe("mockEntitySubscription without entity ids", () => {
     expect(Object.keys(sub.next()!.a!)).toEqual(["lock.late"]);
   });
 });
+
+describe("device classes in the entity registry", () => {
+  const id = "binary_sensor.study_skylight";
+
+  it("leaves both out of the list and puts both in get_entries, null for an unknown id", () => {
+    const home = buildMockRegistry();
+    for (const entry of ok<Record<string, unknown>[]>(home, "config/entity_registry/list")) {
+      expect(entry).not.toHaveProperty("device_class");
+      expect(entry).not.toHaveProperty("original_device_class");
+    }
+    expect(ok(home, "config/entity_registry/get_entries", { entity_ids: [id, "sensor.nothing"] })).toMatchObject({
+      [id]: { entity_id: id, device_class: null, original_device_class: "opening" },
+      "sensor.nothing": null,
+    });
+  });
+
+  it("never reports an override as the original, and clearing it brings the original back", () => {
+    const home = buildMockRegistry();
+    const update = (device_class: string | null) => ok(home, "config/entity_registry/update", { entity_id: id, device_class });
+    expect(update("window")).toMatchObject({ entity_entry: { device_class: "window", original_device_class: "opening" } });
+    expect(update(null)).toMatchObject({ entity_entry: { device_class: null, original_device_class: "opening" } });
+    expect(home.states.find((s) => s.entity_id === id)!.attributes!.device_class).toBe("opening");
+    const chosen = home.entities.find((e) => e.entity_id === "binary_sensor.kitchen_motion")!;
+    chosen.device_class = "door";
+    expect(ok(home, "config/entity_registry/get_entries", { entity_ids: [chosen.entity_id] })).toMatchObject({
+      [chosen.entity_id]: { original_device_class: null },
+    });
+  });
+});
