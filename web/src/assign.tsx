@@ -193,7 +193,7 @@ export function AssignTool({
         id="assign"
         search={{ value: query, onChange: setQuery, placeholder: "Name or entity id", label: "Search entities" }}
         actions={
-          <div className="flex shrink-0 flex-nowrap items-center gap-2 text-xs">
+          <div className="flex max-w-full flex-wrap items-center gap-2 text-xs">
             <span className="text-muted">
               {rows.length.toLocaleString()} match{rows.length === 1 ? "" : "es"}
               {rows.length > shown.length && `, showing ${shown.length}`} · {pickedList.length} selected

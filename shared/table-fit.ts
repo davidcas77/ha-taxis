@@ -126,3 +126,18 @@ export function headerRuns(columns: readonly { id: string; group?: string }[]): 
   }
   return runs;
 }
+
+const EMPTY = new Set(["", "–", "—", "-"]);
+
+// Whether a hidden column has something to say on a row, from its text and what
+// its cell returns. When that can't be told (a component), it does.
+export function saysSomething(text: string | undefined, cell: unknown): boolean {
+  if (cell === null || cell === undefined || typeof cell === "boolean") return false;
+  if (typeof cell === "string") return !EMPTY.has(cell.trim());
+  if (typeof cell === "number") return true;
+  if (Array.isArray(cell)) return cell.some((item) => saysSomething(text, item));
+  // A plain HTML element says what its children say.
+  const { type, props } = cell as { type?: unknown; props?: { children?: unknown } };
+  if (typeof type === "string" && (typeof props?.children === "string" || props?.children === null)) return saysSomething(text, props.children);
+  return text === undefined || !EMPTY.has(text.trim());
+}

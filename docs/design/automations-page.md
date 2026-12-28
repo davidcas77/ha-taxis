@@ -11,13 +11,29 @@ switches nothing and calls no new service.
 Built by `web/src/automations-data.ts` (pure) from the hierarchy plus what other
 pages already read.
 
-| Fact             | From                                                                                                                                                                                                                                            |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| on, off, unknown | the entity's state; disabled is off, restored or unreadable is unknown                                                                                                                                                                          |
-| whose            | the config id: `taxis_draft_…` described, `taxis_buttons_` button, other `taxis_` Taxis, else yours                                                                                                                                             |
-| what it controls | yours: the own-controls read, including what a button-started one controls (`pressed`); "Taxis can't tell" only when its targets can't be read (`unread`) or the read fails. Taxis: the hand-over row's outputs. Otherwise the line is left out |
-| last ran         | the hand-over row only                                                                                                                                                                                                                          |
-| action           | the hand-over row: ready and off, live, interrupted, both on. Your own one that is on beside it gets Resolve too                                                                                                                                |
+| Fact             | From                                                                                                                                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| on, off, unknown | the entity's state; disabled is off, restored or unreadable is unknown                                                                                                                                                |
+| whose            | the config id: `taxis_draft_…` described, `taxis_buttons_` button, other `taxis_` Taxis, else yours                                                                                                                   |
+| what it does     | one sentence from `shared/automation-words.ts` over the safe summary that the own-controls read returns for every automation (`summaries`, no further request). Its place is kept while it is read; search matches it |
+| what it controls | shown only where there is no sentence: yours from the own-controls read (`pressed`, `unread`), Taxis from the hand-over row's outputs                                                                                 |
+| last ran         | the hand-over row only                                                                                                                                                                                                |
+| action           | the hand-over row: ready and off, live, interrupted, both on. Your own one that is on beside it gets Resolve too                                                                                                      |
+
+## What it does, in words
+
+The server summarizes each stored config into allow-listed or tightly patterned
+values (`server/ha/automation-trace.ts`): no messages, templates, URLs or
+tokens. Branches read "depending on the situation", templates "a custom
+template", a long list "and more", a blueprint by its name and the entities in
+its inputs, and an unreadable config says so. It never guesses.
+Taxis' own recipes have a sentence each (`shared/recipe-words.ts`), and a button's
+press is said in words (`shared/press-words.ts`). A condition on the press of the
+one button that triggers is folded into When.
+
+An automation's page shows the same words as When / Only if / Then, then one line
+on the last run. The cause of a stopped run is named only when exactly one of the
+automation's own conditions failed and the trace holds its value.
 
 ## Needs attention
 

@@ -232,7 +232,7 @@ export function EntityLabels({
           },
         }}
         actions={
-          <div className="flex shrink-0 flex-nowrap items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 text-xs">
               <input
                 type="checkbox"

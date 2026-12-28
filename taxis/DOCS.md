@@ -23,6 +23,8 @@ preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxi
   existing lighting rules and run a night-route shadow test. Review notes are
   available locally. A verified, explicitly reviewed draft can export disabled
   Home Assistant YAML for the owner to check and install.
+- Open **Helpers**: each one says what it is (such as "Light group · 10 lights"),
+  and a group lists its members with their state.
 - Open **Helpers** and select a group to review missing or unavailable inputs and
   affected rules. A replacement preview requires a reporting, compatible source.
   For a template helper, **Check template inputs** checks pasted literal references
@@ -31,7 +33,8 @@ preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxi
 **Tables.** Every table works the same way. It scrolls inside its own card, never
 the page, and its header stays in view. When the columns don't fit, the least
 important ones hide and a small arrow at the start of each row opens the hidden
-values under it. **Columns** (top right of the table) shows or hides any column and
+values under it. A row has that arrow only when a hidden column has something to
+say. **Columns** (top right of the table) shows or hides any column and
 remembers the choice for that table in this browser; **Reset columns** puts them back.
 Long entity ids end in an ellipsis with the whole id in a tooltip, never broken in
 the middle. The first column stays in view while a wide table scrolls sideways. The
@@ -275,8 +278,10 @@ Entities contains the remaining entities, so automations and helpers are not
 listed twice. Links to an entity open its matching section in Records; existing
 entity links continue to work.
 
-In an automation record, **Explain automation** shows the saved rule and retained
-Home Assistant runs separately. **Compare another lux sensor** checks a recorded
+An automation's record shows **What it does** (When, Only if, Then) and **Last
+run** (one line on what it did, and why it stopped when the trace establishes it)
+as soon as it opens. **Step by step and other runs** holds the run picker, the
+steps and Home Assistant's own trace. There, **Compare another lux sensor** checks a recorded
 brightness condition against the alternative sensor's latest recorder update before
 run start if the reading is valid and up to five minutes old. The single half-hour history window shifts
 forward by up to one second to check for a later update. A clear first-second
@@ -607,7 +612,7 @@ writes the line in one spelling, and hovering over it spells it out.
 
 **Automations** lists every automation in your home in three groups: **Needs
 attention**, **On** and **Off**. Each row says its room, whose it is (made by Taxis,
-yours, from your description, or a button), what it controls, and when it last ran
+yours, from your description, or a button), what it does in one sentence, and when it last ran
 where Taxis knows. **Needs attention** says why in one sentence. Being off is not a
 problem. When Taxis can't read something it says so, and never guesses on or off.
 

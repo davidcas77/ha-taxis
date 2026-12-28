@@ -78,7 +78,8 @@ class AutomationExplanationBrowser(unittest.TestCase):
             row = page.get_by_role("table", name="Automations list").get_by_role("row").filter(has_text="Kitchen motion light")
             row.get_by_role("button", name="Kitchen motion light Enabled").click()
             panel = page.get_by_role("region", name="Automation explanation")
-            panel.get_by_role("button", name="Explain automation").click()
+            expect(panel.get_by_role("button", name="Explain automation")).to_have_count(0)
+            panel.get_by_text("Step by step and other runs", exact=True).click()
             collapsed = panel.get_by_text("Compare another lux sensor", exact=True)
             expect(collapsed).to_be_visible()
             selector = panel.get_by_label("Alternative lux sensor")
@@ -160,9 +161,21 @@ class AutomationExplanationBrowser(unittest.TestCase):
             panel = page.get_by_role("region", name="Automation explanation")
             expect(panel.get_by_role("heading", name="Kitchen motion light")).to_be_visible()
             expect(page.get_by_role("textbox", name="Entity id")).to_have_count(0)
-            self.assertEqual(read_trace, [])
-
-            panel.get_by_role("button", name="Explain automation").click()
+            # It reads itself: what it does and the last run, with nothing pressed.
+            does = panel.get_by_role("region", name="What it does")
+            for line in ["When", "Only if", "Then"]:
+                expect(does.get_by_text(line, exact=True)).to_be_visible()
+            expect(does.get_by_role("button", name="Kitchen main", exact=True)).to_be_visible()
+            expect(does.locator("li").filter(has_text="Kitchen motion turns on")).to_be_visible()
+            last = panel.get_by_role("region", name="Last run")
+            line = last.get_by_role("status")
+            expect(line).to_contain_text("it started, but did nothing, because Kitchen illuminance was 122 lx and it needs less than 65 lx.")
+            self.assertTrue(line.evaluate(WITHIN_SCREEN))
+            self.assertEqual(len(read_trace), 2)
+            for word in ["evidence", "retained", "Configured behavior"]:
+                expect(panel.get_by_text(word, exact=False)).to_have_count(0)
+            expect(panel.get_by_label("Run time")).to_be_hidden()
+            last.get_by_text("Step by step and other runs", exact=True).click()
             for evidence in [
                 "Actions skipped because a condition failed",
                 "Observed 122 lx. The condition required below 65 lx.",
@@ -180,8 +193,11 @@ class AutomationExplanationBrowser(unittest.TestCase):
                 text = panel.get_by_text(evidence, exact=True)
                 expect(text).to_be_visible()
                 self.assertTrue(text.evaluate(WITHIN_SCREEN), evidence)
-            retained = panel.get_by_role("region", name="Retained run evidence")
-            expect(retained.get_by_text("light.turn_on", exact=True)).to_be_visible()
+            expect(line).to_contain_text("122 lx")
+            retained = panel.get_by_role("region", name="Last run")
+            expect(retained.locator('span[title="light.turn_on"]')).to_be_visible()
+            expect(retained.locator('span[title="light.turn_on"]')).to_contain_text("turn on ")
+            expect(retained.get_by_text("light.turn_on", exact=True)).to_have_count(0)
             expect(retained.locator('button[title="light.kitchen_main"]')).to_be_visible()
             self.assertEqual(len(read_trace), 3)
 

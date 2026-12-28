@@ -248,9 +248,11 @@ export function DevicesEntities({
         if (r.kind === "entity") return <span className="text-muted">{ROLE_LABEL[displayRole(r.e)]}</span>;
         const total = r.b.all.length;
         const count = r.b.entities.length === total ? String(total) : `${r.b.entities.length} of ${total}`;
+        // The page's own filters (hidden, diagnostic, disabled) leave some out of the total.
+        const own = r.b.device ? r.b.device.entityIds.filter((id) => h.entities[id]).length : total;
         return (
           <span className="tabular-nums text-muted">
-            {count} {total === 1 ? "entity" : "entities"}
+            {own > 0 && r.b.entities.length === 0 ? `none shown, ${own} hidden` : `${count} ${total === 1 ? "entity" : "entities"}`}
           </span>
         );
       },
@@ -532,15 +534,20 @@ function DeviceNameCell({ h, b, open, onToggle }: { h: Hierarchy; b: Branch; ope
   const elsewhere = b.elsewhere ? (b.elsewhere.areaId ? `device in ${h.areas[b.elsewhere.areaId]?.name ?? "another area"}` : "device has no area") : null;
   return (
     <div className="flex items-start gap-1.5">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={`${open ? "Hide" : "Show"} the entities of ${label}`}
-        onClick={onToggle}
-        className="mt-1 rounded p-0.5 text-muted hover:bg-sunken hover:text-fg"
-      >
-        <Chevron className="size-4" aria-hidden />
-      </button>
+      {/* No arrow with nothing to list; its place is kept so that names line up. */}
+      {b.entities.length > 0 ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} the entities of ${label}`}
+          onClick={onToggle}
+          className="mt-1 shrink-0 rounded p-0.5 text-muted hover:bg-sunken hover:text-fg"
+        >
+          <Chevron className="size-4" aria-hidden />
+        </button>
+      ) : (
+        <span className="mt-1 size-5 shrink-0" aria-hidden />
+      )}
       {d ? (
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex items-center gap-1.5">

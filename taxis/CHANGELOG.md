@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **A compact Overview.** Rooms are listed one per line on the left and problems on the right, so it fits about one screen. A problem opens its own finding in Health, which now also holds the integration details, the background checks and what was checked.
+- **Automations say what they do.** Each row now reads as a sentence, such as "When Hall motion turns on, turn on Hall lights.", and search finds it. Button presses read as "is pressed once" or "twice", and each of the recipes Taxis made says what it does.
+- **An automation's page explains itself.** What it does (When, Only if, Then) and what its last run did are there on opening, with nothing to press. The steps and earlier runs are under "Step by step and other runs".
+- **No more arrows that open nothing.** A device has an arrow only when there is something to list, a table row only when a hidden column has something to say, and narrow tables no longer cut off their toolbar.
+- **Helpers say what they are.** A helper shows its type, such as "Light group · 10 lights", what a light or switch group does, and each member's state.
 
 ## 0.8.3
 

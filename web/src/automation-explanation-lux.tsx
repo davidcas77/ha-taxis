@@ -13,7 +13,7 @@ import { Button } from "./ui.tsx";
 
 const UNAVAILABLE: Record<Exclude<LuxHistoryComparison["kind"], "compared">, string> = {
   "no-history": "This half-hour history window did not contain a recorded reading before the run.",
-  stale: "The last recorded update was over 5 minutes before the run. There is too little evidence for a comparison.",
+  stale: "The last recorded update was over 5 minutes before the run. That is too old to compare with.",
   "reading-unavailable": "The last recorded state did not provide a valid nonnegative lux reading.",
   "unit-unverified": "The last recorded state did not have a verified lux unit.",
   ambiguous: "The recorder timestamps do not establish which reading was available before the run.",

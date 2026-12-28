@@ -19,6 +19,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { listKeyFor } from "../../shared/groups.ts";
+import { helperKind } from "../../shared/helper-kind.ts";
 import { entityMatchesSection, isOrganizeEntityType, organizeEntityType } from "../../shared/organize.ts";
 import { sortRows, type SortValue } from "../../shared/sort.ts";
 import type { CategoryScope, EntityItem, FloorNode, Hierarchy } from "../../shared/types.ts";
@@ -388,22 +389,23 @@ function rowsFor(h: Hierarchy, type: OrganizeType): { cols: Col[]; rows: Row[] }
           .filter((e) => entityMatchesSection(e, type))
           .map((e: EntityItem) => {
             const kind = type === "automations" ? automationState(e) : ROLE_LABEL[e.role];
+            // What is said under the name: an automation's state, a helper's type.
+            const under = type === "automations" ? kind : type === "helpers" ? helperKind(e).label : null;
             return {
               areaId: e.areaId,
               id: e.entityId,
               edited: `entity:${e.entityId}`,
-              search: `${e.name} ${e.entityId} ${kind}`,
+              search: `${e.name} ${e.entityId} ${kind} ${type === "helpers" ? under : ""}`,
               v: { name: e.name, id: e.entityId, area: areaName(e.areaId), kind },
               cells: {
-                name:
-                  type === "automations" ? (
-                    <span className="min-w-0">
-                      <span className="block wrap-anywhere">{e.name}</span>
-                      <small className="block text-xs font-normal text-muted">{kind}</small>
-                    </span>
-                  ) : (
-                    e.name
-                  ),
+                name: under ? (
+                  <span className="min-w-0">
+                    <span className="block wrap-anywhere">{e.name}</span>
+                    <small className="block text-xs font-normal text-muted">{under}</small>
+                  </span>
+                ) : (
+                  e.name
+                ),
                 id: <code className="font-mono text-[11px]">{e.entityId}</code>,
                 area: dash(areaName(e.areaId)),
                 kind,

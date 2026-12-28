@@ -469,7 +469,7 @@ class GuideRegression(GuideFixture):
         expect(self.page.get_by_role("region", name="Room overview", exact=True).get_by_text("Review current behavior", exact=True)).to_have_count(0)
         self.page.screenshot(path=str(screenshot_dir() / "room-lighting-evidence.png"))
         lighting.get_by_role("button", name="Motion starts the lamp", exact=True).click()
-        expect(self.page.get_by_role("button", name="Explain automation", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("region", name="Automation explanation", exact=True)).to_be_visible()
         self.assertEqual(self.posts + self.puts + self.applies, [])
 
     def test_lighting_with_other_blocked_outcomes_through_review_apply_verify_and_resume(self):

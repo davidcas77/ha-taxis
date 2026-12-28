@@ -1,8 +1,7 @@
-import { Activity, ArrowUpRight, Workflow } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, RefreshCw, Workflow } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import type {
-  AutomationConfiguration,
   AutomationExplanationResponse,
   AutomationRun,
   AutomationRunOutcome,
@@ -10,6 +9,7 @@ import type {
   AutomationRunStep,
   AutomationTarget,
 } from "../../shared/automation-explanation.ts";
+import { actionWords, describeAutomation, hierarchyLookup, plain, runWords, type Phrase } from "../../shared/automation-words.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import type { EntityItem, Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
@@ -43,31 +43,23 @@ export function automationState(entity: EntityItem): "Enabled" | "Disabled" | "U
   return !entity.restored && entity.state === "on" ? "Enabled" : "Unknown";
 }
 
+// Where a target opens, when it has a page.
+function routeOf({ kind, id }: AutomationTarget, h: Hierarchy): Route | null {
+  const entity = kind === "entity" ? h.entities[id] : undefined;
+  if (entity) return { page: "organize", type: organizeEntityType(entity), id };
+  if (kind === "area" && Object.hasOwn(h.areas, id)) return { page: "guide", areaId: id };
+  return kind === "device" && Object.hasOwn(h.devices, id) ? { page: "organize", type: "devices", id } : null;
+}
+
 function Targets({ values, h, go }: { values: AutomationTarget[]; h: Hierarchy; go: (route: Route) => void }) {
   if (!values.length) return null;
+  const look = hierarchyLookup(h);
   return (
     <ul className="mt-1 flex flex-wrap gap-1">
-      {values.map(({ kind, id }) => {
-        const entity = kind === "entity" ? h.entities[id] : undefined;
-        const name =
-          entity?.name ??
-          (kind === "area"
-            ? h.areas[id]?.name
-            : kind === "device"
-              ? h.devices[id]?.name
-              : kind === "label"
-                ? h.labels[id]?.name
-                : kind === "floor"
-                  ? h.floors.find((floor) => floor.id === id)?.name
-                  : undefined) ??
-          id;
-        const route: Route | null = entity
-          ? { page: "organize", type: organizeEntityType(entity), id }
-          : kind === "area" && Object.hasOwn(h.areas, id)
-            ? { page: "guide", areaId: id }
-            : kind === "device" && Object.hasOwn(h.devices, id)
-              ? { page: "organize", type: "devices", id }
-              : null;
+      {values.map((target) => {
+        const { kind, id } = target;
+        const name = look(target)?.name ?? id;
+        const route = routeOf(target, h);
         const className = "inline-flex max-w-full items-center rounded-md border border-line bg-surface px-2 py-1 text-xs break-all";
         return (
           <li key={`${kind}:${id}`} className="min-w-0">
@@ -87,55 +79,61 @@ function Targets({ values, h, go }: { values: AutomationTarget[]; h: Hierarchy; 
   );
 }
 
-function Configuration({ config, h, go }: { config: AutomationConfiguration | null; h: Hierarchy; go: (route: Route) => void }) {
-  return (
-    <details className="min-w-0 rounded-md border border-line bg-surface px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium">Configured behavior</summary>
-      {config ? (
-        <div className="mt-2 grid gap-2 text-sm text-muted">
-          {config.blueprint && <p>This automation uses a blueprint. The available configuration may contain only its inputs.</p>}
-          <ConfigGroup title="Triggers" empty="No readable trigger details.">
-            {config.triggers.map((trigger, index) => (
-              <li key={index}>
-                <span className="capitalize">{humanKind(trigger.kind)}</span>
-                <Targets values={trigger.targets} h={h} go={go} />
-              </li>
-            ))}
-          </ConfigGroup>
-          <ConfigGroup title="Conditions" empty="No readable condition details.">
-            {config.conditions.map((condition, index) => (
-              <li key={index}>
-                <span className="capitalize">{humanKind(condition.kind)}</span>
-                {condition.below !== null && ` below ${condition.below}`}
-                {condition.above !== null && ` above ${condition.above}`}
-                {condition.state && ` is ${condition.state}`}
-                <Targets values={condition.targets} h={h} go={go} />
-              </li>
-            ))}
-          </ConfigGroup>
-          <ConfigGroup title="Possible actions" empty="No readable service actions.">
-            {config.actions.map((action, index) => (
-              <li key={index}>
-                <code>{action.service}</code>
-                <Targets values={action.targets} h={h} go={go} />
-              </li>
-            ))}
-          </ConfigGroup>
-          {config.limited && <p>Only the first 16 entries in each group are shown.</p>}
-        </div>
-      ) : (
-        <p className="mt-2 text-sm text-muted">Home Assistant did not make this automation’s current configuration available.</p>
-      )}
-    </details>
-  );
+function Words({ phrase, h, go }: { phrase: Phrase; h: Hierarchy; go: (route: Route) => void }) {
+  return phrase.map((part, index) => {
+    if (typeof part === "string") return part;
+    const route = routeOf(part.target, h);
+    return route ? (
+      <button key={index} type="button" className="text-left text-accent hover:underline" onClick={() => go(route)} title={part.target.id}>
+        {part.name}
+      </button>
+    ) : (
+      <span key={index} title={part.target.id}>
+        {part.name}
+      </span>
+    );
+  });
 }
 
-function ConfigGroup({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
+function WhatItDoes({ words, h, go }: { words: ReturnType<typeof describeAutomation>; h: Hierarchy; go: (route: Route) => void }) {
   return (
-    <div>
-      <h4 className="font-medium text-fg">{title}</h4>
-      {children.length ? <ul className="mt-1 grid gap-1">{children}</ul> : <p>{empty}</p>}
-    </div>
+    <section aria-label="What it does" className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface px-3 py-2">
+      <h3 className="text-sm font-semibold">What it does</h3>
+      {words.note ? (
+        <p className="text-sm">
+          <Words phrase={words.note} h={h} go={go} />
+        </p>
+      ) : (
+        <dl className="grid min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+          {(
+            [
+              ["When", words.when, "Taxis can't tell what starts it."],
+              ["Only if", words.onlyIf, null],
+              ["Then", words.then, "Taxis can't tell what it does."],
+            ] as const
+          ).map(([title, phrases, empty]) =>
+            phrases.length || empty ? (
+              <div key={title} className="contents">
+                <dt className="font-medium text-muted">{title}</dt>
+                <dd className="min-w-0">
+                  {phrases.length ? (
+                    <ul className="grid gap-0.5">
+                      {phrases.map((phrase, index) => (
+                        <li key={index}>
+                          <Words phrase={phrase} h={h} go={go} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="text-muted">{empty}</span>
+                  )}
+                </dd>
+              </div>
+            ) : null,
+          )}
+        </dl>
+      )}
+    </section>
   );
 }
 
@@ -145,6 +143,7 @@ function StepEvidence({ step, h, go }: { step: AutomationRunStep; h: Hierarchy; 
       <>
         <p>{!step.fired ? "Trigger did not fire" : step.trigger ? `Trigger ran (${humanKind(step.trigger)})` : "Home Assistant recorded the start"}</p>
         <Targets values={step.targets} h={h} go={go} />
+        {step.otherTargets && <p className="text-xs text-muted">The trace did not establish every target.</p>}
       </>
     );
   if (step.kind === "branch")
@@ -156,11 +155,15 @@ function StepEvidence({ step, h, go }: { step: AutomationRunStep; h: Hierarchy; 
       <>
         <p>
           {step.status === "sent"
-            ? "Home Assistant sent "
+            ? "Home Assistant sent: "
             : step.status === "error"
-              ? "Home Assistant reported an error for "
-              : "Home Assistant recorded an attempt at "}
-          <code className="break-all">{step.service}</code>
+              ? "Home Assistant reported an error for: "
+              : "Home Assistant recorded an attempt to: "}
+          <span title={step.service ?? undefined}>
+            {step.service
+              ? plain(actionWords({ service: step.service, targets: step.targets, ...(step.otherTargets ? { other: true as const } : {}) }, hierarchyLookup(h)))
+              : "do something Taxis can't name"}
+          </span>
         </p>
         <Targets values={step.targets} h={h} go={go} />
         {(!step.targets.length || step.otherTargets) && <p className="text-xs text-muted">The trace did not establish every target.</p>}
@@ -183,7 +186,8 @@ function StepEvidence({ step, h, go }: { step: AutomationRunStep; h: Hierarchy; 
       )}
       {state && (
         <p className="text-sm text-muted">
-          Observed {state.actual}. The condition required {state.wanted}.
+          Observed {state.actual}. The condition required {state.wanted}
+          {state.attribute ? ` for ${state.attribute.replaceAll("_", " ")}` : ""}.
         </p>
       )}
       {step.entityId && <Targets values={[{ kind: "entity", id: step.entityId }]} h={h} go={go} />}
@@ -191,7 +195,7 @@ function StepEvidence({ step, h, go }: { step: AutomationRunStep; h: Hierarchy; 
   );
 }
 
-function RunEvidence({ run, h, go, automationId }: { run: AutomationRun; h: Hierarchy; go: (route: Route) => void; automationId: string }) {
+function RunSteps({ run, h, go, automationId }: { run: AutomationRun; h: Hierarchy; go: (route: Route) => void; automationId: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface px-3 py-2 wrap-anywhere">
       <div>
@@ -228,7 +232,7 @@ function RunEvidence({ run, h, go, automationId }: { run: AutomationRun; h: Hier
         </ol>
       )}
       {!run.steps.length ? (
-        <p className="text-sm text-muted">The trace contained no readable step evidence.</p>
+        <p className="text-sm text-muted">The record has no steps Taxis can read.</p>
       ) : (
         run.limited && <p className="text-xs text-muted">Some trace steps could not be interpreted here.</p>
       )}
@@ -242,11 +246,17 @@ function RunEvidence({ run, h, go, automationId }: { run: AutomationRun; h: Hier
   );
 }
 
+type Read = { overview: Extract<AutomationExplanationResponse, { ok: true }>; latest: AutomationRunResponse | null };
+
+const shortDate = (time: string) => new Date(time).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
 export function AutomationExplanation({ h, entity, go }: { h: Hierarchy; entity: EntityItem; go: (route: Route) => void }) {
-  const [overview, setOverview] = useState<AutomationExplanationResponse | null>(null);
+  const [read, setRead] = useState<Read | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
+  // The run shown step by step; the line above is always the last one.
   const [run, setRun] = useState<AutomationRunResponse | null>(null);
   const [selected, setSelected] = useState("");
-  const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const request = useRef(0);
 
@@ -260,20 +270,41 @@ export function AutomationExplanation({ h, entity, go }: { h: Hierarchy; entity:
     setReading(false);
     setRun(result);
   };
-  const loadOverview = async () => {
-    request.current++;
-    setSelected("");
-    setRun(null);
-    setReading(false);
+  const load = async () => {
+    const generation = ++request.current;
     setBusy(true);
-    const result = await api.automationExplanation(entity.entityId);
-    setOverview(result);
-    setBusy(false);
-    if (result.ok && result.history.kind === "retained" && result.history.runs.length) {
-      const recent = result.history.runs;
-      void loadRun((recent.find((item) => item.outcome !== "not_triggered") ?? recent[0]).id);
+    setReading(false);
+    setError(null);
+    const overview = await api.automationExplanation(entity.entityId);
+    if (generation !== request.current) return;
+    if (!overview.ok) {
+      setBusy(false);
+      setRead(null);
+      setError(overview.error);
+      return;
     }
+    const runs = overview.history.kind === "retained" ? overview.history.runs : [];
+    const last = runs.find((item) => item.outcome !== "not_triggered") ?? runs[0];
+    setSelected(last?.id ?? "");
+    setRun(null);
+    setRead({ overview, latest: null });
+    const latest = last ? await api.automationRun(entity.entityId, last.id) : null;
+    if (generation !== request.current) return;
+    setBusy(false);
+    setRun(latest);
+    setRead({ overview, latest });
   };
+  // It reads itself on opening. An answer for an automation that was left is dropped.
+  useEffect(() => {
+    void load();
+    return () => {
+      request.current++;
+    };
+  }, [entity.entityId]);
+
+  const look = hierarchyLookup(h);
+  const history = read?.overview.history;
+  const latest = read?.latest;
 
   return (
     <section className="flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-sunken p-3 wrap-anywhere" aria-label="Automation explanation">
@@ -286,54 +317,71 @@ export function AutomationExplanation({ h, entity, go }: { h: Hierarchy; entity:
           <p className="mt-1 break-all font-mono text-xs text-muted">{entity.entityId}</p>
           <p className="mt-1 text-xs font-medium text-muted">{automationState(entity)}</p>
         </div>
-        <Button type="button" onClick={() => void loadOverview()} disabled={busy}>
-          <Activity className="size-4 shrink-0" aria-hidden /> {busy ? "Reading…" : overview?.ok ? "Refresh evidence" : "Explain automation"}
+        <Button type="button" tone="ghost" onClick={() => void load()} disabled={busy}>
+          <RefreshCw className="size-4 shrink-0" aria-hidden /> Refresh
         </Button>
       </div>
-      <div aria-live="polite">{!busy && overview && !overview.ok && <p className="text-sm text-muted">{overview.error}</p>}</div>
-      {overview?.ok && (
+      <div aria-live="polite">
+        {busy && !read && <p className="text-sm text-muted">Reading this automation…</p>}
+        {!busy && error && (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-warn">
+            {error}
+            <Button type="button" onClick={() => void load()}>
+              Try again
+            </Button>
+          </p>
+        )}
+      </div>
+      {read && history && (
         <>
-          <section aria-label="Retained run evidence" className="flex min-w-0 flex-col gap-2" aria-busy={busy || reading}>
-            <h3 className="text-sm font-semibold">Retained run evidence</h3>
-            {overview.history.kind === "unavailable" ? (
-              <p className="text-sm text-muted">{overview.history.reason}</p>
-            ) : overview.history.runs.length === 0 ? (
-              <p className="text-sm text-muted">No run evidence available. Home Assistant returned no retained traces for this automation.</p>
+          <WhatItDoes words={describeAutomation(read.overview.configuration, look)} h={h} go={go} />
+          <section aria-label="Last run" className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface px-3 py-2" aria-busy={busy}>
+            <h3 className="text-sm font-semibold">Last run</h3>
+            {history.kind === "unavailable" ? (
+              <p className="text-sm text-muted">{history.reason}</p>
+            ) : history.runs.length === 0 ? (
+              <p className="text-sm text-muted">Home Assistant has no recorded run of it.</p>
             ) : (
               <>
-                <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
-                  Run time
-                  <select
-                    value={selected}
-                    disabled={busy}
-                    onChange={(event) => void loadRun(event.target.value)}
-                    className="min-w-0 w-full rounded-md border border-line bg-surface p-2 text-sm text-fg"
-                  >
-                    {overview.history.runs.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {displayDate(item.startedAt)} · {OUTCOMES[item.outcome]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {reading && (
-                  <p role="status" className="text-sm text-muted">
-                    Reading run evidence…
-                  </p>
-                )}
-                {!busy &&
-                  run &&
-                  (run.ok ? (
-                    <RunEvidence run={run.run} h={h} go={go} automationId={entity.entityId} />
-                  ) : (
-                    <p role="status" className="text-sm text-muted">
-                      {run.error}
-                    </p>
-                  ))}
+                <p role="status" className="text-sm">
+                  {!latest ? "Reading the last run…" : latest.ok ? `${shortDate(latest.run.startedAt)}: ${runWords(latest.run, look)}` : latest.error}
+                </p>
+                <details className="min-w-0">
+                  <summary className="cursor-pointer text-sm font-medium">Step by step and other runs</summary>
+                  <div className="mt-2 flex min-w-0 flex-col gap-2">
+                    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
+                      Run time
+                      <select
+                        value={selected}
+                        disabled={busy}
+                        onChange={(event) => void loadRun(event.target.value)}
+                        className="min-w-0 w-full rounded-md border border-line bg-surface p-2 text-sm text-fg"
+                      >
+                        {history.runs.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {displayDate(item.startedAt)} · {OUTCOMES[item.outcome]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {reading && (
+                      <p role="status" className="text-sm text-muted">
+                        Reading the run…
+                      </p>
+                    )}
+                    {run &&
+                      (run.ok ? (
+                        <RunSteps run={run.run} h={h} go={go} automationId={entity.entityId} />
+                      ) : (
+                        <p role="status" className="text-sm text-muted">
+                          {run.error}
+                        </p>
+                      ))}
+                  </div>
+                </details>
               </>
             )}
           </section>
-          <Configuration config={overview.configuration} h={h} go={go} />
         </>
       )}
     </section>
