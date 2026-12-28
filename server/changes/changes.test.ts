@@ -144,12 +144,14 @@ describe("Apply", () => {
     t.add({ kind: "device", op: "update", targetId: "plug", fields: { area_id: area.targetId } });
     t.add({ kind: "entity", op: "update", targetId: "light.desk", fields: { name: "Desk" } });
     // The fake HA refuses to create this area.
-    const refuseAreas = { write: async <T,>(type: string, p: Record<string, unknown>) => {
-      if (type === "config/area_registry/create") throw new Error("Name already in use");
-      const reply = handleMock(t.ha, type, p);
-      if (!reply.success) throw new Error(reply.message);
-      return reply.result as T;
-    } };
+    const refuseAreas = {
+      write: async <T>(type: string, p: Record<string, unknown>) => {
+        if (type === "config/area_registry/create") throw new Error("Name already in use");
+        const reply = handleMock(t.ha, type, p);
+        if (!reply.success) throw new Error(reply.message);
+        return reply.result as T;
+      },
+    };
     const { results, appliedIds } = await applyChanges(t.store.list(), refuseAreas, async () => structuredClone(t.ha));
     expect(results.map((r) => r.ok)).toEqual([false, false, true]);
     expect(results[0].message).toMatch(/refused it: Name already in use/);
@@ -161,7 +163,7 @@ describe("Apply", () => {
     const t = setup();
     t.add({ kind: "entity", op: "update", targetId: "light.desk", fields: { name: "Desk" } });
     // HA answers "success" but doesn't store anything.
-    const liar = { write: async <T,>() => ({}) as T };
+    const liar = { write: async <T>() => ({}) as T };
     const { results, appliedIds } = await applyChanges(t.store.list(), liar, async () => structuredClone(t.ha));
     expect(results[0]).toMatchObject({ ok: false });
     expect(results[0].message).toMatch(/Its name reads null in Home Assistant/);
@@ -183,7 +185,13 @@ describe("placing a light that is in no area", () => {
   it("sets the entity's own area, the way the entity editor does", () => {
     const t = setup();
     expect(t.add({ kind: "entity", op: "update", targetId: "light.stair_lamp", fields: { area_id: "kitchen" } })).toBeNull();
-    expect(t.store.list()[0]).toMatchObject({ kind: "entity", op: "update", targetId: "light.stair_lamp", before: { area_id: null }, after: { area_id: "kitchen" } });
+    expect(t.store.list()[0]).toMatchObject({
+      kind: "entity",
+      op: "update",
+      targetId: "light.stair_lamp",
+      before: { area_id: null },
+      after: { area_id: "kitchen" },
+    });
     // The preview shows it in the area, so it drops out of the lights with no area.
     const h = buildHierarchy(overlayChanges(structuredClone(t.ha) as RawRegistry, t.store.list()), "now");
     expect(h.entities["light.stair_lamp"].areaId).toBe("kitchen");
@@ -191,7 +199,9 @@ describe("placing a light that is in no area", () => {
 
   it("refuses a device's main entity with no name of its own, until the same edit names it", () => {
     const t = setup();
-    expect(t.add({ kind: "entity", op: "update", targetId: "light.porch_lamp", fields: { area_id: "kitchen" } })).toMatch(/only lets this entity have an area of its own once it has a name/);
+    expect(t.add({ kind: "entity", op: "update", targetId: "light.porch_lamp", fields: { area_id: "kitchen" } })).toMatch(
+      /only lets this entity have an area of its own once it has a name/,
+    );
     expect(t.add({ kind: "entity", op: "update", targetId: "light.porch_lamp", fields: { area_id: "kitchen", name: "Porch lamp" } })).toBeNull();
     expect(t.store.list()[0].after).toEqual({ area_id: "kitchen", name: "Porch lamp" });
   });
@@ -212,7 +222,9 @@ describe("showing an entity as another device class", () => {
     expect(validateInput(show("light.desk", "window"))).toMatch(/no device class to choose/);
     expect(validateInput(show("binary_sensor.study_skylight", "Window"))).toMatch(/wouldn't accept/);
     expect(validateInput(show("binary_sensor.study_skylight", "window; drop"))).toMatch(/wouldn't accept/);
-    expect(validateInput({ kind: "entity", op: "update", targetId: "binary_sensor.study_skylight", fields: { device_class: 3 as never } })).toMatch(/wouldn't accept/);
+    expect(validateInput({ kind: "entity", op: "update", targetId: "binary_sensor.study_skylight", fields: { device_class: 3 as never } })).toMatch(
+      /wouldn't accept/,
+    );
     // Only an entity has one: a device or an area can't be shown as anything.
     expect(validateInput({ kind: "device", op: "update", targetId: "plug", fields: { device_class: "outlet" } })).toMatch(/can't be changed/);
   });
@@ -315,7 +327,20 @@ describe("helper changes", () => {
 
   it("checks what a helper needs: its kind, its domain and members in it, and never a delete", () => {
     expect(validateInput(group())).toBeNull();
-    expect(validateInput({ kind: "helper", op: "create", fields: { helper: "min_max", name: "Study temperature", entity_id: "sensor.study_temperature", entities: ["sensor.a"], area_id: "study", set_area_sensor: "temperature" } })).toBeNull();
+    expect(
+      validateInput({
+        kind: "helper",
+        op: "create",
+        fields: {
+          helper: "min_max",
+          name: "Study temperature",
+          entity_id: "sensor.study_temperature",
+          entities: ["sensor.a"],
+          area_id: "study",
+          set_area_sensor: "temperature",
+        },
+      }),
+    ).toBeNull();
     expect(validateInput({ kind: "helper", op: "delete", targetId: "light.garage_all" })).toMatch(/not deleted/);
     expect(validateInput(group({ group_type: "binary_sensor" }))).toMatch(/has to start with “binary_sensor/);
     expect(validateInput(group({ entities: ["sensor.a"] }))).toMatch(/members have to be light/);
@@ -325,9 +350,19 @@ describe("helper changes", () => {
     expect(validateInput(group({ helper: "counter" }))).toMatch(/wouldn't accept/);
     expect(validateInput(group({ set_area_sensor: "temperature" }))).toMatch(/Only a min\/max/);
     expect(validateInput(group({ platform: "group" }))).toMatch(/can't be changed/);
-    expect(validateInput({ kind: "helper", op: "create", fields: { helper: "min_max", name: "x", entity_id: "light.x", entities: ["sensor.a"], area_id: "study" } })).toMatch(/start with “sensor/);
-    expect(validateInput({ kind: "helper", op: "create", fields: { helper: "min_max", group_type: "light", name: "x", entity_id: "sensor.x", entities: ["sensor.a"], area_id: "study" } })).toMatch(/Only a group has/);
-    expect(validateInput({ kind: "helper", op: "update", targetId: "light.garage_all", fields: { entities: ["light.a"], name: "x" } })).toMatch(/can't be changed|only change its members/);
+    expect(
+      validateInput({ kind: "helper", op: "create", fields: { helper: "min_max", name: "x", entity_id: "light.x", entities: ["sensor.a"], area_id: "study" } }),
+    ).toMatch(/start with “sensor/);
+    expect(
+      validateInput({
+        kind: "helper",
+        op: "create",
+        fields: { helper: "min_max", group_type: "light", name: "x", entity_id: "sensor.x", entities: ["sensor.a"], area_id: "study" },
+      }),
+    ).toMatch(/Only a group has/);
+    expect(validateInput({ kind: "helper", op: "update", targetId: "light.garage_all", fields: { entities: ["light.a"], name: "x" } })).toMatch(
+      /can't be changed|only change its members/,
+    );
     expect(validateInput({ kind: "helper", op: "update", targetId: "light.garage_all", fields: { area_id: "study" } })).toMatch(/only change its members/);
   });
 
@@ -350,14 +385,31 @@ describe("helper changes", () => {
     const floating = (fields: Record<string, unknown> = {}): ChangeInput => ({
       kind: "helper",
       op: "create",
-      fields: { helper: "group", group_type: "light", name: "Ground floor lights", entity_id: "light.ground_all", entities: ["light.garage_all", "light.desk"], ...fields },
+      fields: {
+        helper: "group",
+        group_type: "light",
+        name: "Ground floor lights",
+        entity_id: "light.ground_all",
+        entities: ["light.garage_all", "light.desk"],
+        ...fields,
+      },
     });
     expect(validateInput(floating())).toBeNull();
     // Another kind of group, a min/max helper or a timer still needs an area.
     const { area_id: _a, ...noArea } = group().fields!;
-    expect(validateInput({ kind: "helper", op: "create", fields: { ...noArea, group_type: "binary_sensor", entity_id: "binary_sensor.x", entities: ["binary_sensor.a"] } })).toMatch(/needs an area/);
-    expect(validateInput({ kind: "helper", op: "create", fields: { helper: "min_max", name: "x", entity_id: "sensor.x", entities: ["sensor.a"] } })).toMatch(/needs an area/);
-    expect(validateInput({ kind: "helper", op: "create", fields: { helper: "timer", name: "x", entity_id: "timer.x", duration: 60 } })).toMatch(/needs an area/);
+    expect(
+      validateInput({
+        kind: "helper",
+        op: "create",
+        fields: { ...noArea, group_type: "binary_sensor", entity_id: "binary_sensor.x", entities: ["binary_sensor.a"] },
+      }),
+    ).toMatch(/needs an area/);
+    expect(validateInput({ kind: "helper", op: "create", fields: { helper: "min_max", name: "x", entity_id: "sensor.x", entities: ["sensor.a"] } })).toMatch(
+      /needs an area/,
+    );
+    expect(validateInput({ kind: "helper", op: "create", fields: { helper: "timer", name: "x", entity_id: "timer.x", duration: 60 } })).toMatch(
+      /needs an area/,
+    );
     // A light group still can't set an area's sensor.
     expect(validateInput(floating({ set_area_sensor: "temperature" }))).toMatch(/Only a min\/max/);
   });
@@ -380,7 +432,9 @@ describe("helper changes", () => {
     expect(r.add({ kind: "entity", op: "update", targetId: "light.downstairs", fields: { new_entity_id: "light.kitchen_all" } })).toBeNull();
     expect(r.add({ ...floor(["light.kitchen_all"]), fields: { ...floor(["light.kitchen_all"]).fields, entity_id: "light.first_all" } })).toBeNull();
     // A member that nothing makes is still refused.
-    expect(r.add({ ...floor(["light.nope_all"]), fields: { ...floor(["light.nope_all"]).fields, entity_id: "light.loft_all" } })).toMatch(/isn't in Home Assistant/);
+    expect(r.add({ ...floor(["light.nope_all"]), fields: { ...floor(["light.nope_all"]).fields, entity_id: "light.loft_all" } })).toMatch(
+      /isn't in Home Assistant/,
+    );
   });
 
   it("refuses a creation when the list renames an entity to its id", () => {
@@ -391,8 +445,16 @@ describe("helper changes", () => {
 
   it("updates a group's members, keeping the first before when edited again", () => {
     const t = setup();
-    expect(t.add({ kind: "helper", op: "update", targetId: "light.garage_all", fields: { entities: ["light.garage_ceiling", "light.garage_bench"] } })).toBeNull();
-    expect(t.store.list()[0]).toMatchObject({ kind: "helper", op: "update", targetId: "light.garage_all", before: { entities: ["light.garage_ceiling"] }, after: { entities: ["light.garage_ceiling", "light.garage_bench"] } });
+    expect(
+      t.add({ kind: "helper", op: "update", targetId: "light.garage_all", fields: { entities: ["light.garage_ceiling", "light.garage_bench"] } }),
+    ).toBeNull();
+    expect(t.store.list()[0]).toMatchObject({
+      kind: "helper",
+      op: "update",
+      targetId: "light.garage_all",
+      before: { entities: ["light.garage_ceiling"] },
+      after: { entities: ["light.garage_ceiling", "light.garage_bench"] },
+    });
     expect(t.add({ kind: "helper", op: "update", targetId: "light.garage_all", fields: { entities: ["light.garage_bench"] } })).toBeNull();
     expect(t.store.list()).toHaveLength(1);
     expect(t.store.list()[0]).toMatchObject({ before: { entities: ["light.garage_ceiling"] }, after: { entities: ["light.garage_bench"] } });
@@ -404,8 +466,12 @@ describe("helper changes", () => {
 
   it("only updates a group set up in the UI", () => {
     const t = setup();
-    expect(t.add({ kind: "helper", op: "update", targetId: "light.desk", fields: { entities: ["light.garage_bench"] } })).toMatch(/only updates the members of a group/);
-    expect(t.add({ kind: "helper", op: "update", targetId: "light.living_all", fields: { entities: ["light.living_spots"] } })).toMatch(/isn't set up in the Home Assistant UI/);
+    expect(t.add({ kind: "helper", op: "update", targetId: "light.desk", fields: { entities: ["light.garage_bench"] } })).toMatch(
+      /only updates the members of a group/,
+    );
+    expect(t.add({ kind: "helper", op: "update", targetId: "light.living_all", fields: { entities: ["light.living_spots"] } })).toMatch(
+      /isn't set up in the Home Assistant UI/,
+    );
     expect(t.add({ kind: "helper", op: "update", targetId: "light.nope", fields: { entities: ["light.desk"] } })).toMatch(/isn't in Home Assistant/);
   });
 
@@ -463,7 +529,14 @@ describe("a derivative sensor", () => {
   const rate = (fields: Record<string, unknown> = {}): ChangeInput => ({
     kind: "helper",
     op: "create",
-    fields: { helper: "derivative", name: "Study humidity rate", entity_id: "sensor.study_humidity_rate", entities: ["sensor.study_climate_temperature"], area_id: "study", ...fields },
+    fields: {
+      helper: "derivative",
+      name: "Study humidity rate",
+      entity_id: "sensor.study_humidity_rate",
+      entities: ["sensor.study_climate_temperature"],
+      area_id: "study",
+      ...fields,
+    },
   });
 
   it("is a sensor in an area with the one sensor it derives from, and nothing a group or a min/max has", () => {
@@ -489,7 +562,17 @@ describe("a derivative sensor", () => {
     expect(t.add(rate())).toMatch(/already creates/);
     expect(t.add(rate({ entity_id: "sensor.study_other", entities: ["sensor.not_there"] }))).toMatch(/isn't in Home Assistant/);
     // A min/max the list creates is a source.
-    const mean: ChangeInput = { kind: "helper", op: "create", fields: { helper: "min_max", name: "Study humidity", entity_id: "sensor.study_humidity", entities: ["sensor.study_climate_temperature"], area_id: "study" } };
+    const mean: ChangeInput = {
+      kind: "helper",
+      op: "create",
+      fields: {
+        helper: "min_max",
+        name: "Study humidity",
+        entity_id: "sensor.study_humidity",
+        entities: ["sensor.study_climate_temperature"],
+        area_id: "study",
+      },
+    };
     expect(t.add(mean)).toBeNull();
     expect(t.add(rate({ entity_id: "sensor.study_rate_2", entities: ["sensor.study_humidity"] }))).toBeNull();
   });
@@ -529,7 +612,13 @@ describe("the announce script", () => {
 
   it("an automation cannot be the announce recipe: it is a script", () => {
     const use = { path: "taxis/announce.yaml", input };
-    expect(validateInput({ kind: "automation", op: "create", fields: { automation_id: "taxis_announce_study", recipe: "announce", area_id: "study", alias: "x", use_blueprint: use } })).toMatch(/a script, not an automation/);
+    expect(
+      validateInput({
+        kind: "automation",
+        op: "create",
+        fields: { automation_id: "taxis_announce_study", recipe: "announce", area_id: "study", alias: "x", use_blueprint: use },
+      }),
+    ).toMatch(/a script, not an automation/);
   });
 
   it("is kept under its id, once: adding it again replaces it, and it has no temporary id", () => {
