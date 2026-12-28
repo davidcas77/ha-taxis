@@ -406,3 +406,31 @@ export function assessRoomAutomations(context: Assessment): RoomAutomation[] {
     };
   });
 }
+
+// The automations worth showing for a room, given what it has.
+export function auditGoalList(
+  automations: readonly RoomAutomation[],
+  inv: AreaInventory,
+  outside: boolean,
+  tvExcluded: boolean,
+  preferences: Partial<Record<RoomAutomation["key"], boolean>>,
+) {
+  const occupancy =
+    inv.motion.some((row) => row.counts) ||
+    inv.presence.some((row) => row.counts && !row.bed) ||
+    (!tvExcluded && inv.tv.some((row) => row.counts && (row.tvOccupancyRole === "starts" || row.tvOccupancyRole === "holds")));
+  const applicable: Record<RoomAutomation["key"], boolean> = {
+    motion_lights: !outside && inv.lights.length > 0,
+    occupancy,
+    area_climate: inv.thermostat.length > 0,
+    media_off: occupancy && inv.speaker.concat(inv.tv).some((row) => row.counts),
+    bathroom_fan: inv.fan.some((row) => row.counts),
+    exterior_lights: outside && inv.lights.length > 0,
+    left_open: inv.door.length + inv.window.length > 0,
+    appliance_done: inv.power.some((row) => row.appliance),
+  };
+  const existing = (goal: RoomAutomation) => goal.installed || goal.runtime !== "unknown";
+  return automations
+    .filter((goal) => goal.selected || existing(goal) || (preferences[goal.key] !== false && applicable[goal.key]))
+    .sort((a, b) => Number(b.selected) - Number(a.selected) || Number(Boolean(existing(b))) - Number(Boolean(existing(a))));
+}

@@ -238,6 +238,8 @@ export type AreaReadiness = {
   recipes: GuideRecipe[];
   inactiveRecipes: AreaRecipeKey[];
   automations: RoomAutomation[];
+  // Every area recipe of the room, whether chosen or not. Empty until the installation is read.
+  cells: RecipeCell[];
   switches: string[];
   unavailable: string[];
   hasEntities: boolean;
@@ -542,6 +544,7 @@ export function assessHouse(
         helpers: neededHelpers,
         recipes: neededRecipes,
         inactiveRecipes,
+        cells: [...cells.values()],
         automations: assessRoomAutomations({
           h,
           area,

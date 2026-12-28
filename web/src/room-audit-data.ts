@@ -1,8 +1,8 @@
-import type { AreaReadiness, RoomAutomation } from "../../shared/guide.ts";
-import { equipmentIsReporting } from "../../shared/guide-automations.ts";
+import type { AreaReadiness } from "../../shared/guide.ts";
+import { auditGoalList, equipmentIsReporting } from "../../shared/guide-automations.ts";
 import { entityIdsIn, ENTITY_DOMAINS } from "../../shared/health-scan.ts";
 import { helperExclusions } from "../../shared/helpers.ts";
-import { areaChoice, areaInventory, tvOccupancyNotApplicable, type AreaInventory, type Capability, type InventorySettings } from "../../shared/inventory.ts";
+import { areaChoice, areaInventory, tvOccupancyNotApplicable, type Capability, type InventorySettings } from "../../shared/inventory.ts";
 import { areaCodes, type NamingSettings } from "../../shared/naming.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
 import { roleLights, type ParameterSettings } from "../../shared/parameters.ts";
@@ -24,6 +24,8 @@ const auditSensors = [
   "power",
   "leak",
 ] as const satisfies readonly Capability[];
+
+export { auditGoalList };
 
 export type SharedMotionInputs = { groups: EntityItem[]; inputs: EntityItem[] };
 
@@ -57,33 +59,6 @@ function sharedMotionInputs(h: Hierarchy, areaId: string, helpers: readonly { en
     else matches.set(key, { groups: [group], inputs });
   }
   return [...matches.values()].filter(({ groups }) => groups.length > 1);
-}
-
-export function auditGoalList(
-  automations: readonly RoomAutomation[],
-  inv: AreaInventory,
-  outside: boolean,
-  tvExcluded: boolean,
-  preferences: Partial<Record<RoomAutomation["key"], boolean>>,
-) {
-  const occupancy =
-    inv.motion.some((row) => row.counts) ||
-    inv.presence.some((row) => row.counts && !row.bed) ||
-    (!tvExcluded && inv.tv.some((row) => row.counts && (row.tvOccupancyRole === "starts" || row.tvOccupancyRole === "holds")));
-  const applicable: Record<RoomAutomation["key"], boolean> = {
-    motion_lights: !outside && inv.lights.length > 0,
-    occupancy,
-    area_climate: inv.thermostat.length > 0,
-    media_off: occupancy && inv.speaker.concat(inv.tv).some((row) => row.counts),
-    bathroom_fan: inv.fan.some((row) => row.counts),
-    exterior_lights: outside && inv.lights.length > 0,
-    left_open: inv.door.length + inv.window.length > 0,
-    appliance_done: inv.power.some((row) => row.appliance),
-  };
-  const existing = (goal: RoomAutomation) => goal.installed || goal.runtime !== "unknown";
-  return automations
-    .filter((goal) => goal.selected || existing(goal) || (preferences[goal.key] !== false && applicable[goal.key]))
-    .sort((a, b) => Number(b.selected) - Number(a.selected) || Number(Boolean(existing(b))) - Number(Boolean(existing(a))));
 }
 
 export function roomAudit(

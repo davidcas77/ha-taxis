@@ -224,7 +224,10 @@ export const api = {
   aiTest: (tier: AiTier) => call<AiTestResponse>("api/ai/test", { method: "POST", body: JSON.stringify({ tier }) }),
   aiUsage: () => call<AiUsageResponse>("api/ai/usage"),
   // What Home Assistant holds that recipes need: blueprints, their automations, timers.
-  recipesState: (refresh = false) => call<RecipesResponse>(`api/recipes/state${refresh ? "?refresh=1" : ""}`),
+  recipesState: (refresh = false, controls = false) => {
+    const query = [...(refresh ? ["refresh=1"] : []), ...(controls ? ["controls=1"] : [])].join("&");
+    return call<RecipesResponse>(`api/recipes/state${query ? `?${query}` : ""}`);
+  },
   helperConsumers: (entityId: string, refresh = false) =>
     call<HelperConsumersResponse>(`api/health/helper-consumers/${encodeURIComponent(entityId)}${refresh ? "?refresh=1" : ""}`),
   roomLightControllers: (areaId: string) => call<RoomLightControllersResponse>(`api/health/room-light-controllers?area=${encodeURIComponent(areaId)}`),

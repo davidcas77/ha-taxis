@@ -66,6 +66,30 @@ export const automationAlias = (areaName: string, recipe: RecipeKey) =>
 // occupied sensor and the pause switch (Occupancy makes them, the others use
 // them), the manual override timer (Motion lights, Exterior lights), the comfort
 // schedule (Area climate) and the humidity rate sensor (Bathroom fan).
+// The timers that could be an area's motion hold timer, found once per hierarchy.
+const holdTimers = new WeakMap<Hierarchy, EntityItem[]>();
+function motionHoldTimers(h: Hierarchy): EntityItem[] {
+  let found = holdTimers.get(h);
+  if (!found) {
+    found = Object.values(h.entities).filter((e) => e.entityId.startsWith("timer.") && e.entityId.endsWith("_motion_hold"));
+    holdTimers.set(h, found);
+  }
+  return found;
+}
+
+const people = new WeakMap<Hierarchy, string[]>();
+function enabledPeople(h: Hierarchy): string[] {
+  let found = people.get(h);
+  if (!found) {
+    found = Object.values(h.entities)
+      .filter((e) => e.domain === "person" && !e.disabled)
+      .map((e) => e.entityId)
+      .sort();
+    people.set(h, found);
+  }
+  return found;
+}
+
 export function resolveHoldTimer(
   code: string,
   h?: Hierarchy,
@@ -75,15 +99,7 @@ export function resolveHoldTimer(
   const canonical = `timer.${code}_${RECIPE_HELPER_SUFFIX.hold}`;
   if (!h || !areaId || h.entities[canonical] || pendingHelper(changes, canonical) || pendingRename(changes, canonical))
     return { id: canonical, adopted: false, issue: null };
-  const candidates = Object.values(h.entities).filter(
-    (e) =>
-      e.entityId.startsWith("timer.") &&
-      e.entityId.endsWith("_motion_hold") &&
-      e.areaId === areaId &&
-      e.domain === "timer" &&
-      e.platform === "timer" &&
-      e.inRegistry,
-  );
+  const candidates = motionHoldTimers(h).filter((e) => e.areaId === areaId && e.domain === "timer" && e.platform === "timer" && e.inRegistry);
   if (candidates.length > 1)
     return { id: canonical, adopted: false, issue: "Multiple motion hold timers are assigned to this area; resolve the ambiguity before installing Occupancy" };
   if (!candidates.length) return { id: canonical, adopted: false, issue: null };
@@ -374,6 +390,8 @@ export function planRecipes(
   installed: RecipeInstalled,
   changes: readonly Change[],
   projectDesired = false,
+  // Plan this area only.
+  only?: string,
 ): RecipeCell[] {
   const codes = areaCodes(h, naming);
   const conflicts = areaCodeConflicts(h, naming);
@@ -382,6 +400,7 @@ export function planRecipes(
   const out: RecipeCell[] = [];
 
   for (const area of Object.values(h.areas)) {
+    if (only !== undefined && area.id !== only) continue;
     const code = codes[area.id].code;
     const hold = resolveHoldTimer(code, h, area.id, changes);
     const ids = runtimeIds(code, h, area.id, changes);
@@ -614,7 +633,7 @@ export function planRecipes(
     const lights = h.entities[lightsId];
     const lightsPending = pendingHelper(changes, lightsId) || pendingRename(changes, lightsId);
     const luxId = canonicalId("sensor", code, suffix.illuminance);
-    const lux = h.entities[luxId]?.platform === "min_max" ? luxId : null;
+    const lux = groupThere(luxId, "min_max") ? luxId : null;
     // The counted lights by role. Task lights are never switched on by the
     // recipe; the light group still turns them off.
     const lightsOf = (role: LightRole) =>
@@ -1106,10 +1125,7 @@ export function planRecipes(
       .map((r) => r.entityId)
       .sort();
     const areaMembership = areaSpace(h, area.id, changes);
-    const people = Object.values(h.entities)
-      .filter((e) => areaMembership.kind === "legacy" && e.domain === "person" && !e.disabled)
-      .map((e) => e.entityId)
-      .sort();
+    const people = areaMembership.kind === "legacy" ? enabledPeople(h) : [];
     const exteriorInput: Record<string, unknown> = {
       light_target: lightsId,
       motion_entities: watchers,

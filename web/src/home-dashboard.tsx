@@ -1,14 +1,16 @@
-import { ArrowRight, ChevronRight, Cpu, DoorOpen, House, Layers3, ListChecks, RotateCcw } from "lucide-react";
+import { ArrowRight, Cpu, DoorOpen, House, Layers3, ListChecks, RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { GUIDE_STAGES, type AreaReadiness } from "../../shared/guide.ts";
 import type { RecipeInstalled } from "../../shared/recipes.ts";
+import type { RoomPossibilities } from "../../shared/room-possibilities.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { deferredView } from "./deferred-view.tsx";
 import { readRoomAutomationSelection } from "./guide-room-selection.ts";
-import { activeHomeRooms, roomWorkReason, suggestHomeRooms } from "./home-dashboard-data.ts";
+import { activeHomeRooms, roomWorkReason } from "./home-dashboard-data.ts";
 import { GoLiveCard } from "./go-live-card.tsx";
 import { HomeDiagnosis } from "./home-diagnosis.tsx";
 import { readHomeRoom } from "./home-room-memory.ts";
+import { HouseSummary } from "./room-possibilities.tsx";
 import { CompactRoomChooser, roomStage } from "./room-chooser.tsx";
 import { AREAS_HOME, useTaxis, type Route } from "./state.tsx";
 import { Button, PageHeader, Section } from "./ui.tsx";
@@ -23,6 +25,8 @@ export function HomeDashboard({
   h,
   go,
   areas,
+  possibilities,
+  controlsChecked,
   installed,
   recipeError,
   notReady,
@@ -33,6 +37,8 @@ export function HomeDashboard({
   h: Hierarchy;
   go: Go;
   areas: AreaReadiness[];
+  possibilities: ReadonlyMap<string, RoomPossibilities>;
+  controlsChecked: boolean;
   installed: RecipeInstalled | null;
   recipeError: string | null;
   notReady: boolean;
@@ -40,7 +46,7 @@ export function HomeDashboard({
   retry: () => void;
   guideAlert?: React.ReactNode;
 }) {
-  const { inventory, naming, changes } = useTaxis();
+  const { changes } = useTaxis();
   const [lastRoomId] = useState(readHomeRoom);
   const active = useMemo(() => activeHomeRooms(areas), [areas]);
   const resumeId = (lastRoomId && Object.hasOwn(h.areas, lastRoomId) ? lastRoomId : active[0]?.areaId) ?? null;
@@ -60,7 +66,6 @@ export function HomeDashboard({
       : resumeAssessment
         ? roomWorkReason(resumeAssessment)
         : null;
-  const suggestions = useMemo(() => suggestHomeRooms(h, inventory, naming, areas, resumeId), [h, inventory, naming, areas, resumeId]);
 
   return (
     <>
@@ -130,48 +135,21 @@ export function HomeDashboard({
         </section>
       </div>
 
-      <div className="min-w-0">
-        <Section id="home-suggested" title="Suggested rooms">
-          {notReady ? (
-            <p role="status" className="rounded-lg border border-line bg-surface p-3 text-[13px] text-muted">
-              {loadingText}
-            </p>
-          ) : suggestions.length > 0 ? (
-            <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-              {suggestions.map(({ room, title, reason }) => (
-                <li key={room.areaId}>
-                  <button
-                    type="button"
-                    onClick={() => go(roomRoute(room.areaId))}
-                    className="flex min-h-12 w-full items-center gap-3 rounded-md px-3 py-2.5 text-left hover:bg-accent-soft"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block wrap-anywhere text-[13px] font-semibold">
-                        {room.name} <span className="font-normal text-muted">· {room.floor}</span>
-                      </span>
-                      <span className="mt-0.5 block text-xs font-medium text-accent">{title}</span>
-                      <span className="mt-0.5 block text-xs text-muted">{reason}</span>
-                    </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="rounded-lg border border-line bg-surface p-3 text-[13px] text-muted">
-              {h.counts.areas > 0
-                ? "No other rooms have a clear next step from their saved work or equipment."
-                : "Suggestions appear when rooms and equipment are available."}
-            </p>
-          )}
-          {recipeError && installed === null && (
-            <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warn">
-              Automation status could not be read.
-              <Button onClick={retry}>Retry reading automations</Button>
-            </div>
-          )}
-        </Section>
-      </div>
+      <Section id="home-rooms" title="What your rooms can do">
+        {notReady ? (
+          <p role="status" className="rounded-lg border border-line bg-surface p-3 text-[13px] text-muted">
+            {loadingText}
+          </p>
+        ) : (
+          <HouseSummary areas={areas} possibilities={possibilities} installed={installed !== null} controlsChecked={controlsChecked} go={go} />
+        )}
+        {recipeError && installed === null && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warn">
+            Automation status could not be read.
+            <Button onClick={retry}>Retry reading automations</Button>
+          </div>
+        )}
+      </Section>
 
       <Section
         id="home-inventory"

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **What each room can do.** A room page now says what you already have, what you can have now with the devices that are there (one press adds the helpers and automations to Changes), what to check and what to add for more. Overview lists this for every room.
 - **The control panel is gone.** Taxis is for organising your home and its automations, not for running it. It now opens on Overview, old links to the panel open the Overview or the matching room, and it can no longer command any device: it only switches automations on and off.
 
 ## 0.8.2
