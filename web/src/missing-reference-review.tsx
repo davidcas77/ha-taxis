@@ -17,16 +17,6 @@ type Props = {
   go: (route: Route) => void;
 };
 
-export function MissingReferenceReview(props: Props) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium text-accent">Compare replacement options</summary>
-      {open && <MissingReferenceComparison key={props.h.fetchedAt + ":" + props.evidence.reportRead + ":" + props.id} {...props} />}
-    </details>
-  );
-}
-
 export function MissingReferenceComparison({ h, id, findings, evidence, go }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const rules = rulesUsingMissingReference(findings, id);
@@ -93,7 +83,7 @@ export function MissingReferenceComparison({ h, id, findings, evidence, go }: Pr
                     Open in Home Assistant
                   </a>
                 )}
-                {!path && entity && (
+                {entity && (
                   <button
                     type="button"
                     className="w-fit text-left text-accent hover:underline"

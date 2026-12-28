@@ -46,7 +46,9 @@ Requires Home Assistant OS or a Supervised installation (the ones with
 - **Describe.** Write what should happen and your AI service drafts an automation
   from it. Taxis checks it and shows it in plain words. It goes through Changes
   and arrives switched off.
-- **Overview and Rooms.** Find a room or resume your last one. Select an automation
+- **Overview and Rooms.** Overview lists your rooms, what each has, can have and
+  needs checking, beside what needs attention. Find a room or continue with your
+  last one. Select an automation
   to see its equipment requirements, detected sources and readiness. Match
   missing equipment with reporting entities whose names point to the room. Set
   the automation's parameters and review its proposed native groups,
@@ -186,8 +188,8 @@ Every outside address Taxis can contact, and when:
   Jev settings requires fresh permission for Jev ranking.
 - **Motion and light monitor** is a separate opt-in within **Settings → AI**.
   With the Local Home monitor enabled, it checks up to one room pair per hour
-  over the last 24 hours. Overview shows the latest observation and latest pattern
-  while they are retained in memory. Motion and light history and results stay
+  over the last 24 hours. Health shows the latest observation and latest pattern
+  under Background checks while they are retained in memory. Motion and light history and results stay
   local, including when provider-backed Home features are enabled.
 - **Load models** sends the request for the provider's model list. A connection
   test sends a fixed sentence.

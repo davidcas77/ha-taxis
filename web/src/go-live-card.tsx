@@ -5,7 +5,7 @@ import { liveSummary } from "./go-live-data.ts";
 import { GO_LIVE, type Route } from "./route.ts";
 import { Button, Card } from "./ui.tsx";
 
-// Home's first card: how many of the automations Taxis made are running. Nothing
+// The Overview's Go live card: how many of the automations Taxis made are running. Nothing
 // when it has made none, or when that can't be read (the Go live page says why).
 export function GoLiveCard({ go, fetchedAt }: { go: (route: Route) => void; fetchedAt: string }) {
   const [rows, setRows] = useState<HandoverRow[]>([]);
@@ -21,20 +21,14 @@ export function GoLiveCard({ go, fetchedAt }: { go: (route: Route) => void; fetc
   const { total, live, interrupted } = liveSummary(rows);
   if (!total) return null;
   return (
-    <Card tone={interrupted ? "warn" : "accent"} className="flex flex-wrap items-center gap-3">
+    <Card tone={interrupted ? "warn" : undefined} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3!">
       <div className="min-w-0 flex-1">
-        <h2 className={`text-base font-semibold ${interrupted ? "text-warn" : ""}`}>
-          {interrupted ? "Automations: a switch was interrupted" : `Automations: ${live} of ${total} live`}
+        <h2 className={`text-sm font-semibold ${interrupted ? "text-warn" : ""}`}>
+          {interrupted ? "Automations: a switch was interrupted" : `${live} of ${total} live`}
         </h2>
-        <p className="text-[13px] text-muted">
-          {interrupted
-            ? "It stopped halfway. Open Go live and hand it back."
-            : live === total
-              ? "Every automation Taxis made is switched on."
-              : "Live ones are switched on. The others do nothing yet."}
-        </p>
+        <p className="text-xs text-muted">{interrupted ? "It stopped halfway. Open Go live and hand it back." : "Taxis automations"}</p>
       </div>
-      <Button tone="primary" className="min-h-11" onClick={() => go(GO_LIVE)}>
+      <Button tone={live === total && !interrupted ? "plain" : "primary"} className="max-lg:min-h-11" onClick={() => go(GO_LIVE)}>
         Go live
       </Button>
     </Card>

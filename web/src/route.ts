@@ -60,6 +60,9 @@ export type AutomationTab = (typeof AUTOMATION_TABS)[number];
 export const SETTINGS_TABS = ["general", "ai"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
+export const HEALTH_PARTS = ["integrations", "background"] as const;
+export type HealthPart = (typeof HEALTH_PARTS)[number];
+
 export type Route =
   | { page: "areas"; sel: Selection; tab: AreaTab }
   | { page: "organize"; type: OrganizeType; id: string | null }
@@ -68,7 +71,8 @@ export type Route =
   | { page: "automations"; tab: AutomationTab; controlId: string | null }
   | { page: "guide"; areaId: string | null }
   | { page: "rooms" }
-  | { page: "health"; check?: HealthCheck }
+  // A row of the table (`finding`) or one of the folded blocks (`part`) to open.
+  | { page: "health"; check?: HealthCheck; finding?: string; part?: HealthPart }
   | { page: "changes" }
   | { page: "settings"; tab: SettingsTab; focus?: "jev" };
 
@@ -118,6 +122,9 @@ export function parseHash(hash: string): Route {
     case "parameters":
       return { page: "parameters", tab: (PARAMETER_TABS as readonly string[]).includes(a ?? "") ? (a as ParameterTab) : PARAMETER_TABS[0] };
     case "health": {
+      if (a === "finding" && b) return { page: "health", finding: b };
+      const part = HEALTH_PARTS.find((entry) => entry === a);
+      if (part) return { page: "health", part };
       const check = HEALTH_CHECKS.find((entry) => entry.key === a)?.key;
       return check ? { page: "health", check } : { page: "health" };
     }
@@ -165,8 +172,11 @@ export function toHash(r: Route): string {
     case "automations":
       if (r.tab === "all") return "#automations";
       return r.controlId ? `#automations/${r.tab}/${enc(r.controlId)}` : `#automations/${r.tab}`;
-    case "health":
-      return r.check ? `#health/${r.check}` : "#health";
+    case "health": {
+      if (r.finding) return `#health/finding/${enc(r.finding)}`;
+      const rest = r.part ?? r.check;
+      return rest ? `#health/${rest}` : "#health";
+    }
     case "rooms":
     case "changes":
       return `#${r.page}`;

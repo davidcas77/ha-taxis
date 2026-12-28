@@ -7,7 +7,7 @@ import { EMPTY_INVENTORY } from "../../shared/inventory.ts";
 import { DEFAULT_NAMING } from "../../shared/naming.ts";
 import { EMPTY_PARAMETERS } from "../../shared/parameters.ts";
 import { NOTHING_INSTALLED } from "../../shared/recipes.ts";
-import { activeHomeRooms, groupHomeRooms, isEmptyRoom, roomWorkReason } from "./home-dashboard-data.ts";
+import { activeHomeRooms, groupHomeRooms, homeRoomRows, isEmptyRoom, roomWorkReason } from "./home-dashboard-data.ts";
 
 function house() {
   const raw: RawRegistry = {
@@ -49,6 +49,43 @@ describe("Home rooms", () => {
     expect(groupHomeRooms(h, "no floor spare")[0].rooms.map((room) => room.id)).toEqual(["spare_room"]);
     expect(groupHomeRooms(h, "unused")).toEqual([]);
     expect(groupHomeRooms(h, "").flatMap(({ rooms }) => rooms.filter(isEmptyRoom).map(({ id }) => id))).toEqual(["room_10", "empty_area", "spare_room"]);
+  });
+
+  it("orders room rows by what they can have, then what to check, then name, and folds rooms with nothing", () => {
+    const h = house();
+    const counts = (have: number, now: number, check: number) => ({ have: Array(have), now: Array(now), check: Array(check) });
+    const possibilities = new Map([
+      ["room_2", counts(0, 1, 0)],
+      ["room_10", counts(0, 1, 2)],
+      ["empty_area", counts(0, 0, 0)],
+      ["spare_room", counts(1, 0, 0)],
+    ]);
+    const { rooms, empty } = homeRoomRows(h, possibilities, "");
+    expect(rooms.map(({ id, counts }) => [id, counts])).toEqual([
+      ["room_10", { has: 0, can: 1, check: 2 }],
+      ["room_2", { has: 0, can: 1, check: 0 }],
+      ["spare_room", { has: 1, can: 0, check: 0 }],
+    ]);
+    expect(empty.map(({ id }) => id)).toEqual(["empty_area"]);
+    // Two floors hold two rooms each: the first one listed is the usual floor, so only the others are named.
+    expect([...rooms, ...empty].map(({ floor }) => floor)).toEqual([null, null, "No floor", "No floor"]);
+    const searched = homeRoomRows(h, possibilities, "empty");
+    expect([searched.rooms.map(({ id }) => id), searched.empty]).toEqual([["empty_area"], []]);
+  });
+
+  it("lists every room by name, unfolded, while the counts are not known", () => {
+    const h = house();
+    // Names in one script: how two scripts sort against each other depends on the viewer's locale.
+    h.areas.room_2.name = "Room 2";
+    h.areas.room_10.name = "Room 10";
+    const { rooms, empty } = homeRoomRows(h, new Map(), "");
+    expect(rooms.map(({ id, counts }) => [id, counts])).toEqual([
+      ["empty_area", null],
+      ["room_2", null],
+      ["room_10", null],
+      ["spare_room", null],
+    ]);
+    expect(empty).toEqual([]);
   });
 
   it("puts rooms with selected automation work first, regardless of whole-room confirmation", () => {

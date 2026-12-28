@@ -4,6 +4,7 @@ import http.client
 import json
 import re
 import unittest
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -35,8 +36,16 @@ DRAWING = {
 }
 
 
+ASSETS = Path(__file__).resolve().parents[1] / "dist" / "web" / "assets"
+
+
 def chunk_name(path):
-    return re.sub(r"-[a-zA-Z0-9_-]{8}\.js$", "", path.rsplit("/", 1)[-1])
+    file = path.rsplit("/", 1)[-1]
+    name = re.sub(r"-[a-zA-Z0-9_-]{8}\.js$", "", file)
+    # The shared room rules (shared/guide.ts) build into a chunk of the same name as the Guide page.
+    if name == "guide" and file.endswith(".js") and "Whole-house guide" not in (ASSETS / file).read_text(encoding="utf-8"):
+        return "shared-guide"
+    return name
 
 
 class RouteLoadingBrowser(unittest.TestCase):
@@ -112,7 +121,7 @@ class RouteLoadingBrowser(unittest.TestCase):
         page = self.open_browser(width)
         page.goto(self.root + "#guide", wait_until="networkidle")
         expect(page.get_by_role("heading", name="Overview", exact=True)).to_be_visible()
-        expect(page.get_by_role("heading", name="What your rooms can do")).to_be_visible()
+        expect(page.get_by_role("heading", name="Rooms", exact=True)).to_be_visible()
         self.assertIn("guide", self.chunks())
         self.assertFalse(COLD_EXCLUSIONS & self.chunks(), COLD_EXCLUSIONS & self.chunks())
         timings = page.evaluate("""() => performance.getEntriesByType('resource').flatMap(entry => {

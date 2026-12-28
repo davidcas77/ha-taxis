@@ -45,6 +45,10 @@ const ROUTES: Route[] = [
   { page: "parameters", tab: "safety" },
   { page: "health" },
   { page: "health", check: "references" },
+  { page: "health", finding: "missing-reference:sensor.gone" },
+  { page: "health", finding: "references:dashboard:a/b c" },
+  { page: "health", part: "integrations" },
+  { page: "health", part: "background" },
   { page: "changes" },
   SETTINGS,
   AI_SETTINGS,
@@ -124,6 +128,7 @@ describe("the home page", () => {
     expect(parseHash("#settings/bogus")).toEqual(SETTINGS);
     expect(parseHash("#area/kitchen/bogus")).toEqual({ page: "areas", sel: { kind: "area", id: "kitchen" }, tab: "overview" });
     expect(parseHash("#health/bogus")).toEqual({ page: "health" });
+    expect(parseHash("#health/finding")).toEqual({ page: "health" });
   });
 });
 

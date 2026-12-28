@@ -5,7 +5,7 @@ the areas on each floor, and every device and entity in them, and lets you
 organise it: rename, move, label and categorise, then apply the changes to Home
 Assistant in one go.
 
-**Overview** opens first: pick up a room's setup there, or see what your rooms can do.
+**Overview** opens first: your rooms, and what needs attention.
 **Rooms** opens the room chooser. **[Automations](#automations)** holds everything about automations. **Devices** and **Entities** open their inventory views.
 **Changes** holds proposals waiting for review. **Tools** contains Areas,
 Organize, Parameters and Health. **Settings** contains editing
@@ -92,8 +92,9 @@ anyone was in the room.
 
 On supervised Taxis, **Settings → AI → Motion and light monitor** lets you opt
 in to checking the last 24 hours for up to one eligible pair about once an hour
-as the **Local Home monitor** runs. Overview shows which pair was checked, the
-coverage and the most recent pattern still in memory. Checks rotate through
+as the **Local Home monitor** runs. **Health → Background checks** shows which pair was
+checked, the coverage and the most recent pattern still in memory; Overview names a
+pattern while the check is on. Checks rotate through
 eligible room pairs. Use the room check when you want a particular pair or the
 seven-day window.
 
@@ -1135,8 +1136,15 @@ does.
 
 ## Rooms: what they can do
 
-**Overview** lists every room with what it already has, what it can have now and
-what needs a check, with a total for the house. No room type is needed.
+**Overview** lists every room on one line, with how many things it already has, how
+many it can have now and how many need a check. Rooms with the most to offer come
+first, and rooms with nothing in all three fold into one line. A floor is named only
+for rooms away from the floor that holds the most. Search by room or floor, or use
+**Continue** to go back to the last room you worked on. No room type is needed.
+
+Beside the rooms, **Needs attention** shows integrations with a problem, the first
+five Health priorities (three on a phone) and any Home Assistant repairs, one line
+each. A priority opens its own finding in Health.
 
 A room page starts with four groups:
 
@@ -1189,8 +1197,9 @@ Records view. On a phone, choose an option from the list to open its details.
 
 For house-wide maintenance, expand **Whole-house guide** at the bottom of Overview.
 It includes the original checklist, explanations of helpers and recipes, house
-modes, and automation ideas. **Tools → Health** opens the full report. Selecting
-a Health priority on Overview opens the report filtered to that check.
+modes, and automation ideas. **Tools → Health** opens the full report, with the
+integrations that have a problem, the background checks and what was checked folded
+above the table. Selecting a priority on Overview opens that finding.
 
 **Guest, away and sleep.** Three manual toggles (`away`, `sleep`, `guest`) that
 the recipes respect. _Away_ stops automatic indoor lights from turning on. _Sleep_

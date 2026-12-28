@@ -1,27 +1,38 @@
 import { ArrowRight, HeartPulse } from "lucide-react";
-import { useMemo } from "react";
-import { HEALTH_CHECK_LABEL } from "../../shared/health.ts";
-import { groupHomeHealth, homeDiagnosisLinks, orderHomeDiagnosis } from "../../shared/home-analysis.ts";
+import { useMemo, type ReactNode } from "react";
+import { groupHomeHealth, orderHomeDiagnosis } from "../../shared/home-analysis.ts";
 import type { Hierarchy } from "../../shared/types.ts";
-import { homeAssistantFindingPath } from "./health-findings.ts";
-import { HealthRepairsPanel, useHealthRepairs } from "./health-repairs.tsx";
+import { healthRowId } from "./health-findings.ts";
+import { useHealthRepairs } from "./health-repairs.tsx";
 import { useHealth } from "./health-provider.tsx";
-import { SeverityBadge } from "./health-severity.tsx";
 import { homeAnalysisStatus, useHomeAnalysis } from "./home-analysis.tsx";
-import { HomeInvestigationCard } from "./home-investigation.tsx";
-import { HomeMotionLightStatus } from "./home-motion-light.tsx";
-import { HomeObserverStatus } from "./home-observer.tsx";
-import { IntegrationIncidentCard } from "./integration-incident.tsx";
-import { homeHealthWithoutIncidentDuplicates, integrationIncidents } from "./integration-incidents.ts";
-import { MissingReferenceReview } from "./missing-reference-review.tsx";
-import { AI_SETTINGS } from "./route.ts";
+import { useHomeInvestigation } from "./home-investigation.tsx";
+import { MOTION_LIGHT_UNREAD, motionLightNews, useHomeMotionLight } from "./home-motion-light.tsx";
+import { observerNews, useHomeObserver } from "./home-observer.tsx";
+import { homeHealthWithoutIncidentDuplicates, integrationIncidents, type IntegrationIncident } from "./integration-incidents.ts";
+import { AI_SETTINGS, toHash } from "./route.ts";
 import type { Route } from "./state.tsx";
-import { Button, Section } from "./ui.tsx";
+import { Button } from "./ui.tsx";
 
+const LINK = "rounded font-medium text-accent hover:underline";
+const count = (n: number, singular: string, plural: string) => `${n.toLocaleString()} ${n === 1 ? singular : plural}`;
+
+// One height for an issue and for its placeholder; on a phone a title has two lines.
+const ROW = "min-h-[30px] max-lg:min-h-12 pointer-coarse:min-h-12";
+
+function affected({ unavailable, unverified }: IntegrationIncident) {
+  if (unavailable.length) return `${count(unavailable.length, "entity", "entities")} unavailable`;
+  return unverified.length ? `${count(unverified.length, "entity", "entities")} unverified` : "impact unverified";
+}
+
+function Line({ children }: { children: ReactNode }) {
+  return <p className="min-w-0 wrap-anywhere text-[13px]">{children}</p>;
+}
+
+// The Overview's problems, one line each; Health has the evidence.
 export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => void }) {
   const { report, loading, error, refresh } = useHealth();
   const repairs = useHealthRepairs();
-  const ingress = typeof window !== "undefined" && window.location.pathname.startsWith("/api/hassio_ingress/");
   const { incidents, missingEntryCount } = useMemo(() => integrationIncidents(h), [h]);
   const healthReadAt = !error && !loading ? report?.readAt : undefined;
   const localIssues = useMemo(
@@ -34,64 +45,156 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
   const analysis = useHomeAnalysis(!reportIsOlder && !error && !loading && localIssues.length >= 2 ? report : null);
   const issues = useMemo(() => orderHomeDiagnosis(localIssues, analysis), [localIssues, analysis]);
   const status = homeAnalysisStatus(analysis, issues !== localIssues);
+  const investigation = useHomeInvestigation(healthReadAt);
+  const plan = investigation?.ok && investigation.available && investigation.mode !== "paused" ? investigation.plan : null;
+  const monitor = observerNews(useHomeObserver());
+  const motionRead = useHomeMotionLight();
+  const motion = motionLightNews(motionRead, h);
+  const news = [
+    { name: "Home investigation", text: plan?.title },
+    { name: "Local Home monitor", text: monitor },
+    { name: "Motion and light monitor", text: motionRead?.ok === false ? null : motion },
+  ];
+  const repairCount = repairs.result?.ok ? repairs.result.total : 0;
   return (
-    <Section
-      id="home-health"
-      title={
-        <span className="inline-flex items-center gap-1.5">
-          <HeartPulse className="size-4 text-accent" aria-hidden /> What needs attention
-        </span>
-      }
-      description={
-        report && (
-          <>
-            Home Assistant read <time dateTime={report.readAt}>{new Date(report.readAt).toLocaleString()}</time>
-          </>
-        )
-      }
-      actions={
+    <section aria-labelledby="home-health" className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="home-health" className="flex items-center gap-1.5 text-base font-semibold">
+          <HeartPulse className="size-4 text-accent" aria-hidden /> Needs attention
+        </h2>
         <Button tone="ghost" onClick={() => go({ page: "health" })}>
           Open Health <ArrowRight className="size-4" aria-hidden />
         </Button>
-      }
-    >
+      </div>
       {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-sm text-warn">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warn">
           {report ? "Showing the last Health report. The latest check failed." : "Health checks could not be read."}
           <Button onClick={() => void refresh()} disabled={loading}>
             Retry Health
           </Button>
         </div>
       )}
-      {!error && (loading || !report) && (
-        <p role="status" className="text-sm text-muted">
-          {report ? "Updating the diagnosis…" : "Reading Health checks…"}
+      {!error && loading && report && (
+        <p role="status" className="sr-only">
+          Updating the diagnosis…
         </p>
       )}
       {reportIsOlder && !error && !loading && (
-        <p role="status" className="text-sm text-warn">
+        <p role="status" className="text-xs text-warn">
           The Health report predates the room inventory. Refresh Health to compare them.
         </p>
       )}
-      {incidents.length > 0 && (
-        <section aria-label="Integration issues" className="grid gap-2">
-          {inventoryIsOlder && (
-            <p className="text-xs text-warn">Integration evidence uses an earlier Home Assistant read. Use Refresh to update the home inventory.</p>
-          )}
-          <IntegrationIncidentCard incident={incidents[0]} h={h} go={go} />
-          {incidents.length > 1 && (
-            <details className="rounded-lg border border-line bg-surface px-3 py-2 text-xs">
-              <summary className="cursor-pointer font-medium">More integration issues ({incidents.length - 1})</summary>
-              <div className="mt-2 grid gap-2">
-                {incidents.slice(1).map((incident) => (
-                  <IntegrationIncidentCard key={incident.entry.id} incident={incident} h={h} go={go} />
-                ))}
-              </div>
-            </details>
-          )}
-        </section>
+      {inventoryIsOlder && incidents.length > 0 && (
+        <p className="text-xs text-warn">Integration evidence uses an earlier Home Assistant read. Use Refresh to update the home inventory.</p>
       )}
-      <HomeInvestigationCard go={go} healthReadAt={healthReadAt} />
+      {incidents.length > 0 && (
+        <details aria-label="Integrations with a problem" className="min-w-0 rounded-md bg-warn-soft px-2 py-1.5">
+          <summary className="cursor-pointer rounded text-[13px] font-medium wrap-anywhere">
+            {incidents.length === 1 ? `${incidents[0].entry.title} has a problem` : `${incidents.length} integrations have a problem`}
+          </summary>
+          <ul className="mt-1 grid gap-0.5 text-xs">
+            {incidents.map((incident) => (
+              <li key={incident.entry.id} className="wrap-anywhere">
+                <strong className="font-medium">{incident.entry.title}</strong> · {affected(incident)}
+              </li>
+            ))}
+          </ul>
+          <a href={toHash({ page: "health", part: "integrations" })} className={`${LINK} mt-1 inline-block text-xs`}>
+            Details in Health
+          </a>
+        </details>
+      )}
+      {/* The room the first report will take, so nothing below moves when it arrives. */}
+      {!report && !error && (
+        <>
+          <ol aria-hidden className="divide-y divide-line">
+            {[0, 1, 2, 3, 4].map((index) => (
+              <li key={index} className={index >= 3 ? "max-lg:hidden" : undefined}>
+                <span className={`flex items-center px-1 ${ROW}`}>
+                  <span className="block h-3 w-48 rounded bg-sunken" />
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p role="status" className="text-xs text-muted">
+            Reading Health checks…
+          </p>
+        </>
+      )}
+      {issues.length > 0 && (
+        <ol className="divide-y divide-line">
+          {issues.slice(0, 5).map((issue, index) => {
+            const row = healthRowId(report?.findings ?? [], issue);
+            return (
+              <li key={issue.id} className={index >= 3 ? "max-lg:hidden" : undefined}>
+                <a
+                  href={toHash(row ? { page: "health", finding: row } : { page: "health", check: issue.check })}
+                  className={`flex items-center gap-2 rounded px-1 py-1 text-[13px] hover:bg-sunken ${ROW}`}
+                >
+                  <span aria-hidden className={`size-2 shrink-0 rounded-full ${issue.severity === "error" ? "bg-danger" : "bg-warn"}`} />
+                  <span className="sr-only">{issue.severity === "error" ? "Error:" : "Warning:"}</span>
+                  <span title={issue.title} className="min-w-0 wrap-anywhere max-lg:line-clamp-2 lg:truncate">
+                    {issue.title}
+                  </span>
+                </a>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {issues.length > 3 && (
+        <a href={toHash({ page: "health" })} className={`${LINK} w-fit text-xs lg:hidden`}>
+          {issues.length - 3} more in Health
+        </a>
+      )}
+      {issues.length > 5 && (
+        <a href={toHash({ page: "health" })} className={`${LINK} w-fit text-xs max-lg:hidden`}>
+          {issues.length - 5} more in Health
+        </a>
+      )}
+      {report && issues.length === 0 && incidents.length === 0 && (
+        <Line>
+          {report.notes.length || error || reportIsOlder || integrationCoverageMissing
+            ? "No priority issues in the available Taxis checks. Some evidence is missing or out of date."
+            : "No priority issues found in the Taxis checks that ran."}
+        </Line>
+      )}
+      {repairs.result === null && (
+        <p aria-hidden className="text-[13px]">
+          &nbsp;
+        </p>
+      )}
+      {repairCount > 0 && (
+        <Line>
+          <a href={toHash({ page: "health" })} className={LINK}>
+            {count(repairCount, "Home Assistant repair", "Home Assistant repairs")}
+          </a>
+        </Line>
+      )}
+      {repairs.result?.ok === false && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          Home Assistant Repairs could not be read.
+          <Button tone="ghost" onClick={() => void repairs.refresh()} disabled={repairs.loading}>
+            Retry Home Assistant Repairs
+          </Button>
+        </div>
+      )}
+      {news.map(
+        ({ name, text }) =>
+          text && (
+            <Line key={name}>
+              <a href={toHash({ page: "health", part: "background" })} className={LINK}>
+                {name}
+              </a>{" "}
+              · {text}
+            </Line>
+          ),
+      )}
+      {motion === MOTION_LIGHT_UNREAD && (
+        <p role="status" className="text-xs text-warn">
+          {motion}
+        </p>
+      )}
       {status && (
         <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <span>{status}</span>
@@ -108,172 +211,6 @@ export function HomeDiagnosis({ h, go }: { h: Hierarchy; go: (route: Route) => v
           )}
         </div>
       )}
-      {report && issues.length === 0 && incidents.length === 0 && (
-        <p className="rounded-lg border border-line bg-surface px-4 py-3 text-sm">
-          {report.notes.length || error || reportIsOlder || integrationCoverageMissing
-            ? "No priority issues in the available Taxis checks. Some evidence is missing or out of date."
-            : "No priority issues found in the Taxis checks that ran."}
-        </p>
-      )}
-      {issues.length > 0 && (
-        <ol className="grid gap-3 lg:grid-cols-3">
-          {issues.slice(0, 3).map((issue) => {
-            const subjects = [...new Set(issue.findings.flatMap(({ item }) => (item ? [item.name] : [])))];
-            const links = homeDiagnosisLinks(h, issue);
-            const automation = issue.findings.find(
-              ({ item }) => item?.kind === "automation" && item.entityId && Object.hasOwn(h.entities, item.entityId),
-            )?.item;
-            const helper = issue.check === "groups" ? links.helpers.find((id) => issue.findings.some(({ entity }) => entity === id)) : null;
-            const missing = issue.missingEntity;
-            return (
-              <li key={issue.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-surface p-3 sm:p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <SeverityBadge severity={issue.severity} />
-                  <span className="text-xs text-muted">{HEALTH_CHECK_LABEL[issue.check]}</span>
-                </div>
-                <h3 className="wrap-anywhere text-sm font-semibold">{issue.title}</h3>
-                {!issue.missingEntity && subjects.length > 0 && (
-                  <p className="wrap-anywhere text-xs text-muted">
-                    {subjects.slice(0, 2).join(" · ")}
-                    {subjects.length > 2 && ` · +${subjects.length - 2} more`}
-                  </p>
-                )}
-                <p className="wrap-anywhere text-sm">{issue.next}</p>
-                <details className="min-w-0 text-xs">
-                  <summary className="cursor-pointer rounded text-accent">Show evidence</summary>
-                  {issue.missingEntity && <code className="mt-2 block wrap-anywhere text-muted">{issue.missingEntity}</code>}
-                  <ul className="mt-2 grid gap-2">
-                    {issue.findings.map((finding) => {
-                      const item = finding.item;
-                      const path = ingress && item ? homeAssistantFindingPath(item) : null;
-                      return (
-                        <li key={finding.id} className="wrap-anywhere border-l border-line pl-2">
-                          {path && item ? (
-                            <a className="mb-1 block font-medium text-accent hover:underline" href={path} target="_blank" rel="noreferrer">
-                              {item.name}
-                            </a>
-                          ) : item?.entityId && Object.hasOwn(h.entities, item.entityId) && item.kind === "automation" ? (
-                            <button
-                              type="button"
-                              onClick={() => go({ page: "organize", type: "automations", id: item.entityId })}
-                              className="mb-1 block text-left font-medium text-accent hover:underline"
-                            >
-                              {item.name}
-                            </button>
-                          ) : (
-                            item && <span className="mb-1 block font-medium">{item.name}</span>
-                          )}
-                          {finding.detail || finding.title}
-                        </li>
-                      );
-                    })}
-                    {links.areas.length > 0 && (
-                      <li className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-muted">Rooms</span>
-                        {links.areas.slice(0, 5).map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            className="wrap-anywhere text-left font-medium text-accent hover:underline"
-                            onClick={() => go({ page: "guide", areaId: id })}
-                          >
-                            {h.areas[id].name}
-                          </button>
-                        ))}
-                        {links.areas.length > 5 && <span className="text-muted">+{links.areas.length - 5} more</span>}
-                      </li>
-                    )}
-                    {links.helpers.length > 0 && (
-                      <li className="flex flex-wrap items-baseline gap-2">
-                        <span className="text-muted">Affected helpers</span>
-                        {links.helpers.slice(0, 5).map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            className="wrap-anywhere text-left font-medium text-accent hover:underline"
-                            onClick={() => go({ page: "organize", type: "helpers", id })}
-                          >
-                            {h.entities[id].name}
-                          </button>
-                        ))}
-                        {links.helpers.length > 5 && <span className="text-muted">+{links.helpers.length - 5} more</span>}
-                      </li>
-                    )}
-                  </ul>
-                </details>
-                {missing && issue.findings.length > 1 && issue.findings.some(({ referenceReview }) => referenceReview?.[missing]) && (
-                  <MissingReferenceReview
-                    h={h}
-                    id={missing}
-                    findings={report?.findings ?? issue.findings}
-                    evidence={{ reportRead: report?.readAt ?? null, checking: loading || Boolean(error) }}
-                    go={go}
-                  />
-                )}
-                <div className="mt-auto flex flex-wrap items-center gap-1 pt-1">
-                  {automation && (
-                    <Button onClick={() => go({ page: "organize", type: "automations", id: automation.entityId })}>
-                      Review automation <ArrowRight className="size-4" aria-hidden />
-                    </Button>
-                  )}
-                  {helper && !automation && (
-                    <Button onClick={() => go({ page: "organize", type: "helpers", id: helper })}>
-                      Review helper <ArrowRight className="size-4" aria-hidden />
-                    </Button>
-                  )}
-                  <Button tone={automation || helper ? "ghost" : "plain"} onClick={() => go({ page: "health", check: issue.check })}>
-                    {automation || helper ? "Open in Health" : issue.missingEntity ? "Review missing reference" : "Review finding"}
-                    {!automation && !helper && <ArrowRight className="size-4" aria-hidden />}
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      <HomeObserverStatus go={go} />
-      <HomeMotionLightStatus h={h} go={go} />
-      <HealthRepairsPanel result={repairs.result} loading={repairs.loading} />
-      {repairs.result?.ok === false && (
-        <div>
-          <Button tone="ghost" onClick={() => void repairs.refresh()} disabled={repairs.loading}>
-            Retry Home Assistant Repairs
-          </Button>
-        </div>
-      )}
-      {report && (
-        <details className="rounded-lg border border-line bg-surface px-3 py-2 text-xs">
-          <summary className="cursor-pointer font-medium">
-            Health coverage
-            {(report.notes.length > 0 || integrationCoverageMissing) && <span className="ml-2 text-warn">Some evidence could not be checked</span>}
-          </summary>
-          <div className="mt-2 grid gap-2 text-muted">
-            <p>
-              Scan included {report.checked.entities.toLocaleString()} entity records, {report.checked.automations.toLocaleString()} automations,{" "}
-              {report.checked.scripts.toLocaleString()} scripts, {report.checked.scenes.toLocaleString()} scenes and{" "}
-              {report.checked.dashboards.toLocaleString()} dashboards.
-            </p>
-            {integrationCoverageMissing && (
-              <p>
-                {Object.keys(h.configEntries).length === 0
-                  ? "Home Assistant returned no integration status entries."
-                  : `Home Assistant did not provide status for ${missingEntryCount} linked integration ${missingEntryCount === 1 ? "entry" : "entries"}.`}
-              </p>
-            )}
-            {report.notes.length > 0 && (
-              <ul className="list-disc space-y-1 pl-4">
-                {report.notes.map((note) => (
-                  <li key={note}>{note}</li>
-                ))}
-              </ul>
-            )}
-            <p>This scan checks configuration and reporting state. Run decisions require Home Assistant trace evidence.</p>
-            <Button className="justify-self-start" onClick={() => void refresh()} disabled={loading}>
-              Refresh Health
-            </Button>
-          </div>
-        </details>
-      )}
-    </Section>
+    </section>
   );
 }
