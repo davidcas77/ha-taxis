@@ -78,6 +78,7 @@ describe("read-only guard", () => {
       ["trace/list", automation],
       ["trace/get", { ...automation, run_id: "a".repeat(32) }],
       ["neonplan3d/building/get", { plan: "main" }],
+      ["config/entity_registry/get_entries", { entity_ids: ["cover.study_blind"] }],
     ]);
     for (const t of READ_COMMANDS) expect(() => assertReadCommand(t, restrictedReads.get(t) ?? {}), t).not.toThrow();
     for (const t of ["call_service", "config/area_registry/create", "config/entity_registry/update", "config/device_registry/remove_config_entry"]) {
@@ -122,6 +123,9 @@ describe("read-only guard", () => {
       { entity_ids: ["sensor"] },
       { entity_ids: [`sensor.${"a".repeat(249)}`] },
       { entity_ids: [null] },
+      { entity_ids: ["lock.front"] },
+      { entity_ids: ["cover.a", "light.a"] },
+      { entity_ids: [1] },
       { entity_ids: ["sensor.a", , "sensor.b"] },
     ])
       expect(read(payload), JSON.stringify(payload).slice(0, 80)).toThrow(/Refusing to read entity registry entries/);

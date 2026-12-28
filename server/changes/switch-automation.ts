@@ -1,3 +1,4 @@
+import { isDraftId } from "../../shared/automation-drafts.ts";
 import { READS, type FreshRead } from "../ha/registry.ts";
 import { SlowService, type HaSocket } from "../ha/socket.ts";
 
@@ -31,6 +32,9 @@ const ATTEMPTS = 10;
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function switchAutomation(io: SwitchIO, key: string, name: string, on: boolean): Promise<Switched> {
+  // On goes through Changes only, so that the draft is checked against the house.
+  if (on && isDraftId(key))
+    return { ok: false, wrote: false, state: "unknown", message: `“${name}” was made from a description. Switch it on under Automations, Describe.` };
   const want = on ? "on" : "off";
   const sleep = io.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let entityId = "";

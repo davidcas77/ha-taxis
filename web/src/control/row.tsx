@@ -4,7 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { intentsFor, type ControlIntent } from "../../../shared/control.ts";
 import type { PanelControl } from "../../../shared/panel.ts";
 import { useNow, usePanel, useStates, useStatus } from "./hooks.ts";
-import { lastRan, modeText, num, stateText, temperatureText, unavailable, withRoom, words } from "./model.ts";
+import { isDraftEntity, lastRan, modeText, num, stateText, temperatureText, unavailable, withRoom, words } from "./model.ts";
 import { Press, Slider, Stepper, Switch } from "./parts.tsx";
 import { Star } from "./star.tsx";
 
@@ -47,7 +47,7 @@ export const ControlRow = memo(function ControlRow({
   roomShown?: boolean;
   star?: boolean;
 }) {
-  const { act } = usePanel();
+  const { act, h } = usePanel();
   const { entityId: id, name, domain, deviceClass } = control;
   const state = useStates([id])(id);
   const loaded = useStatus().loaded;
@@ -92,7 +92,9 @@ export const ControlRow = memo(function ControlRow({
   if (!off && domain === "climate") summary = typeof a.hvac_action === "string" ? words(a.hvac_action) : modeText(s);
   if (!off && domain === "media_player" && playing) summary = `${words(s)}: ${playing}${typeof a.media_artist === "string" ? `, ${a.media_artist}` : ""}`;
 
-  const hasSwitch = ["light", "switch", "input_boolean", "humidifier", "fan", "automation", "media_player"].includes(domain);
+  // Made from a description: switched on only through Changes, so Off is all it gets here.
+  const draft = isDraftEntity(h, id);
+  const hasSwitch = !draft && ["light", "switch", "input_boolean", "humidifier", "fan", "automation", "media_player"].includes(domain);
   return (
     <li className={`flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-3 ${off && loaded ? "opacity-60" : ""}`}>
       <div className="flex min-w-0 items-center gap-2">
@@ -108,6 +110,11 @@ export const ControlRow = memo(function ControlRow({
             disabled={disabled || !(can("on") || can("off"))}
             onToggle={() => void send((domain === "media_player" ? mediaOn : s === "on") ? "off" : "on")}
           />
+        )}
+        {draft && (
+          <Press aria-label={`Switch off ${full}`} disabled={!loaded} onClick={() => void send("off")}>
+            Off
+          </Press>
         )}
         {(domain === "lock" || domain === "valve") && !off && (
           <Press

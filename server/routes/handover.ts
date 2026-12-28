@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 
+import { isDraftId } from "../../shared/automation-drafts.ts";
 import { handoverKey, handoverRows, searchTargets, type HandoverActionResponse, type HandoverResponse, type HandoverRow } from "../../shared/handover.ts";
 import { goLive, handBack, type HandoverIO, type HandoverResult } from "../changes/handover.ts";
 import type { AppContext } from "../context.ts";
@@ -26,7 +27,7 @@ function readBody(input: unknown): Body | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const b = input as Record<string, unknown>;
   const keys = Object.keys(b).sort().join();
-  if (typeof b.automationId !== "string" || !/^taxis_(?!buttons_)[A-Za-z0-9_-]{1,249}$/.test(b.automationId)) return null;
+  if (typeof b.automationId !== "string" || !/^taxis_(?!buttons_)[A-Za-z0-9_-]{1,249}$/.test(b.automationId) || isDraftId(b.automationId)) return null;
   if (b.action === "hand-back") return keys === "action,automationId" ? { action: "hand-back", automationId: b.automationId } : null;
   if (b.action !== "go-live" || keys !== "action,automationId,standDown,token") return null;
   const { standDown, token } = b;

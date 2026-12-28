@@ -1,3 +1,4 @@
+import { draftShapeError, isDraftId, type AutomationDraft } from "./automation-drafts.ts";
 import {
   BLUEPRINT_PATH_RE,
   SCRIPT_BLUEPRINTS,
@@ -114,6 +115,8 @@ export const FIELDS: Record<ChangeKind, Record<string, Check>> = {
     alias: str(),
     use_blueprint: useBlueprint,
     button_map: validButtonMap,
+    // draftShapeError says what is wrong with it, in validateAutomation.
+    draft: (v) => typeof v === "object" && v !== null,
   },
   script: {
     script_id: (v) => typeof v === "string" && (SCRIPT_IDS.includes(v) || /^taxis_space_s[0-9a-f]{16}_(announce|goodbye)$/.test(v)),
@@ -181,6 +184,7 @@ export function validateInput(input: ChangeInput): string | null {
   if (input.op === "update" && Object.keys(fields).length === 0) return "Nothing to change.";
   if (input.kind === "helper") return validateHelper(input.op, fields, input.space);
   if (input.kind === "blueprint") return validateBlueprint(fields);
+  if (input.kind === "automation" && "draft" in fields && input.space) return "An automation made from a description belongs to no Space.";
   if (input.kind === "automation") return validateAutomation(fields);
   if (input.kind === "script") return validateScript(fields, input.space);
   return null;
@@ -200,6 +204,15 @@ function validateBlueprint(fields: Record<string, unknown>): string | null {
 // An automation change is one recipe for one area (or, for a house recipe, for the
 // house): its id says which, and it can only use that recipe's blueprint.
 function validateAutomation(fields: Record<string, unknown>): string | null {
+  if ("draft" in fields) {
+    if (Object.keys(fields).some((k) => !["automation_id", "alias", "draft"].includes(k)))
+      return "An automation made from a description has only its id, alias and draft.";
+    if (!isDraftId(fields.automation_id)) return "That isn't the id of an automation made from a description.";
+    const bad = draftShapeError(fields.draft);
+    if (bad) return bad;
+    return fields.alias === (fields.draft as AutomationDraft).alias ? null : "The alias has to be the draft's name.";
+  }
+  if (isDraftId(fields.automation_id)) return "That id belongs to an automation made from a description.";
   if ("button_map" in fields) {
     if (!BUTTON_AUTOMATION_ID.test(String(fields.automation_id)) || typeof fields.alias !== "string" || !validButtonMap(fields.button_map))
       return "A button mapping needs its managed automation id, alias and complete map.";
@@ -690,7 +703,7 @@ function planRecipePart(existing: Change[], input: ChangeInput, h: Hierarchy): M
   const kind = input.kind as "blueprint" | "automation" | "script";
   const key = String(kind === "blueprint" ? fields.path : kind === "script" ? fields.script_id : fields.automation_id);
   // A house recipe belongs to no area.
-  if (kind === "automation" && !fields.button_map && !isHouseRecipe(fields.recipe)) {
+  if (kind === "automation" && !fields.button_map && !fields.draft && !isHouseRecipe(fields.recipe)) {
     if (!h.areas[String(fields.area_id)] && !existing.some((c) => c.kind === "area" && c.op === "create" && c.targetId === fields.area_id))
       return none("That area isn't in Home Assistant any more.");
   }

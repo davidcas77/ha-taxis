@@ -30,7 +30,7 @@ export function changeRoutes(ctx: AppContext): Hono {
 
   // Capture the actual stored config on the server, not a client-provided baseline.
   const configBaseline = async (input: ChangeInput): Promise<unknown> => {
-    if ((input.kind !== "automation" && input.kind !== "script") || input.fields?.button_map) return undefined;
+    if ((input.kind !== "automation" && input.kind !== "script") || input.fields?.button_map || input.fields?.draft) return undefined;
     if (!ctx.rest) throw new Error(ctx.notConfigured);
     const id = String(input.kind === "automation" ? input.fields?.automation_id : input.fields?.script_id);
     return ctx.rest.get(input.kind, id);

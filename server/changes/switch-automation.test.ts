@@ -62,3 +62,25 @@ describe("switchAutomation", () => {
     expect(await switchAutomation(t.io, "17", "A", true)).toMatchObject({ ok: false, message: expect.stringContaining("refused") });
   });
 });
+
+describe("switchAutomation and a draft", () => {
+  const id = "taxis_draft_0123456789abcdef";
+
+  it("reads and calls nothing to switch one on", async () => {
+    const t = fake("off");
+    const readFresh = vi.fn(t.io.readFresh);
+    expect(await switchAutomation({ ...t.io, readFresh }, id, "A", true)).toMatchObject({
+      ok: false,
+      wrote: false,
+      message: expect.stringContaining("Describe"),
+    });
+    expect(readFresh).not.toHaveBeenCalled();
+    expect(t.act).not.toHaveBeenCalled();
+  });
+
+  it("switches one off", async () => {
+    const t = fake("on");
+    const readFresh = async () => ({ states: [{ entity_id: "automation.a", state: t.state, attributes: { id } }] }) as unknown as RawRegistry;
+    expect(await switchAutomation({ ...t.io, readFresh }, id, "A", false)).toMatchObject({ ok: true, state: "off" });
+  });
+});

@@ -6,7 +6,7 @@ import type { Panel, PanelControl, PanelRoom } from "../../../shared/panel.ts";
 import { useStoredFlag } from "../storage.ts";
 import { moveFavourite, removeFavourite } from "./favourites-store.ts";
 import { favourites, usePanel, useStates, useStatus } from "./hooks.ts";
-import { allControls, dimmable, dotted, lampStrength, num, stateText, temperatureText, unavailable, withRoom } from "./model.ts";
+import { allControls, dimmable, dotted, isDraftEntity, lampStrength, num, stateText, temperatureText, unavailable, withRoom } from "./model.ts";
 
 const TOGGLES = new Set(["light", "switch", "input_boolean", "fan", "humidifier", "automation"]);
 const RUNS = new Set(["scene", "script", "input_button"]);
@@ -26,8 +26,8 @@ function action(domain: string, state: string): [ControlIntent, string] | null {
 
 const tileClass = "panel-card flex min-h-14 w-full min-w-0 items-center gap-2 rounded-xl border border-line px-3 py-1.5 text-left";
 
-const Tile = memo(function Tile({ control, room }: { control: PanelControl; room?: PanelRoom }) {
-  const { act } = usePanel();
+export const Tile = memo(function Tile({ control, room }: { control: PanelControl; room?: PanelRoom }) {
+  const { act, h } = usePanel();
   const { entityId: id, domain, deviceClass, name } = control;
   const state = useStates([id])(id);
   const loaded = useStatus().loaded;
@@ -39,7 +39,8 @@ const Tile = memo(function Tile({ control, room }: { control: PanelControl; room
   const full = room ? withRoom(room.name, name) : name;
   const lit = domain === "light" && state?.s === "on";
   const strength = lampStrength(lit ? 1 : 0, dimmable(state) && num(state?.a.brightness) !== null ? Math.round(num(state!.a.brightness)! / 2.55) : 100);
-  const todo = action(domain, state?.s ?? "");
+  // A draft is switched on only through Changes: its tile has nothing to press until it is on.
+  const todo = isDraftEntity(h, id) && state?.s !== "on" ? null : action(domain, state?.s ?? "");
   const current = num(state?.a.current_temperature);
   const said = !loaded
     ? "Loading"

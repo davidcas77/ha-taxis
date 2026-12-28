@@ -50,7 +50,8 @@ export function DirectPreviewDialog({
                     <code className="break-all">{change.targetId}</code>
                   )}
                 </h3>
-                <ChangeDetails change={change} hierarchy={hierarchy} />
+                {/* Nothing here is waiting in Changes, so what else a draft starts isn't asked. */}
+                <ChangeDetails change={change} hierarchy={hierarchy} draftCheck={null} />
               </article>
             ))
           )}

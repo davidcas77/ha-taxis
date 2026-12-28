@@ -9,6 +9,7 @@ import {
   type ControlRequest,
   type ControlResponse,
 } from "../../shared/control.ts";
+import { isDraftId } from "../../shared/automation-drafts.ts";
 import type { AppContext } from "../context.ts";
 import type { Read } from "../ha/reader.ts";
 import { SlowService, Unreachable } from "../ha/socket.ts";
@@ -18,7 +19,8 @@ import { SlowService, Unreachable } from "../ha/socket.ts";
 // Someone pressed a control. The intent is turned into a service call from the
 // server's own read of each entity (shared/control.ts). No Apply lock and no wait
 // for a full read: the last one will do, however old, and only when it refuses is
-// a fresh one made. Opening a cover is the exception (see below). The read cache is kept; the live stream shows states.
+// a fresh one made. Opening a cover and switching an automation on are the
+// exceptions (see below). The read cache is kept; the live stream shows states.
 
 const MAX_ENTITIES = 500;
 const MAX_IN_FLIGHT = 20;
@@ -90,12 +92,19 @@ export function controlRoutes(ctx: AppContext): Hono {
       // Opening a cover asks first only if it is a garage, gate or door, so that
       // is never judged from an old read: at most the cache's age, or none.
       const opensCover = (body.intent === "open" || body.intent === "position") && body.entityIds.some((id) => id.startsWith("cover."));
-      const recent = opensCover ? await reader.read(false) : null;
+      // An automation made from a description is switched on only through Changes
+      // (docs/design/automation-drafts.md), so one installed a moment ago must
+      // count: switching any automation on is judged from a read made now.
+      const startsAutomation = body.intent === "on" && body.entityIds.some((id) => id.startsWith("automation."));
+      const recent = opensCover || startsAutomation ? await reader.read(startsAutomation) : null;
       const known = recent ? recent.read : reader.lastRead();
       let made = known && planWith(known);
       // Nothing read yet, or an earlier read says no: look once, then decide.
       if (!made || (!made.plan.ok && recent?.cached !== false)) made = planWith((await reader.read(true)).read);
       const { entities, plan, live } = made;
+      // By the automation's own config id: its entity id can be anything.
+      if (startsAutomation && body.entityIds.some((id) => Object.hasOwn(live, id) && isDraftId(live[id].automationId)))
+        return no("One of these was made from a description. Switch it on under Automations, Describe.", 400);
       if (!plan.ok) return no(plan.error, 400);
       if (!body.confirmed && body.entityIds.some((id) => needsConfirm(body.intent, entities[id], body.value)))
         return no("This unlocks or opens something. Confirm to go ahead.", 409, true);

@@ -331,3 +331,27 @@ describe("automationControls", () => {
     expect(automationControls(home({ button }))).toEqual({});
   });
 });
+
+describe("handoverRows and a draft", () => {
+  const DRAFT = "taxis_draft_0123456789abcdef";
+  const drives = (target: string) => ({ alias: "Evening", trigger: [on("binary_sensor.study_motion")], action: [call("light.turn_on", target)] });
+  const warned = (input: ReturnType<typeof home>, related?: Record<string, string[]>) =>
+    rowsFor(input, [], related)[0].warnings.filter((w) => w.includes("made from a description"));
+
+  it("gives a draft no row and no place among the others, readable or not", () => {
+    for (const config of [drives("light.study_strip"), null]) {
+      const rows = rowsFor(home({ ...mine, [DRAFT]: config }));
+      expect(rows.map((r) => r.automationId)).toEqual([TAXIS]);
+      expect(rows[0].others.map((o) => o.entityId)).not.toContain(`automation.${DRAFT}`);
+    }
+  });
+
+  it("warns about a switched-on one on the same lights, and no other", () => {
+    expect(warned(home({ ...mine, [DRAFT]: drives("light.study_strip") }))).toHaveLength(1);
+    expect(warned(home({ ...mine, [DRAFT]: drives("light.study_strip") }, { [`automation.${DRAFT}`]: "off" }))).toEqual([]);
+    expect(warned(home({ ...mine, [DRAFT]: drives("light.hall") }))).toEqual([]);
+    const unreadable = home({ ...mine, [DRAFT]: null });
+    expect(searchTargets(unreadable)).toContain("light.study_strip");
+    expect(warned(unreadable, { "light.study_strip": [`automation.${DRAFT}`] })).toHaveLength(1);
+  });
+});

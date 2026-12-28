@@ -1,4 +1,23 @@
+import { draftShapeError, draftWords, type AutomationDraft } from "./automation-drafts.ts";
 import type { Change } from "./types.ts";
+
+export type DraftDescription = { title: string; sections: { label: string; lines: string[] }[] };
+
+// A change to an automation made from a description, in words; null for any
+// other. A new one says what it does, an update only switches it.
+export function draftDescription(change: Change, nameOf: (entityId: string) => string, setAs?: (entityId: string) => string | null): DraftDescription | null {
+  if (change.after.draft === undefined) return null;
+  if (draftShapeError(change.after.draft)) return { title: "An automation draft Taxis can't read", sections: [] };
+  const draft = change.after.draft as AutomationDraft;
+  if (draft.expected !== null) return { title: `Turn ${draft.enabled ? "on" : "off"} “${draft.alias}”`, sections: [] };
+  const words = draftWords(draft, nameOf, setAs);
+  const sections = [
+    { label: "When", lines: words.when },
+    { label: "Only if", lines: words.onlyIf },
+    { label: "Then", lines: words.then },
+  ];
+  return { title: `Install automation “${draft.alias}”, switched off`, sections: sections.filter((s) => s.lines.length) };
+}
 
 export type ChangeField = { path: string[]; beforeKnown: boolean; before: unknown; after: unknown; added?: unknown[]; removed?: unknown[] };
 
@@ -6,6 +25,8 @@ const record = (value: unknown): value is Record<string, unknown> => value !== n
 
 // Only enumerate proposed fields. A missing baseline is not an empty value.
 export function changeFields(change: Change): ChangeField[] {
+  // Shown in words instead (draftDescription).
+  if (change.after.draft !== undefined) return [];
   const rows: ChangeField[] = [];
   const walk = (after: unknown, before: unknown, known: boolean, path: string[]) => {
     if (record(after) && Object.keys(after).length > 0) {

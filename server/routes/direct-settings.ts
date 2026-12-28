@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { ChangeInput, ApplyResponse } from "../../shared/types.ts";
 import { sameValue } from "../../shared/changes.ts";
+import { isDraftId } from "../../shared/automation-drafts.ts";
 import { resolveSpaces, spaceIds } from "../../shared/spaces.ts";
 import { areaThermostats, canonicalLightGroups } from "../../shared/recipes.ts";
 import type { InventorySettings } from "../../shared/inventory.ts";
@@ -61,7 +62,7 @@ export function directSettingsRoutes(ctx: AppContext): Hono {
       // absence: don't silently promise that it cannot be affected.
       const unreadable = read.raw.states.find((state) => {
         const id = String((state.attributes as { id?: unknown } | undefined)?.id ?? "");
-        return state.entity_id.startsWith("automation.") && id.startsWith("taxis_") && !installed.automations[id];
+        return state.entity_id.startsWith("automation.") && id.startsWith("taxis_") && !isDraftId(id) && !installed.automations[id];
       });
       if (unreadable)
         return c.json({ ok: false, error: `A Taxis automation's stored configuration could not be read. Review it before changing this setting.` }, 409);
@@ -83,7 +84,7 @@ export function directSettingsRoutes(ctx: AppContext): Hono {
       if ("error" in effects) return c.json({ ok: false, error: effects.error }, 409);
       const configs = new Map<number, unknown>();
       for (const [index, input] of effects.inputs.entries()) {
-        if ((input.kind === "automation" || input.kind === "script") && !input.fields?.button_map) {
+        if ((input.kind === "automation" || input.kind === "script") && !input.fields?.button_map && !input.fields?.draft) {
           const id = String(input.kind === "automation" ? input.fields?.automation_id : input.fields?.script_id);
           const config = await ctx.rest.get(input.kind, id);
           const prior = input.kind === "automation" ? installed.automations[id] : installed.scripts[id];

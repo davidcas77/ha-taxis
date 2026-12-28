@@ -1,3 +1,4 @@
+import { isDraftId } from "../../shared/automation-drafts.ts";
 import {
   SCRIPT_IDS,
   blueprintByPath,
@@ -21,6 +22,7 @@ import { searchRelated } from "../references/find.ts";
 import { rewrite } from "../references/rewrite.ts";
 import { mapLimit } from "../references/snapshot.ts";
 import { applyButtonChanges } from "../buttons/apply.ts";
+import { applyDraftChanges, type DraftSettings } from "./automation-drafts.ts";
 import type { Outcome } from "./apply.ts";
 
 // Applying a recipe: its blueprint, and its automation (or the announce script).
@@ -58,6 +60,9 @@ export type RecipeIO = {
   // which an automation's inputs may still carry.
   renamed?: ReadonlyMap<string, string>;
   realIds?: ReadonlyMap<string, string>;
+  // For the checks on an automation made from a description: they say which
+  // entities are Taxis's own. Without them those changes are refused.
+  settings?: DraftSettings;
   // Waiting for Home Assistant to catch up; tests make it instant.
   sleep?: (ms: number) => Promise<void>;
 };
@@ -185,7 +190,7 @@ const sameConfig = (a: HaConfig | null, b: HaConfig): boolean => {
 
 export const applyAutomationChanges = async (all: Change[], io: RecipeIO): Promise<Outcome[]> => [
   ...(await applyConfigChanges(
-    all.filter((c) => !c.after.button_map),
+    all.filter((c) => !c.after.button_map && !c.after.draft),
     io,
     "automation",
   )),
@@ -193,6 +198,8 @@ export const applyAutomationChanges = async (all: Change[], io: RecipeIO): Promi
     all.filter((c) => c.kind === "automation" && !!c.after.button_map),
     io,
   )),
+  // Last: its loop check counts what the two above wrote.
+  ...(await applyDraftChanges(all, io)),
 ];
 export const applyScriptChanges = (all: Change[], io: RecipeIO): Promise<Outcome[]> => applyConfigChanges(all, io, "script");
 
@@ -351,8 +358,11 @@ async function applyConfigChanges(all: Change[], io: RecipeIO, kind: "automation
 // ---------------------------------------------------------------------------
 
 // Taxis's own automations carry its id.
-const isTaxisAutomation = (s: RawRegistry["states"][number]) =>
-  s.entity_id.startsWith("automation.") && String((s.attributes as { id?: unknown } | undefined)?.id ?? "").startsWith("taxis_");
+// A draft is not one: it is among the other controllers of a light or thermostat.
+const isTaxisAutomation = (s: RawRegistry["states"][number]) => {
+  const id = String((s.attributes as { id?: unknown } | undefined)?.id ?? "");
+  return s.entity_id.startsWith("automation.") && id.startsWith("taxis_") && !isDraftId(id);
+};
 
 // What a stored config says of the blueprint it uses.
 export function installedOf(config: HaConfig): InstalledAutomation {

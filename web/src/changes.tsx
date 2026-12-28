@@ -1,6 +1,7 @@
 import { CheckCircle2, CircleAlert, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { draftDescription } from "../../shared/change-description.ts";
 import { closureFor, renameGate } from "../../shared/apply-plan.ts";
 import { describePeriods } from "../../shared/periods.ts";
 import { validButtonMap } from "../../shared/buttons.ts";
@@ -11,6 +12,8 @@ import { api } from "./api.ts";
 import { SCOPE_NAMES } from "./editors.tsx";
 import { useTaxis } from "./state.tsx";
 import { ChangeDetails } from "./change-description.tsx";
+import { draftsApplied } from "./describe-data.ts";
+import { hasDraft, useDraftChecks } from "./draft-checks.ts";
 import { Badge, Button, Card, ConfirmAction, ConfirmPanel, EmptyState, Page, PageHeader } from "./ui.tsx";
 
 // The list of changes, in words, and Apply.
@@ -93,6 +96,8 @@ function helperTitle(h: Hierarchy, c: Change): string {
 }
 
 function recipeTitle(h: Hierarchy, c: Change): string {
+  const draft = draftDescription(c, (id) => h.entities[id]?.name ?? id);
+  if (draft) return draft.title;
   if (validButtonMap(c.after.button_map))
     return `${c.op === "create" ? "Create" : "Update"} button automation for ${h.entities[c.after.button_map.output]?.name ?? c.after.button_map.output} · ${c.after.button_map.bindings.length} assignments`;
   if (c.kind === "blueprint") return `${c.op === "create" ? "Write" : "Update"} blueprint ${c.targetId}`;
@@ -195,7 +200,7 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
   const readOnly = generalLoaded && !directEditingAvailable;
   const hasRename = changes.some((c) => c.kind === "entity" && c.after.new_entity_id !== undefined);
   const hasHelper = changes.some((c) => c.kind === "helper");
-  const hasRecipe = changes.some((c) => (c.kind === "blueprint" || c.kind === "automation" || c.kind === "script") && !c.after.button_map);
+  const hasRecipe = changes.some((c) => (c.kind === "blueprint" || c.kind === "automation" || c.kind === "script") && !c.after.button_map && !c.after.draft);
   const hasButtons = changes.some((c) => validButtonMap(c.after.button_map));
   const refs = useReferences(hasRename, version);
   const [step, setStep] = useState<"list" | "confirm" | "applying">("list");
@@ -220,12 +225,15 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ outcome: ApplyResult; titles: Map<number, string> } | null>(null);
 
+  const draftCheck = useDraftChecks(changes, version);
   const [historyVersion, setHistoryVersion] = useState(0);
   const apply = async () => {
     if (busy || !directEditingAvailable || step === "applying") return;
     const titles = new Map(changes.map((c) => [c.id, title(h, c)]));
     setStep("applying");
     setError(null);
+    // Even when the answer is lost, something may have been installed.
+    if (hasDraft(changes)) draftsApplied();
     const res = await api.apply(version, only ?? undefined);
     setHistoryVersion((v) => v + 1);
     if (!res.ok) {
@@ -310,14 +318,19 @@ export function ChangesPage({ h }: { h: Hierarchy }) {
                         <Trash2 className="size-3.5" aria-hidden /> Discard
                       </ConfirmAction>
                     </div>
-                    <details className="text-xs">
-                      <summary className="cursor-pointer text-accent">Show planned details</summary>
-                      <div className="mt-2">
-                        <ChangeDetails change={c} hierarchy={h} />
-                      </div>
-                    </details>
+                    {c.after.draft ? (
+                      // Its words are what there is to read, so they aren't folded away.
+                      <ChangeDetails change={c} hierarchy={h} draftCheck={draftCheck(c.id)} />
+                    ) : (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer text-accent">Show planned details</summary>
+                        <div className="mt-2">
+                          <ChangeDetails change={c} hierarchy={h} />
+                        </div>
+                      </details>
+                    )}
                     {c.kind === "helper" && <HelperBody h={h} c={c} />}
-                    {(c.kind === "blueprint" || c.kind === "automation" || c.kind === "script") && <RecipeBody h={h} c={c} />}
+                    {(c.kind === "blueprint" || c.kind === "automation" || c.kind === "script") && !c.after.draft && <RecipeBody h={h} c={c} />}
                     {c.op === "delete" && (c.kind === "label" || c.kind === "category") && (
                       <p className="text-xs text-muted">Home Assistant removes it from everything it's on.</p>
                     )}

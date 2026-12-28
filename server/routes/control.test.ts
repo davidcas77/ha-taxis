@@ -18,7 +18,7 @@ const TOKEN = "secret-token-123";
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((f) => f()));
 
-type State = { entity_id: string; state: string; attributes: Record<string, unknown>; disabled?: boolean };
+type State = { entity_id: string; state: string; attributes: Record<string, unknown>; disabled?: boolean; unique_id?: string };
 const state = (entity_id: string, attributes: Record<string, unknown> = {}, extra: Partial<State> = {}): State => ({
   entity_id,
   state: "off",
@@ -40,7 +40,10 @@ function setup(options: { writes?: boolean; act?: (action: ControlAction) => Pro
   ];
   const sent: ControlAction[] = [];
   const reads: string[] = [];
-  const raw = () => ({ states, entities: states.map((s) => ({ entity_id: s.entity_id, platform: "demo", disabled_by: s.disabled ? "user" : null })) });
+  const raw = () => ({
+    states,
+    entities: states.map((s) => ({ entity_id: s.entity_id, platform: "demo", disabled_by: s.disabled ? "user" : null, unique_id: s.unique_id })),
+  });
   const command = async <T>(type: string): Promise<T> => {
     reads.push(type);
     if (type === "get_config") return {} as T;
@@ -242,6 +245,64 @@ describe("POST /api/control", () => {
     release();
     expect((await Promise.all(held)).map((r) => r.status)).toEqual(Array(20).fill(200));
     expect((await t.post(on)).status).toBe(200);
+  });
+});
+
+describe("an automation made from a description", () => {
+  const DRAFT = "taxis_draft_0123456789abcdef";
+  // Whatever its entity id says.
+  const draft = (over: Partial<State> = {}) => state("automation.my_evening", { id: DRAFT }, over);
+  const refused = { status: 400, body: { ok: false, error: "One of these was made from a description. Switch it on under Automations, Describe." } };
+
+  it.each([
+    ["alone", draft(), ["automation.my_evening"]],
+    ["among other things", draft(), ["light.a", "automation.mine", "automation.my_evening"]],
+    ["unavailable, with no id in its state", state("automation.my_evening", {}, { state: "unavailable", unique_id: DRAFT }), ["automation.my_evening"]],
+  ])("is not switched on: %s", async (_, automation, entityIds) => {
+    const t = setup();
+    t.states.push(state("automation.mine", { id: "17" }), automation);
+    expect(await t.post({ intent: "on", entityIds })).toEqual(refused);
+    expect(t.sent).toEqual([]);
+  });
+
+  it("counts one installed after the last read", async () => {
+    const t = setup();
+    t.states.push(state("automation.mine", { id: "17" }));
+    expect((await t.post({ intent: "on", entityIds: ["automation.mine"] })).status).toBe(200);
+    t.states.push(draft());
+    expect(await t.post({ intent: "on", entityIds: ["automation.mine", "automation.my_evening"] })).toEqual(refused);
+    expect(t.sent).toHaveLength(1);
+  });
+
+  it("is switched off whatever its config says, and the user's own go on", async () => {
+    const t = setup();
+    t.states.push(state("automation.mine", { id: "17" }), draft({ state: "on" }));
+    // The route reads no config: edited or unreadable makes no difference.
+    expect((await t.post({ intent: "off", entityIds: ["automation.my_evening"] })).status).toBe(200);
+    expect((await t.post({ intent: "on", entityIds: ["automation.mine"] })).status).toBe(200);
+    expect(t.sent).toEqual([
+      { domain: "automation", service: "turn_off", entityIds: ["automation.my_evening"], data: { stop_actions: true } },
+      { domain: "automation", service: "turn_on", entityIds: ["automation.mine"] },
+    ]);
+  });
+
+  it("is switched off while an Apply runs", async () => {
+    const reader = new HaReader({
+      ha: {
+        command: async <T>(type: string): Promise<T> => (type === "get_states" ? [draft({ state: "on" })] : type === "get_config" ? {} : []) as T,
+      },
+      rest: null,
+      notConfigured: "not configured",
+      clock: Date.now,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    const act = vi.fn(async (_action: ControlAction) => {});
+    const ctx = { reader, ha: { act }, target: { ok: true }, logger: { info() {}, error() {} }, errorText: String } as unknown as AppContext;
+    const app = new Hono().route("/", controlRoutes(ctx));
+    reader.tryBeginApply();
+    const res = await app.request("/control", { method: "POST", body: JSON.stringify({ intent: "off", entityIds: ["automation.my_evening"] }) });
+    expect(res.status).toBe(200);
+    expect(act).toHaveBeenCalledTimes(1);
   });
 });
 
