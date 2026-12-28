@@ -74,11 +74,15 @@ describe("Home rooms", () => {
   });
 
   it("lists every room by name, unfolded, while the counts are not known", () => {
-    const { rooms, empty } = homeRoomRows(house(), new Map(), "");
+    const h = house();
+    // Names in one script: how two scripts sort against each other depends on the viewer's locale.
+    h.areas.room_2.name = "Room 2";
+    h.areas.room_10.name = "Room 10";
+    const { rooms, empty } = homeRoomRows(h, new Map(), "");
     expect(rooms.map(({ id, counts }) => [id, counts])).toEqual([
+      ["empty_area", null],
       ["room_2", null],
       ["room_10", null],
-      ["empty_area", null],
       ["spare_room", null],
     ]);
     expect(empty).toEqual([]);
