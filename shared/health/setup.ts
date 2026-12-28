@@ -34,7 +34,7 @@ export function setupChecks(c: Ctx, installed: RecipeInstalled | null): HealthFi
           detail: `${cell.reasons.join(". ")}.`,
           fix: cell.actionable
             ? { kind: "changes", label: "Update the recipe", inputs: cell.inputs }
-            : { kind: "link", label: "Open Recipes", to: { page: "recipes" } },
+            : { kind: "link", label: "Open Ready-made", to: { page: "recipes" } },
         });
       }
       // Lights that nothing is in charge of.
@@ -77,7 +77,7 @@ export function setupChecks(c: Ctx, installed: RecipeInstalled | null): HealthFi
         detail: `${announce.reasons.join(". ")}.`,
         fix: announce.actionable
           ? { kind: "changes", label: "Update the script", inputs: announce.inputs }
-          : { kind: "link", label: "Open Recipes", to: { page: "recipes" } },
+          : { kind: "link", label: "Open Ready-made", to: { page: "recipes" } },
       });
     } else if (announce.status === "missing" && scriptThere) {
       out.push({
@@ -86,7 +86,7 @@ export function setupChecks(c: Ctx, installed: RecipeInstalled | null): HealthFi
         severity: "warning",
         title: "Announce cannot work as it is set up",
         detail: `The script script.${ANNOUNCE_SCRIPT_ID} is in Home Assistant, but Taxis would not write it now. Missing: ${announce.missing.join("; ")}.`,
-        fix: { kind: "link", label: "Open Recipes", to: { page: "recipes" } },
+        fix: { kind: "link", label: "Open Ready-made", to: { page: "recipes" } },
       });
     }
     // The other recipes of the house (shared/recipes-house.ts).
@@ -105,7 +105,7 @@ export function setupChecks(c: Ctx, installed: RecipeInstalled | null): HealthFi
           detail: `${cell.reasons.join(". ")}.`,
           fix: cell.actionable
             ? { kind: "changes", label: "Update the recipe", inputs: cell.inputs }
-            : { kind: "link", label: "Open Recipes", to: { page: "recipes" } },
+            : { kind: "link", label: "Open Ready-made", to: { page: "recipes" } },
         });
       } else if (cell.status === "missing" && houseThere(cell.recipe)) {
         out.push({
@@ -114,7 +114,7 @@ export function setupChecks(c: Ctx, installed: RecipeInstalled | null): HealthFi
           severity: "warning",
           title: `${RECIPE_LABEL[cell.recipe]} cannot work as it is set up`,
           detail: `It is in Home Assistant, but Taxis would not write it now. Missing: ${cell.missing.join("; ")}.`,
-          fix: { kind: "link", label: "Open Recipes", to: { page: "recipes" } },
+          fix: { kind: "link", label: "Open Ready-made", to: { page: "recipes" } },
         });
       }
     }

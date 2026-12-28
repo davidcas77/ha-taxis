@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HandoverOther, HandoverRow } from "../../shared/handover.ts";
 import type { HealthFinding } from "../../shared/health/types.ts";
 import type { Change, EntityItem, Hierarchy } from "../../shared/types.ts";
-import { automationRows, controlsText, filterRows, groupAutomations, whoseIs, type AutomationFacts } from "./automations-data.ts";
+import { automationRows, controlsText, filterRows, groupAutomations, startsClosed, whoseIs, type AutomationFacts } from "./automations-data.ts";
 
 const entity = (entityId: string, over: Partial<EntityItem> = {}) =>
   ({ entityId, name: entityId.split(".")[1], domain: entityId.split(".")[0], state: "on", areaId: null, disabled: false, ...over }) as EntityItem;
@@ -12,8 +12,7 @@ const facts = (over: Partial<AutomationFacts> = {}): AutomationFacts => ({
   handover: [],
   handoverLoading: false,
   outOfDate: new Set(),
-  controls: {},
-  controlsFailed: false,
+  controls: { controls: {}, starts: {} },
   findings: null,
   changes: [],
   ...over,
@@ -108,17 +107,32 @@ describe("automationRows", () => {
     expect(action("on", handover({ status: "live", others: [other()] }))).toBe("resolve");
   });
 
-  it("says what it controls only when that is known", () => {
+  it("says what it controls only when there is something to say", () => {
     const h = house(taxis(), entity("automation.mine"), entity("light.a", { name: "Lamp" }), entity("automation.b", { automationId: "taxis_buttons_x" }));
-    const controls = (over: Partial<AutomationFacts>, id: string) => controlsText(one(h, over, id).controls);
-    expect(controls({ controls: null }, "automation.mine")).toBe("Checking…");
-    expect(controls({ controls: null, controlsFailed: true }, "automation.mine")).toBe("Taxis can't tell");
-    expect(controls({ controls: {} }, "automation.mine")).toBe("Taxis can't tell");
-    expect(controls({ controls: { "automation.mine": ["light.a", "b", "c", "d", "e"] } }, "automation.mine")).toBe("Lamp, b, c and 2 more");
-    expect(controls({ handover: null, handoverLoading: true }, "automation.taxis")).toBe("Checking…");
-    expect(controls({ handover: null }, "automation.taxis")).toBe("Taxis can't tell");
-    expect(controls({ handover: [handover()] }, "automation.taxis")).toBe("Study lamp");
-    expect(controls({}, "automation.b")).toBe("Taxis can't tell");
+    const text = (over: Partial<AutomationFacts>, id: string) => controlsText(one(h, over, id));
+    const read = (over: object) => ({ controls: { controls: {}, starts: {}, ...over } });
+    expect(text({ controls: "loading" }, "automation.mine")).toBe("Controls: Checking…");
+    expect(text({ controls: "failed" }, "automation.mine")).toBe("Controls: Taxis can't tell");
+    expect(text(read({ unread: ["automation.mine"] }), "automation.mine")).toBe("Controls: Taxis can't tell");
+    expect(text(read({}), "automation.mine")).toBeNull();
+    expect(text(read({ controls: { "automation.mine": ["light.a", "b", "c", "d", "e"] } }), "automation.mine")).toBe("Controls: Lamp, b, c and 2 more");
+    expect(text(read({ pressed: { "automation.mine": ["light.a"] } }), "automation.mine")).toBe("Started by a button · Controls: Lamp");
+    expect(text({ handover: null, handoverLoading: true }, "automation.taxis")).toBe("Controls: Checking…");
+    expect(text({ handover: null }, "automation.taxis")).toBeNull();
+    expect(text({ handover: [handover()] }, "automation.taxis")).toBe("Controls: Study lamp");
+    expect(text({}, "automation.b")).toBeNull();
+  });
+
+  it("offers Resolve on the user's own that is on beside a Taxis one", () => {
+    const h = house(taxis("on"), entity("automation.mine"));
+    const rows = [handover({ status: "live", others: [other()] })];
+    expect(one(h, { handover: rows }, "automation.mine").action).toEqual({ kind: "resolve", automationId: TAXIS });
+    expect(one(h, { handover: [handover({ status: "live" })] }, "automation.mine").action).toBeNull();
+  });
+
+  it("closes only a long Off list, and not while looking for something", () => {
+    const closed = [startsClosed("off", 11, false), startsClosed("off", 10, false), startsClosed("off", 11, true), startsClosed("on", 11, false)];
+    expect(closed).toEqual([true, false, false, false]);
   });
 
   it("marks a waiting change and filters by search, area and whose", () => {

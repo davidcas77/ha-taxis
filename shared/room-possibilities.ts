@@ -57,7 +57,8 @@ export type RoomPossibilities = {
 
 // The automations of the user, by entity id: what each controls and what its
 // triggers look at.
-export type OwnControls = { controls: Record<string, string[]>; starts: Record<string, string[]> } | "loading" | "failed";
+export type OwnControls =
+  { controls: Record<string, string[]>; starts: Record<string, string[]>; pressed?: Record<string, string[]>; unread?: string[] } | "loading" | "failed";
 export const OWN_UNKNOWN = { loading: "Checking your own automations…", failed: "Taxis couldn't check your own automations." };
 
 export type RoomContext = {
@@ -487,8 +488,10 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
       continue;
     }
     if (pending) {
-      if (theirs) theirs.detail += " A Taxis one is waiting in Changes.";
-      else
+      if (theirs) {
+        theirs.detail += " A Taxis one is waiting in Changes.";
+        theirs.second = { label: "Open Changes", target: { type: "changes" } };
+      } else
         result.now.push({
           ...base,
           detail: "Waiting in Changes until you apply it.",

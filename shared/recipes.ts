@@ -166,7 +166,16 @@ export const NOTHING_INSTALLED: RecipeInstalled = { blueprints: {}, automations:
 export type RecipesResponse =
   // controls: automation entity id -> what it controls (automationControls), sent when asked.
   // starts: for those automations, the entities their triggers look at.
-  | { ok: true; installed: RecipeInstalled; controls?: Record<string, string[]>; starts?: Record<string, string[]>; fetchedAt?: string }
+  // pressed: what those only a button or remote starts control. unread: whose targets can't be read.
+  | {
+      ok: true;
+      installed: RecipeInstalled;
+      controls?: Record<string, string[]>;
+      starts?: Record<string, string[]>;
+      pressed?: Record<string, string[]>;
+      unread?: string[];
+      fetchedAt?: string;
+    }
   | { ok: false; error: string };
 
 // ---------------------------------------------------------------------------
@@ -1459,8 +1468,8 @@ export function planAnnounce(
   if (areas.length === 0)
     missing.push(
       scoped
-        ? "A selected speaker in an area that has Occupancy (Capabilities, Recipes)"
-        : "A speaker that counts in an area that has Occupancy (Capabilities, Recipes)",
+        ? "A selected speaker in an area that has Occupancy (Capabilities, Ready-made)"
+        : "A speaker that counts in an area that has Occupancy (Capabilities, Ready-made)",
     );
   const held = h.entities[`script.${scriptId}`];
   const there = installed.scripts[scriptId] ?? null;

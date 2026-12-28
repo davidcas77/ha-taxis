@@ -74,6 +74,49 @@ class AutomationsPage(unittest.TestCase):
         expect(page.locator("table[aria-label='Automations list']")).to_be_visible()
         self.assertEqual((self.errors, self.writes), ([], []))
 
+    def test_button_rows_the_long_off_list_and_back_on_a_phone(self):
+        page = self.open()
+        expect(page.get_by_text("Checking…")).to_have_count(0)
+        expect(page.locator("main li").get_by_text("Started by a button · Controls:").first).to_be_visible()
+
+        def many_off(route):
+            body = route.fetch().json()
+            entities = body["hierarchy"]["entities"]
+            for n in range(12):
+                key = f"automation.spare_{n}"
+                entities[key] = {**self.automations[0], "entityId": key, "name": f"Spare {n}", "state": "off", "automationId": str(n), "disabled": n == 0}
+            route.fulfill(json=body)
+
+        page.route("**/api/hierarchy*", many_off)
+        page.reload()
+        row = page.get_by_role("button", name="Spare 1", exact=True)
+        summary = page.locator("main summary")
+        expect(summary).to_contain_text("Off (")
+        expect(row).to_be_hidden()
+        page.get_by_role("textbox", name="Find an automation").fill("spare")
+        expect(row).to_be_visible()
+        expect(page.get_by_text("Disabled in Home Assistant")).to_be_visible()
+        page.get_by_role("textbox", name="Find an automation").fill("")
+        expect(row).to_be_hidden()
+        summary.click()
+        expect(row).to_be_visible()
+        summary.scroll_into_view_if_needed()
+        page.screenshot(path=str(screenshot_dir() / "automations-desktop-rest.png"))
+
+        phone = self.open(width=360)
+        first = sorted(self.automations, key=lambda e: e["name"])[0]
+        phone.get_by_role("button", name=first["name"], exact=True).first.click()
+        back = phone.get_by_role("button", name="Automations", exact=True).last
+        back.click()
+        expect(phone).to_have_url(BASE + "/#automations")
+        phone.get_by_role("button", name="Edit names and rooms").click()
+        phone.get_by_role("button", name="Records", exact=True).click()
+        phone.locator("table[aria-label='Automations list']").get_by_role("button").filter(has_text=first["name"]).first.click()
+        expect(phone).to_have_url(BASE + "/#organize/automations/" + first["entityId"])
+        back.click()
+        expect(phone).to_have_url(BASE + "/#organize/automations/list")
+        self.assertEqual((self.errors, self.writes), ([], []))
+
     def test_new_automation_choices_and_old_links(self):
         page = self.open()
         choices = [("For a room", "#guide"), ("In your own words", "#automations/describe"),

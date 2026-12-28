@@ -8,6 +8,7 @@ import type { RecipeCell } from "../../shared/recipes.ts";
 import type { RoomLightControllersResponse } from "../../shared/health/lights.ts";
 import { api } from "./api.ts";
 import { useDraftGuard } from "./draft-guard.ts";
+import { ALL_AUTOMATIONS } from "./route.ts";
 import { RoomLightBehavior } from "./room-light-behavior.tsx";
 import { useTaxis, type Route } from "./state.tsx";
 import { Button, inputClass } from "./ui.tsx";
@@ -297,7 +298,7 @@ export function ExistingLightControllers({
           </ul>
         </details>
       )}
-      <Button className="mt-3" onClick={() => go({ page: "organize", type: "automations", id: null })}>
+      <Button className="mt-3" onClick={() => go(ALL_AUTOMATIONS)}>
         Inspect automations
       </Button>
     </section>

@@ -5,7 +5,7 @@ import type { HandoverRow } from "../../shared/handover.ts";
 import { cellAutomationId } from "./recipe-status.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { api } from "./api.ts";
-import { automationRows, controlsText, filterRows, groupAutomations, WHOSE, type AutomationRow, type Whose } from "./automations-data.ts";
+import { automationRows, controlsText, filterRows, groupAutomations, startsClosed, WHOSE, type AutomationRow, type Whose } from "./automations-data.ts";
 import { ago } from "./go-live-data.ts";
 import { useHealthResults } from "./health-provider.tsx";
 import { useOwnControls } from "./own-controls.ts";
@@ -42,9 +42,7 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
     () => new Set(recipes.cells.filter((cell) => cell.status === "out-of-date").map((cell) => cellAutomationId(cell, h, naming))),
     [recipes.cells, h, naming],
   );
-  // The one place that reads own-controls.ts: adapt here when it says loading and failed itself.
-  const controls = useOwnControls(h.fetchedAt);
-  const controlsFailed = controls === null && recipes.error !== null;
+  const [controls, retryControls] = useOwnControls(h.fetchedAt);
   const health = useHealthResults();
 
   const rows = useMemo(
@@ -54,25 +52,26 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
         handoverLoading: handover.loading,
         outOfDate,
         controls,
-        controlsFailed,
         findings: health.report?.findings ?? null,
         changes,
       }),
-    [h, handover, outOfDate, controls, controlsFailed, health.report, changes],
+    [h, handover, outOfDate, controls, health.report, changes],
   );
 
   const [query, setQuery] = useStoredValue("taxis:records:search:all-automations", "", (v): v is string => typeof v === "string");
   const [areas, setAreas] = useAreaFilter();
   const [whose, setWhose] = useStoredValue<Whose | "">("taxis:filters:whose", "", isWhose);
   const shown = filterRows(rows, query, areas, whose);
+  const filtering = Boolean(query.trim() || areas.size || whose);
   const missing = [
     handover.error !== null && "what can go live",
     recipes.error !== null && "what Taxis made",
-    controlsFailed && "what yours control",
+    controls === "failed" && "what yours control",
     health.error !== null && "Health results",
   ].filter(Boolean);
   const tryAgain = () => {
     setHandover((current) => ({ ...current, error: null, loading: true }));
+    retryControls();
     void reload(true);
     if (health.error !== null) void health.refresh();
   };
@@ -124,18 +123,32 @@ export function AutomationsList({ h, go }: { h: Hierarchy; go: (r: Route) => voi
         }}
       />
       {shown.length === 0 && <EmptyState title={rows.length ? "No automation matches" : "There are no automations yet"} />}
-      {groupAutomations(shown).map(
-        (group) =>
-          group.rows.length > 0 && (
-            <Section key={group.key} id={`automations-${group.key}`} title={`${group.title} (${group.rows.length})`}>
-              <ul className="flex flex-col gap-2">
-                {group.rows.map((row) => (
-                  <Row key={row.entityId} row={row} go={go} />
-                ))}
-              </ul>
-            </Section>
-          ),
-      )}
+      {groupAutomations(shown).map((group) => {
+        if (!group.rows.length) return null;
+        const title = `${group.title} (${group.rows.length})`;
+        const list = (
+          <ul className="flex flex-col gap-2">
+            {group.rows.map((row) => (
+              <Row key={row.entityId} row={row} go={go} />
+            ))}
+          </ul>
+        );
+        if (group.key === "off" && group.rows.length > 10)
+          return (
+            // Open while searching or filtering; otherwise as the viewer leaves it.
+            <details key={group.key} open={startsClosed(group.key, group.rows.length, filtering) ? undefined : true}>
+              <summary className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md">
+                <h2 className="inline text-sm font-semibold">{title}</h2>
+              </summary>
+              <div className="pt-2">{list}</div>
+            </details>
+          );
+        return (
+          <Section key={group.key} id={`automations-${group.key}`} title={title}>
+            {list}
+          </Section>
+        );
+      })}
     </>
   );
 }
@@ -164,7 +177,8 @@ function Row({ row, go }: { row: AutomationRow; go: (r: Route) => void }) {
             <span>{WHOSE[row.whose]}</span>
             {row.lastRun && <span>Last ran {ago(row.lastRun)}</span>}
           </p>
-          <p className="text-xs text-muted">Controls: {controlsText(row.controls)}</p>
+          {controlsText(row) && <p className="text-xs text-muted">{controlsText(row)}</p>}
+          {row.disabled && row.group === "off" && <p className="text-xs text-muted">Disabled in Home Assistant</p>}
           {row.attention && <p className="text-[13px] text-warn">{row.attention}</p>}
           {row.waiting && (
             <p className="text-[13px]">

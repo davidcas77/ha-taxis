@@ -176,22 +176,36 @@ export function automationControls(input: Omit<HandoverInput, "related" | "unans
 }
 
 // The same, and for each of them the entities its triggers look at: every config
-// is described once.
+// is described once. `pressed` is what those left out only because a button or
+// remote starts them control. `unread` names those whose targets Taxis can't read.
 export function automationJobs(input: Omit<HandoverInput, "related" | "unanswered" | "records">): {
   controls: Record<string, string[]>;
   starts: Record<string, string[]>;
+  pressed: Record<string, string[]>;
+  unread: string[];
 } {
   const c = context(input);
   const out: Record<string, string[]> = {};
   const starts: Record<string, string[]> = {};
+  const pressed: Record<string, string[]> = {};
+  const unread: string[] = [];
   for (const f of foreignItems(c).map((item) => describe(c, item))) {
-    if (!f.item.entityId || pressOnly(f) || pressedBlueprint(c, f)) continue;
+    if (!f.item.entityId) continue;
     const ids = [...f.controls].filter((id) => SHOWN_DOMAINS.has(id.split(".")[0]) && c.exists(id));
-    if (!ids.length) continue;
+    if (!ids.length) {
+      // Someone else's blueprint that names nothing Taxis can follow is unread too.
+      const blueprint = isObject(f.item.config) && isObject(f.item.config.use_blueprint);
+      if (blueprint || f.unreadable || f.dynamic || f.hidden || f.blind.size > 0) unread.push(f.item.entityId);
+      continue;
+    }
+    if (pressOnly(f) || pressedBlueprint(c, f)) {
+      pressed[f.item.entityId] = ids;
+      continue;
+    }
     out[f.item.entityId] = ids;
     starts[f.item.entityId] = triggersOf(c, f.item);
   }
-  return { controls: out, starts };
+  return { controls: out, starts, pressed, unread };
 }
 
 // For the loop check of a draft: what every automation controls and what starts

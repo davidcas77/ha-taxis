@@ -68,10 +68,10 @@ export function GuideOverview({ go }: { go: (route: Route) => void }) {
         <summary className="cursor-pointer text-sm font-semibold">Explore recipe examples and their equipment</summary>
         <RecipeExample selected={selected} onSelect={setSelected} />
         <p className="mt-3 text-xs text-muted">
-          These are examples, not a complete list of requirements. The Recipes planner checks your actual room, settings, dependencies and conflicts.
+          These are examples, not a complete list of requirements. The Ready-made page checks your actual room, settings, dependencies and conflicts.
         </p>
         <Button className="mt-3" onClick={() => go({ page: "automations", tab: "recipes", controlId: null })}>
-          Open recipes
+          Open Ready-made
         </Button>
       </details>
     </Section>
@@ -137,7 +137,7 @@ export const INSTRUCTIONS: Partial<Record<PathStepKey, { paragraphs: string[]; l
   },
   helpers: {
     paragraphs: [
-      "Review the proposed area groups and their included members; create or adopt suitable helpers. Floor and whole-installation light groups are optional legacy uses when using Spaces; Space groups are planned in Recipes.",
+      "Review the proposed area groups and their included members; create or adopt suitable helpers. Floor and whole-installation light groups are optional legacy uses when using Spaces; Space groups are planned in Ready-made.",
       "A stable group such as light.kit_all can keep the same ID when its bulb membership changes. Review and apply the new membership so automations can continue targeting the group.",
       "Temperature, humidity and illuminance helpers can average sensors; media groups combine speakers and TVs. Recipes may also plan timers, occupied sensors and pause switches. Review their sources and dependencies before adding them.",
     ],
@@ -243,7 +243,7 @@ export function StepInstruction({
         )}
         {step === "recipes" && plan && (
           <>
-            <p>Area readiness is shown below. Select a Space in Recipes to review its scoped plan; legacy all-areas goals are separate.</p>
+            <p>Area readiness is shown below. Select a Space in Ready-made to review its scoped plan; legacy all-areas goals are separate.</p>
             <RecipeReadiness cells={plan.area} />
           </>
         )}
@@ -345,7 +345,7 @@ function HelperPlan({ rows, changes, plan }: { rows: HelperRow[]; changes: Chang
       })}
       <h4 className="mt-3 font-semibold">Runtime helpers from actionable recipe plans</h4>
       <p className="text-muted">
-        These are included only if you add the named recipe; blocked and already queued recipes may not show inputs here. See Recipes for their blockers.
+        These are included only if you add the named recipe; blocked and already queued recipes may not show inputs here. See Ready-made for their blockers.
       </p>
       {!plan ? (
         <p>Waiting for recipe status.</p>

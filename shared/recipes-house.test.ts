@@ -351,7 +351,7 @@ describe("house presence", () => {
   it("needs a room with Occupancy", () => {
     const c = houseCell(planHouse([pir]), "house_presence");
     expect(c.status).toBe("missing");
-    expect(c.missing).toEqual(["An area with Occupancy installed (Recipes)"]);
+    expect(c.missing).toEqual(["An area with Occupancy installed (Ready-made)"]);
   });
 
   it("makes the group of the occupied sensors, the occupied sensor, the pause and away switches, and the automation", () => {

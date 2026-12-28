@@ -23,8 +23,11 @@ export type AutomationRow = {
   whose: Whose;
   state: "on" | "off" | "unknown";
   disabled: boolean;
-  // The names of what it controls; "checking" while that is read; null when Taxis can't tell.
-  controls: string[] | "checking" | null;
+  // The names of what it controls, "checking" while that is read, "unknown" when
+  // the targets of the user's own can't be read, and null when there is nothing to say.
+  controls: string[] | "checking" | "unknown" | null;
+  // Only a button or remote starts it.
+  pressed: boolean;
   lastRun: string | null;
   attention: string | null;
   group: AutomationGroup;
@@ -41,7 +44,6 @@ export type AutomationFacts = {
   // Config ids of Taxis automations that are behind what Taxis would make now.
   outOfDate: ReadonlySet<string>;
   controls: OwnControls;
-  controlsFailed: boolean;
   // Null until Health has results. This never starts a scan.
   findings: readonly HealthFinding[] | null;
   changes: readonly Change[];
@@ -80,10 +82,10 @@ export function automationRows(h: Hierarchy, facts: AutomationFacts): Automation
   const rows = facts.handover ?? [];
   const handover = new Map(rows.map((row) => [row.automationId, row]));
   // The user's automations that are on beside a Taxis one that does the same job.
-  const beside = new Map<string, string>();
+  const beside = new Map<string, HandoverRow>();
   for (const row of rows) {
     if (row.status !== "live" || h.entities[row.entityId]?.state !== "on") continue;
-    for (const other of sameJobOn(row)) beside.set(other.entityId, row.name);
+    for (const other of sameJobOn(row)) beside.set(other.entityId, row);
   }
   const health = problems(facts.findings ?? []);
   const waiting = new Set(facts.changes.filter((c) => c.kind === "automation" || c.kind === "entity").map((c) => c.targetId));
@@ -103,7 +105,7 @@ export function automationRows(h: Hierarchy, facts: AutomationFacts): Automation
         notLoaded(e) ??
         (row?.status === "interrupted" ? "Switching it over stopped halfway." : null) ??
         (taxisBesideOn.length ? `It and your own “${taxisBesideOn[0].name}” are both on for the same job.` : null) ??
-        (yoursBesideOn ? `It and “${yoursBesideOn}” from Taxis are both on for the same job.` : null) ??
+        (yoursBesideOn ? `It and “${yoursBesideOn.name}” from Taxis are both on for the same job.` : null) ??
         (row?.status === "blocked" ? ["Taxis can't switch it over yet.", row.blockers[0]].filter(Boolean).join(" ") : null) ??
         (configId && facts.outOfDate.has(configId) ? "It is out of date. Update it under Ready-made." : null) ??
         health.get(e.entityId) ??
@@ -111,10 +113,16 @@ export function automationRows(h: Hierarchy, facts: AutomationFacts): Automation
         null;
 
       let controls: AutomationRow["controls"] = null;
+      let pressed = false;
       if (whose === "yours") {
-        const ids = facts.controls?.[e.entityId];
-        if (ids?.length) controls = ids.map(nameOf);
-        else if (!facts.controls && !facts.controlsFailed) controls = "checking";
+        if (facts.controls === "loading") controls = "checking";
+        else if (facts.controls === "failed") controls = "unknown";
+        else {
+          const started = facts.controls.pressed?.[e.entityId];
+          const ids = facts.controls.controls[e.entityId] ?? started;
+          pressed = Boolean(started);
+          controls = ids ? ids.map(nameOf) : facts.controls.unread?.includes(e.entityId) ? "unknown" : null;
+        }
       } else if (whose === "taxis") {
         if (row?.outputs.length) controls = row.outputs.map((ref) => ref.name);
         else if (facts.handoverLoading) controls = "checking";
@@ -124,6 +132,8 @@ export function automationRows(h: Hierarchy, facts: AutomationFacts): Automation
       if (row?.status === "ready" && state === "off") kind = "go-live";
       else if (row && bothOn(row)) kind = "resolve";
       else if (row?.status === "live" || row?.status === "interrupted") kind = "hand-back";
+      else if (yoursBesideOn) kind = "resolve";
+      const target = row ?? yoursBesideOn;
 
       return {
         entityId: e.entityId,
@@ -134,22 +144,28 @@ export function automationRows(h: Hierarchy, facts: AutomationFacts): Automation
         state,
         disabled: e.disabled,
         controls,
+        pressed,
         lastRun: row?.lastRun ?? null,
         attention,
         group: attention ? "attention" : state === "on" ? "on" : "off",
-        action: kind && row ? { kind, automationId: row.automationId } : null,
+        action: kind && target ? { kind, automationId: target.automationId } : null,
         waiting: waiting.has(e.entityId) || (configId !== null && waiting.has(configId)),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.entityId.localeCompare(b.entityId));
 }
 
-export const controlsText = (controls: AutomationRow["controls"]): string =>
-  controls === "checking"
-    ? "Checking…"
-    : !controls
-      ? "Taxis can't tell"
-      : `${controls.slice(0, 3).join(", ")}${controls.length > 3 ? ` and ${controls.length - 3} more` : ""}`;
+// Null when the row has nothing to say about it.
+export function controlsText({ controls, pressed }: Pick<AutomationRow, "controls" | "pressed">): string | null {
+  if (controls === null) return null;
+  if (controls === "checking") return "Controls: Checking…";
+  if (controls === "unknown") return "Controls: Taxis can't tell";
+  const names = `${controls.slice(0, 3).join(", ")}${controls.length > 3 ? ` and ${controls.length - 3} more` : ""}`;
+  return `${pressed ? "Started by a button · " : ""}Controls: ${names}`;
+}
+
+// A long "Off" list starts closed, unless the viewer is looking for something.
+export const startsClosed = (group: AutomationGroup, rows: number, filtering: boolean) => group === "off" && rows > 10 && !filtering;
 
 export function filterRows(rows: readonly AutomationRow[], query: string, areas: ReadonlySet<string>, whose: Whose | ""): AutomationRow[] {
   const wanted = query.trim().toLowerCase();

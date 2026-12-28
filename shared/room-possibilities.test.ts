@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { assessHouse, EMPTY_GUIDE } from "./guide.ts";
 import { EMPTY_INVENTORY, setCounts, setRecipeWanted, type InventorySettings } from "./inventory.ts";
-import { DEFAULT_NAMING } from "./naming.ts";
+import { areaCodes, DEFAULT_NAMING } from "./naming.ts";
 import { EMPTY_PARAMETERS } from "./parameters.ts";
 import { automationIdFor, NOTHING_INSTALLED, type RecipeInstalled } from "./recipes.ts";
 import { furnished, house } from "./room-possibilities.fixture.ts";
+import type { Change } from "./types.ts";
 import { automationsControlling, housePossibilities, type OwnControls, type RoomPossibilities } from "./room-possibilities.ts";
 
 const own = (controls: Record<string, string[]> = {}, starts: Record<string, string[]> = {}): OwnControls => ({ controls, starts });
@@ -16,10 +17,11 @@ function possibilities(
     inventory = EMPTY_INVENTORY,
     installed = NOTHING_INSTALLED,
     controls = own(),
-  }: { inventory?: InventorySettings; installed?: RecipeInstalled | null; controls?: OwnControls } = {},
+    changes = [],
+  }: { inventory?: InventorySettings; installed?: RecipeInstalled | null; controls?: OwnControls; changes?: Change[] } = {},
 ) {
   const h = home.get();
-  const context = { h, inventory, naming: DEFAULT_NAMING, parameters: EMPTY_PARAMETERS, installed, changes: [] };
+  const context = { h, inventory, naming: DEFAULT_NAMING, parameters: EMPTY_PARAMETERS, installed, changes };
   const areas = assessHouse(h, inventory, DEFAULT_NAMING, EMPTY_PARAMETERS, EMPTY_GUIDE, installed, []);
   return housePossibilities(context, areas, controls);
 }
@@ -128,6 +130,22 @@ describe("what a room can do", () => {
     expect(row.action.label).toBe("Check");
     expect(row.second).toEqual({ label: "Set up anyway", target: { type: "setup", key: "motion_lights" } });
     expect(ids(room.now)).not.toContain("motion_lights");
+  });
+
+  it("opens Changes beside Check while a Taxis one is queued", () => {
+    const home = furnished();
+    home.add("living_room", "automation.evening", "on");
+    const controls = own({ "automation.evening": ["light.living_lamp"] }, { "automation.evening": ["binary_sensor.living_pir"] });
+    const code = areaCodes(home.get(), DEFAULT_NAMING).living_room.code;
+    const changes = [
+      { id: 1, kind: "automation", op: "create", targetId: automationIdFor("motion_lights", code), before: {}, after: {} },
+    ] as unknown as Change[];
+    const row = possibilities(home, { controls, changes })
+      .get("living_room")!
+      .have.find((item) => item.id === "motion_lights")!;
+    expect(row.detail).toContain("A Taxis one is waiting in Changes.");
+    expect(row.action.label).toBe("Check");
+    expect(row.second).toEqual({ label: "Open Changes", target: { type: "changes" } });
   });
 
   it("has no second button where Set up is blocked, and still reports why", () => {

@@ -298,8 +298,8 @@ const RULES: { [K in PathStepKey]: Rule<Extract<PathInput[K], { state: "ready" }
     },
   },
   recipes: {
-    title: "Recipes",
-    action: "Open recipes",
+    title: "Ready-made automations",
+    action: "Open Ready-made",
     target: { page: "automations", tab: "recipes", controlId: null },
     evaluate: (f) => {
       if (f.failed)

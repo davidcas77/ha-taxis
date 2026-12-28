@@ -414,7 +414,7 @@ export function AreaTypes({ h, area }: { h: Hierarchy; area: AreaNode }) {
                 .join(", ")}
               {recipes.length > 5 ? ` and ${recipes.length - 5} more` : ""}.{" "}
               <a className="text-accent underline" href="#automations/recipes">
-                View recipes
+                Open Ready-made
               </a>
             </>
           )}

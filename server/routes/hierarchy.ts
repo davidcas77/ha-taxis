@@ -55,12 +55,14 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
       // Failing here leaves the recipes' answer as it is.
       let controls: Record<string, string[]> | undefined;
       let starts: Record<string, string[]> | undefined;
+      let pressed: Record<string, string[]> | undefined;
+      let unread: string[] | undefined;
       if (c.req.query("controls") === "1")
         try {
           // Configs only: no dashboard is asked for. What other pages read is reused.
           const snap = await snapshot({ ha: { command: async <T>() => null as T }, rest: reader.configs.view(refresh) }, read.raw.states, read.raw.entities);
           // What starts each of them too: the same lights are not yet the same job.
-          ({ controls, starts } = automationJobs({
+          ({ controls, starts, pressed, unread } = automationJobs({
             snapshot: healthSnapshot(read.raw, read.live, snap, null),
             inventory: settings.inventory(),
             naming: settings.naming(),
@@ -71,7 +73,7 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
         } catch (e) {
           logger.warn(`Working out what the automations control failed: ${ctx.errorText(e)}`);
         }
-      return c.json<RecipesResponse>({ ok: true, installed, controls, starts, fetchedAt: read.live.fetchedAt });
+      return c.json<RecipesResponse>({ ok: true, installed, controls, starts, pressed, unread, fetchedAt: read.live.fetchedAt });
     } catch (e) {
       const message = ctx.errorText(e);
       logger.error("Reading what the recipes installed failed", message);
