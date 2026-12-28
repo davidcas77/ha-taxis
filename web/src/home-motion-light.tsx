@@ -112,7 +112,7 @@ function MonitorSample({ h, go, sample, label }: { h: Hierarchy; go: Go; sample:
   );
 }
 
-export function HomeMotionLightStatus({ h, go }: { h: Hierarchy; go: Go }) {
+export function useHomeMotionLight() {
   const [result, setResult] = useState<HomeMotionLightResponse | null>(null);
   useEffect(() => {
     let active = true;
@@ -130,6 +130,18 @@ export function HomeMotionLightStatus({ h, go }: { h: Hierarchy; go: Go }) {
       clearTimeout(timer);
     };
   }, []);
+  return result;
+}
+
+// What the Overview says: a pattern that was found, while the check is running.
+export function motionLightNews(result: HomeMotionLightResponse | null, h: Hierarchy): string | null {
+  if (!result?.ok || !result.available || !result.enabled || !result.monitorEnabled || !result.finding) return null;
+  const room = h.areas[result.finding.areaId]?.name;
+  return `${room ? `${room} · ` : ""}${motionLightSummary(result.finding.observation)}`;
+}
+
+export function HomeMotionLightStatus({ h, go }: { h: Hierarchy; go: Go }) {
+  const result = useHomeMotionLight();
   if (result?.ok === false) {
     return (
       <p role="status" className="rounded-lg border border-line bg-surface px-3 py-2 text-xs text-warn">

@@ -147,7 +147,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
     );
   };
   const guideAlert = guideError && (
-    <div role="alert" className="rounded-lg border border-danger p-3 text-[13px] text-danger">
+    <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-danger px-3 py-2 text-[13px] text-danger">
       <p>{guideError}</p>
       <Button onClick={retryGuide}>Retry reading room decisions</Button>
     </div>

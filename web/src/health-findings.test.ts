@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HealthFinding } from "../../shared/health.ts";
-import { groupMissingReferences, homeAssistantFindingPath } from "./health-findings.ts";
+import { groupHomeHealth } from "../../shared/home-analysis.ts";
+import { groupMissingReferences, healthRowId, homeAssistantFindingPath } from "./health-findings.ts";
 
 const reference = (kind: "automation" | "dashboard" | "script", id: string, entities: string[]): HealthFinding => ({
   id: `references:${kind}:${id}`,
@@ -56,5 +57,30 @@ describe("groupMissingReferences", () => {
   it("does not group repeated mentions within one affected item or across inactive filters", () => {
     const visible = reference("dashboard", "overview", ["light.gone", "light.gone"]);
     expect(groupMissingReferences([visible])).toEqual([visible]);
+  });
+});
+
+describe("healthRowId", () => {
+  const rows = (findings: HealthFinding[]) => groupHomeHealth(findings).map((issue) => [issue.id, healthRowId(findings, issue)]);
+
+  it("opens the group of a shared missing entity and the finding itself otherwise", () => {
+    const shared = [reference("automation", "reading", ["light.gone"]), reference("script", "music", ["light.gone"])];
+    const single = reference("script", "wake", ["switch.gone"]);
+    const offline: HealthFinding = { id: "unavailable:device:x", check: "unavailable", severity: "warning", title: "Offline", detail: "" };
+    expect(rows([...shared, single, offline])).toEqual([
+      ["missing:light.gone", "missing-reference:light.gone"],
+      ["missing:switch.gone", single.id],
+      [offline.id, offline.id],
+    ]);
+  });
+
+  it("opens the group that holds a finding which names a second missing entity", () => {
+    const both = reference("automation", "reading", ["light.gone", "switch.missing"]);
+    const findings = [both, reference("script", "music", ["light.gone"])];
+    expect(rows(findings).map(([, row]) => row)).toEqual(["missing-reference:light.gone", "missing-reference:light.gone"]);
+  });
+
+  it("has no row for an issue Health does not list", () => {
+    expect(healthRowId([], { findings: [reference("script", "music", ["light.gone"])], missingEntity: "light.gone" })).toBeNull();
   });
 });

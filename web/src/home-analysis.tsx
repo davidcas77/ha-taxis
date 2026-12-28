@@ -43,8 +43,8 @@ export function HomeAnalysisSettings() {
         types, severity, small counts and a coverage flag. Room and entity names, identifiers, states, automation configuration and traces stay in Taxis.
       </p>
       <p className="max-w-[72ch] text-[13px] text-muted">
-        Off by default. Allow up to one request per 24 hours when the evidence changes. Requires enabled AI and known prices within your monthly cap. Home
-        always provides local evidence and review steps.
+        Off by default. Allow up to one request per 24 hours when the evidence changes. Requires enabled AI and known prices within your monthly cap. Overview
+        and Health always provide local evidence and review steps.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {enabled !== null && (

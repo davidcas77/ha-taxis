@@ -139,7 +139,7 @@ class GoLive(unittest.TestCase):
             if last["status"] == "ready":
                 post({"action": "go-live", "automationId": ROOM, "standDown": [], "token": last["token"]})
         page.goto(BASE + "/#guide")
-        expect(page.get_by_role("heading", name=re.compile(r"^Automations: \d+ of \d+ live$"))).to_be_visible()
+        expect(page.get_by_role("heading", name=re.compile(r"^\d+ of \d+ live$"))).to_be_visible()
         page.screenshot(path=str(screenshot_dir() / "go-live-home.png"))
         self.assertEqual(self.errors, [])
 

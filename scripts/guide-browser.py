@@ -299,7 +299,7 @@ class GuideRegression(GuideFixture):
         equipment.get_by_role("button", name="Organize equipment only", exact=True).click()
         expect(equipment.get_by_text("Equipment organized", exact=True)).to_be_visible()
         self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Overview", exact=True).click()
-        self.page.get_by_role("button", name=re.compile(r"^Resume Living room$", re.I)).click()
+        self.page.get_by_role("link", name=re.compile(r"^Continue: Living room$", re.I)).click()
         expect(equipment.get_by_text("Equipment organized", exact=True)).to_be_visible()
         self.assertEqual(self.prefs["areas"]["living_room"]["goals"], [])
         self.assertEqual(self.posts, [])
@@ -481,7 +481,7 @@ class GuideRegression(GuideFixture):
         self.body["hierarchy"]["entities"]["binary_sensor.living_pir"]["name"] = "Hallway motion"
         self.body["hierarchy"]["entities"]["light.living_bulb"]["name"] = "Low lamp"
         self.page.goto(BASE + "/#guide", wait_until="networkidle")
-        self.page.get_by_role("button", name="Choose a room", exact=True).click()
+        self.page.get_by_role("navigation", name="Pages").get_by_role("button", name="Rooms", exact=True).click()
         self.page.get_by_label("Search rooms", exact=True).fill("Living room")
         self.page.get_by_role("button", name=re.compile(r"^Living room", re.I)).click()
         climate = self.record("Room climate")
@@ -550,7 +550,7 @@ class GuideRegression(GuideFixture):
         expect(checks.get_by_text("Tested by you for the current configuration.", exact=True)).to_be_visible()
         self.assertIn("motion_lights", self.prefs["automationTests"]["living_room"])
         self.page.get_by_role("navigation", name="Room navigation").get_by_role("button", name="Overview", exact=True).click()
-        self.page.get_by_role("button", name=re.compile(r"^Resume Living room$", re.I)).click()
+        self.page.get_by_role("link", name=re.compile(r"^Continue: Living room$", re.I)).click()
         expect(checks.get_by_text("Tested by you for the current configuration.", exact=True)).to_be_visible()
         checks.get_by_role("button", name="Adjust lights or duration", exact=True).click()
         tune.get_by_label("Night brightness (%)", exact=True).fill("9")

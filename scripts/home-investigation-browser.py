@@ -165,6 +165,10 @@ class HomeInvestigationBrowser(unittest.TestCase):
             },
         }))
         self.page.goto(BASE + "/#guide")
+        line = self.page.get_by_role("region", name="Needs attention").get_by_role("paragraph").filter(has_text="Home investigation")
+        expect(line).to_contain_text("Check the sample bridge first")
+        line.get_by_role("link", name="Home investigation").click()
+        expect(self.page).to_have_url(BASE + "/#health/background")
         investigation = self.page.get_by_role("region", name="Home investigation", exact=True)
         expect(investigation.get_by_role("heading", name="Check the sample bridge first")).to_be_visible()
         expect(investigation).to_contain_text("2 inputs · 1 group · 2 automations · 2 rooms")
@@ -180,13 +184,14 @@ class HomeInvestigationBrowser(unittest.TestCase):
             trace.screenshot(path=screenshot_dir() / "home-investigation-retained-trace-mobile.png")
         trace.get_by_role("button", name="Kitchen motion light").click()
         expect(self.page).to_have_url(BASE + "/#organize/automations/automation.kitchen_motion_light")
-        self.page.goto(BASE + "/#guide")
+        self.page.goto(BASE + "/#health/background")
         investigation.get_by_text("Show connected evidence").click()
         expect(investigation.get_by_role("button", name="Affected inputs")).to_have_count(2)
         if os.environ.get("TAXIS_SCREENSHOT_DIR"):
             self.page.set_viewport_size({"width": 1080, "height": 850})
             investigation.screenshot(path=screenshot_dir() / "home-investigation-chain.png")
         investigation.get_by_role("button", name="Affected inputs").first.click()
+        expect(self.page).to_have_url(BASE + "/#health/unavailable")
         expect(self.page.get_by_role("heading", name="Health", exact=True)).to_be_visible()
 
     def test_settings_offer_local_mode_explicit_ai_consent_and_pause(self):
@@ -284,7 +289,7 @@ class HomeInvestigationBrowser(unittest.TestCase):
         }
         self.page.route("**/api/health/home-investigation", lambda route: route.fulfill(json=evidence))
         self.page.clock.install()
-        self.page.goto(BASE + "/#guide")
+        self.page.goto(BASE + "/#health/background")
         panel = self.page.get_by_role("region", name="Home investigation", exact=True)
         expect(panel).to_contain_text("Jev-assisted ranking")
         expect(panel).to_contain_text("Ranked by Jev from verified local evidence")

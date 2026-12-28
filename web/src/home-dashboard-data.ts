@@ -27,6 +27,44 @@ export function groupHomeRooms(h: Hierarchy, query: string): { id: string | null
 
 export const isEmptyRoom = (room: AreaNode) => room.deviceIds.length === 0 && room.entityIds.length === 0;
 
+export type HomeRoomRow = {
+  id: string;
+  name: string;
+  // Named only for a room away from the floor that holds the most rooms.
+  floor: string | null;
+  // What the room has, can have and needs checking; null while that is not known.
+  counts: { has: number; can: number; check: number } | null;
+};
+
+type Possible = { have: readonly unknown[]; now: readonly unknown[]; check: readonly unknown[] };
+
+// The Overview's rooms: the most to offer first. Without a search, rooms with
+// nothing in any column are returned apart, to be folded away.
+export function homeRoomRows(h: Hierarchy, possibilities: ReadonlyMap<string, Possible>, query: string) {
+  const perFloor = new Map(groupHomeRooms(h, "").map((group) => [group.id, group.rooms.length]));
+  const mainFloor = [...perFloor].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const all = groupHomeRooms(h, query).flatMap((group) =>
+    group.rooms.map((room): HomeRoomRow => {
+      const found = possibilities.get(room.id);
+      return {
+        id: room.id,
+        name: room.name,
+        floor: group.id === mainFloor ? null : group.name,
+        counts: found ? { has: found.have.length, can: found.now.length, check: found.check.length } : null,
+      };
+    }),
+  );
+  all.sort(
+    (a, b) =>
+      (b.counts?.can ?? 0) - (a.counts?.can ?? 0) ||
+      (b.counts?.check ?? 0) - (a.counts?.check ?? 0) ||
+      collator.compare(a.name, b.name) ||
+      collator.compare(a.id, b.id),
+  );
+  const nothing = ({ counts }: HomeRoomRow) => !query.trim() && counts !== null && !counts.has && !counts.can && !counts.check;
+  return { rooms: all.filter((room) => !nothing(room)), empty: all.filter(nothing) };
+}
+
 const workOrder: readonly GuideStage[] = ["changes", "test", "recipes", "check", "helpers", "equipment", "unread"];
 
 export function currentRoomWork(area: AreaReadiness) {

@@ -31,8 +31,8 @@ export function HomeObserverSettings({ jevVersion }: { jevVersion: number }) {
           Local Home monitor
         </h2>
         <p className="max-w-[72ch] text-[13px] text-muted">
-          While the supervised Taxis app runs, check sensor reporting and helper membership about once an hour. Overview shows what changed since the previous
-          check. This works without an AI provider and only reads from Home Assistant.
+          While the supervised Taxis app runs, check sensor reporting and helper membership about once an hour. Health shows what changed since the previous
+          check, and Overview mentions a change. This works without an AI provider and only reads from Home Assistant.
         </p>
         {settings?.ok && settings.available && (
           <div className="flex flex-wrap items-center gap-2">
@@ -69,7 +69,7 @@ export function HomeObserverSettings({ jevVersion }: { jevVersion: number }) {
 
 const asLocalTime = (iso: string) => new Date(iso).toLocaleString();
 
-export function HomeObserverStatus({ go }: { go: (route: Route) => void }) {
+export function useHomeObserver() {
   const [result, setResult] = useState<HomeObserverResponse | null>(null);
   useEffect(() => {
     let active = true;
@@ -86,9 +86,28 @@ export function HomeObserverStatus({ go }: { go: (route: Route) => void }) {
       clearTimeout(timer);
     };
   }, []);
+  return result;
+}
+
+const CHANGED = "Reporting or helper membership issues changed since the previous check.";
+
+type Snapshot = Extract<HomeObserverResponse, { ok: true }>["snapshot"];
+const changedChecks = (snapshot: Snapshot) =>
+  snapshot?.changes.filter(({ detected, cleared, escalated, inputsChanged }) => detected || cleared || escalated || inputsChanged) ?? [];
+
+// What the Overview says: only a change, a failure or an old observation while monitoring is on.
+export function observerNews(result: HomeObserverResponse | null): string | null {
+  if (!result?.ok || !result.available || !result.enabled) return null;
+  if (result.failed) return "The latest check did not complete.";
+  if (result.stale) return "The last observation is out of date.";
+  return changedChecks(result.snapshot).length ? CHANGED : null;
+}
+
+export function HomeObserverStatus({ go }: { go: (route: Route) => void }) {
+  const result = useHomeObserver();
   if (!result?.ok || !result.available) return null;
   const { snapshot, lastAttemptAt } = result;
-  const changed = snapshot?.changes.filter(({ detected, cleared, escalated, inputsChanged }) => detected || cleared || escalated || inputsChanged) ?? [];
+  const changed = changedChecks(snapshot);
   const summary = !result.enabled
     ? "Monitoring is paused."
     : result.running
@@ -104,7 +123,7 @@ export function HomeObserverStatus({ go }: { go: (route: Route) => void }) {
             : snapshot.comparison === "baseline"
               ? "First observation recorded. Changes will appear after the next check."
               : changed.length
-                ? "Reporting or helper membership issues changed since the previous check."
+                ? CHANGED
                 : "No changes in the issues this monitor observed.";
   return (
     <section aria-labelledby="home-observation-heading" className="grid gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
