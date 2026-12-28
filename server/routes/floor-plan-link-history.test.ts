@@ -117,11 +117,13 @@ describe("whole-drawing linked channel history", () => {
       { disabled_by: "user" },
       { hidden_by: "integration" },
       { entity_category: "diagnostic" },
-      { device_class: "motion" },
+      { device_class: "vibration" },
     ]) {
       const id = "binary_sensor.invalid" + invalid.length;
       t.add(id, "motion");
       Object.assign(t.raw.entities.at(-1)!, patch);
+      // Home Assistant reports the user's class in the state.
+      if ("device_class" in patch) t.raw.states.at(-1)!.attributes!.device_class = patch.device_class;
       invalid.push(id);
     }
     const restored = "binary_sensor.restored_contact";

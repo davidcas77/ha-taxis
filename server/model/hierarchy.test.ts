@@ -89,9 +89,32 @@ describe("buildHierarchy", () => {
     );
     r.entities[0].original_device_class = "door";
     const result = buildHierarchy(r, "now");
-    expect(result.entities["binary_sensor.disabled_door"]).toMatchObject({ deviceClass: "door", state: null, areaId: "kitchen", role: "opening", disabled: true });
+    expect(result.entities["binary_sensor.disabled_door"]).toMatchObject({
+      deviceClass: "door",
+      state: null,
+      areaId: "kitchen",
+      role: "opening",
+      disabled: true,
+    });
     expect(result.entities["binary_sensor.missing_window"]).toMatchObject({ deviceClass: "window", state: null, areaId: "kitchen", role: "opening" });
     expect(result.entities["binary_sensor.kitchen_pir"].deviceClass).toBe("motion");
+  });
+
+  it("tells a chosen class, an unset one and one that wasn't read apart", () => {
+    const r = raw();
+    r.entities.push(
+      { entity_id: "binary_sensor.chosen", platform: "demo", device_class: "window" },
+      { entity_id: "binary_sensor.unset", platform: "demo", device_class: null },
+      { entity_id: "binary_sensor.unread", platform: "demo" },
+      { entity_id: "light.lamp", platform: "demo" },
+    );
+    r.states.push({ entity_id: "sensor.not_registered", state: "1" });
+    const { entities } = buildHierarchy(r, "now");
+    expect(entities["binary_sensor.chosen"].deviceClassOverride).toBe("window");
+    expect(entities["binary_sensor.unset"].deviceClassOverride).toBeNull();
+    expect(entities["binary_sensor.unread"].deviceClassOverride).toBeUndefined();
+    expect(entities["light.lamp"].deviceClassOverride).toBeNull();
+    expect(entities["sensor.not_registered"].deviceClassOverride).toBeNull();
   });
 
   it("marks maintenance and disabled entities", () => {
@@ -107,7 +130,11 @@ describe("buildHierarchy", () => {
 
   it("survives odd data from integrations instead of failing the whole read", () => {
     const odd = raw();
-    odd.states.push({ entity_id: "sensor.odd", state: 5 as unknown as string, attributes: { friendly_name: 42 as unknown as string, unit_of_measurement: {} as unknown as string } });
+    odd.states.push({
+      entity_id: "sensor.odd",
+      state: 5 as unknown as string,
+      attributes: { friendly_name: 42 as unknown as string, unit_of_measurement: {} as unknown as string },
+    });
     const built = buildHierarchy(odd, "now");
     expect(built.entities["sensor.odd"]).toMatchObject({ name: "sensor.odd", state: "5", unit: null });
   });

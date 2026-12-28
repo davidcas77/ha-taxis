@@ -25,7 +25,6 @@ export function roomWalkthroughChannel(h: Hierarchy, areaId: string, item?: Enti
     item.hidden ||
     item.maintenance ||
     item.restored ||
-    item.deviceClassOverride !== null ||
     isHelperEntity(item) ||
     onCameraDevice(h, item)
   )

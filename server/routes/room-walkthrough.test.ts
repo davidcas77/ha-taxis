@@ -116,13 +116,7 @@ describe("room walk-through route", () => {
       expect((await t.get([id], route)).status).toBe(404);
 
     const entity = t.raw.entities.find(({ entity_id }) => entity_id === motion)!;
-    for (const patch of [
-      { platform: "group" },
-      { disabled_by: "user" },
-      { hidden_by: "integration" },
-      { entity_category: "diagnostic" },
-      { device_class: "motion" },
-    ]) {
+    for (const patch of [{ platform: "group" }, { disabled_by: "user" }, { hidden_by: "integration" }, { entity_category: "diagnostic" }]) {
       const original = { ...entity };
       Object.assign(entity, patch);
       expect((await t.get([motion])).status).toBe(404);
@@ -130,7 +124,13 @@ describe("room walk-through route", () => {
       Object.assign(entity, original);
     }
     const state = t.raw.states.find(({ entity_id }) => entity_id === motion)!;
-    state.attributes = { ...state.attributes, restored: true };
+    // A class the user set counts as it is; Home Assistant reports it in the state.
+    const reported = state.attributes;
+    entity.device_class = "vibration";
+    state.attributes = { ...reported, device_class: "vibration" };
+    expect((await t.get([motion])).status).toBe(404);
+    delete entity.device_class;
+    state.attributes = { ...reported, restored: true };
     expect((await t.get([motion])).status).toBe(404);
     expect(t.fetcher).not.toHaveBeenCalled();
   });

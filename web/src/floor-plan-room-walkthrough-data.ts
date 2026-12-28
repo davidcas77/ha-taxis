@@ -43,7 +43,8 @@ function linkIssue(h: Hierarchy, entity: EntityItem | undefined) {
   if (onCameraDevice(h, entity)) return "Camera-derived signal. Check the camera coverage and any individual sensor separately.";
   if (entity.domain === "switch") return "Raw switch. Check the fixture in person and look for its individual light channel in Home Assistant.";
   if (!planArea(h, entity.areaId)) return "Home Assistant area needs review. Confirm the actual room for this channel.";
-  if (entity.deviceClassOverride !== null) return "Home Assistant has a custom device class for this entity. Verify what it detects before placing it.";
+  if (entity.deviceClassOverride === undefined && entity.deviceClass === null)
+    return "Taxis couldn't read this entity's device class from Home Assistant. Refresh and try again.";
   return "Check which individual room sensor or light this drawing position represents.";
 }
 
