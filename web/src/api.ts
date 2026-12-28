@@ -6,6 +6,7 @@ import type { AutomationExplanationResponse, AutomationRunResponse } from "../..
 import type { NeonPlanChoicesResponse, NeonPlanReadResponse, NightRouteRulesResponse } from "../../shared/floor-plan.ts";
 import type { FloorPlanLinkHistoryResponse } from "../../shared/floor-plan-link-history.ts";
 import type { ControlRequest, ControlResponse } from "../../shared/control.ts";
+import type { DraftContextRequest, DraftContextResponse, DraftRequest, DraftResponse, InstalledDraftsResponse } from "../../shared/automation-draft-api.ts";
 import type { GroupSettings } from "../../shared/groups.ts";
 import type { HandoverActionResponse, HandoverResponse } from "../../shared/handover.ts";
 import type { GuideResponse, GuideSettings } from "../../shared/guide.ts";
@@ -267,6 +268,10 @@ export const api = {
   // `only`: the ids of the changes to apply; the server adds the ones they need.
   apply: (version: string, only?: number[]) =>
     call<ApplyResponse>("api/apply", { method: "POST", body: JSON.stringify({ version, ...(only ? { only } : {}) }) }),
+  // Describe. Only makeDraft calls the AI provider.
+  draftContext: (input: DraftContextRequest) => call<DraftContextResponse>("api/automation-drafts/context", { method: "POST", body: JSON.stringify(input) }),
+  makeDraft: (input: DraftRequest) => call<DraftResponse>("api/automation-drafts", { method: "POST", body: JSON.stringify(input) }),
+  automationDrafts: (refresh = false) => call<InstalledDraftsResponse>(`api/automation-drafts${refresh ? "?refresh=1" : ""}`, { cache: "no-store" }),
   // Go live: which automations Taxis made are live, and handing a room over or back.
   handover: (refresh = false) => call<HandoverResponse>(`api/handover${refresh ? "?refresh=1" : ""}`, { cache: "no-store" }),
   goLive: (automationId: string, standDown: string[], token: string) =>

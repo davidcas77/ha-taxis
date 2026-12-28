@@ -8,6 +8,7 @@ import type { ControlAction } from "../ha/socket.ts";
 import { buildHierarchy, type RawRegistry } from "../model/hierarchy.ts";
 import { settingsStore } from "../settings.ts";
 import { handoverRoutes } from "./handover.ts";
+import { draftConfig } from "../../shared/automation-drafts.ts";
 
 const TAXIS = "taxis_motion_lights_study";
 const cleanups: (() => void)[] = [];
@@ -291,5 +292,37 @@ describe("POST /handover", () => {
     expect((await post({ action: "hand-back", automationId: TAXIS })).status).toBe(409);
     expect(t.calls).toEqual([]);
     expect(t.applying).toBe(false);
+  });
+});
+
+describe("Go live and a draft", () => {
+  const DRAFT = "taxis_draft_0123456789abcdef";
+
+  it("refuses its id, gives it no row, and never switches it", async () => {
+    const { t, rows, post } = setup();
+    t.configs[DRAFT] = draftConfig(DRAFT, {
+      version: 1,
+      alias: "Evening",
+      enabled: true,
+      triggers: [{ type: "state", entityId: "binary_sensor.study_motion", to: "on" }],
+      conditions: [],
+      actions: [{ type: "service", service: "light.turn_on", entityId: "light.study", data: {} }],
+      expected: null,
+    });
+    t.states[DRAFT] = "on";
+    const [row, ...rest] = await rows();
+    expect(rest).toEqual([]);
+    expect(row.automationId).toBe(TAXIS);
+    expect(row.others.map((o) => o.id)).not.toContain(DRAFT);
+    expect(row.warnings).toContain(
+      "“Evening”, made from a description, also controls these lights and is switched on. You can switch it off under Automations, Describe.",
+    );
+    for (const body of [
+      { action: "go-live", automationId: DRAFT, standDown: [], token: "x" },
+      { action: "hand-back", automationId: DRAFT },
+      { action: "go-live", automationId: TAXIS, standDown: [DRAFT], token: row.token },
+    ])
+      expect((await post(body)).status, JSON.stringify(body)).toBe(400);
+    expect(t.calls).toEqual([]);
   });
 });

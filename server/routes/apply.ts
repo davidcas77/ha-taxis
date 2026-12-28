@@ -175,6 +175,7 @@ export async function runLockedApply(
       ha,
       rest: configs.observing(rest),
       configReads: configs.view(),
+      settings: { inventory: settings.inventory(), naming: settings.naming(), parameters: settings.parameters() },
       // Each check reads only what it looks at (registry.ts).
       readFresh: (scope?: ReadScope) => reader.readParts(scope ?? FULL_READ),
       confirmedReferences,

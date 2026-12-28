@@ -111,6 +111,13 @@ export function AiAdminPanel() {
       },
       ...[
         {
+          key: "automation-draft",
+          name: "Automation from a description",
+          trigger: "Automations → Describe → Make a draft",
+          data: "Your description and, for the chosen rooms, entity ids, names, domains, device classes and units",
+          authority: "Drafts for review; cannot add or apply anything",
+        },
+        {
           key: "home-ranking",
           name: "Home ranking",
           trigger: "Overview is open with automatic analysis enabled, at most once per 24 hours",

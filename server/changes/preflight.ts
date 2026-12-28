@@ -8,7 +8,12 @@ import { overlayChanges } from "./overlay.ts";
 // stale queued requests cannot bypass ambiguous canonical helper IDs. An
 // unrelated room remains editable while another room's code is being resolved.
 export function applyPreflight(raw: RawRegistry, pending: Change[], naming: NamingSettings): string | null {
-  const relevant = pending.filter(c => ["helper", "automation", "script"].includes(c.kind));
+  // Switching an installed draft off is never held up (docs/design/automation-drafts.md).
+  const switchesOff = (c: Change) => {
+    const draft = c.kind === "automation" ? (c.after.draft as { expected?: unknown; enabled?: unknown } | undefined) : undefined;
+    return typeof draft?.expected === "string" && draft.enabled === false;
+  };
+  const relevant = pending.filter(c => ["helper", "automation", "script"].includes(c.kind) && !switchesOff(c));
   if (!relevant.length) return null;
   const h = buildHierarchy(overlayChanges(raw, pending), "");
   const conflicts = areaCodeConflicts(h, naming);

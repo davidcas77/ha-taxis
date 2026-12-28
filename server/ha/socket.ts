@@ -47,6 +47,9 @@ export const READ_COMMANDS = new Set([
   "config/area_registry/list",
   "config/device_registry/list",
   "config/entity_registry/list",
+  // The full registry entries of some covers, for their classes: the list has
+  // neither. {entity_ids}, checked below.
+  "config/entity_registry/get_entries",
   "config/label_registry/list",
   "config/category_registry/list",
   // Where an entity is used, for renames: {item_type: "entity", item_id}.
@@ -73,10 +76,24 @@ export const READ_COMMANDS = new Set([
   "neonplan3d/building/get",
 ]);
 
+function isCoverEntries(payload: Record<string, unknown>): boolean {
+  const ids = payload.entity_ids;
+  return (
+    Reflect.ownKeys(payload).length === 1 &&
+    Array.isArray(ids) &&
+    ids.length >= 1 &&
+    ids.length <= 100 &&
+    // Spread, so that a hole in the list is checked too.
+    [...ids].every((id) => typeof id === "string" && id.length <= 255 && /^cover\.[a-z0-9_]+$/.test(id))
+  );
+}
+
 export function assertReadCommand(type: string, payload: Record<string, unknown> = {}): void {
   if (!READ_COMMANDS.has(type)) {
     throw new Error(`Refusing to send "${type}" to Home Assistant: it isn't a read.`);
   }
+  if (type === "config/entity_registry/get_entries" && !isCoverEntries(payload))
+    throw new Error("Refusing to read registry entries of anything but 1 to 100 covers.");
   if (type === "blueprint/substitute" && !isAqaraH2Probe(payload))
     throw new Error("Refusing to substitute a blueprint outside the fixed Aqara H2 router check.");
   if (type === "repairs/list_issues" && Object.keys(payload).length > 0) throw new Error("Refusing to send extra fields with the Home Assistant Repairs list.");

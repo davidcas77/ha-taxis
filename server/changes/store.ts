@@ -199,7 +199,7 @@ export function changeStore(db: DatabaseSync) {
         if (plan.action === "insert") plan.change.before = { ...plan.change.before, spaceSnapshot: baseline };
         else if (plan.action === "replace") plan.before = { ...plan.before, spaceSnapshot: baseline };
       }
-      if (configBefore !== undefined && (input.kind === "automation" || input.kind === "script") && !input.fields?.button_map) {
+      if (configBefore !== undefined && (input.kind === "automation" || input.kind === "script") && !input.fields?.button_map && !input.fields?.draft) {
         const baseline = { configSnapshot: configBefore, ...(preserveConfig ? { preserveConfig: true } : {}) };
         if (plan.action === "insert") plan.change.before = { ...plan.change.before, ...baseline };
         else if (plan.action === "replace") plan.before = { ...plan.before, ...baseline };

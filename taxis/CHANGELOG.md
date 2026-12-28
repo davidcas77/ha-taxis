@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Describe.** Write what should happen in your own words and get an automation drafted by your AI service, checked and shown in plain words. It goes through Changes and arrives switched off.
+
 ## 0.8.1
 
 - **Control panel.** Taxis now opens with a live panel for the whole house, built from your floors, areas and devices with nothing to set up. Control lights, climate, covers, media, locks, scenes and scripts, pin favourites, find anything by name, and see for each room whether its automations are running, paused or yours. Taxis calls Home Assistant services only when you press a control, from a fixed list. Devices that aren't in a room yet are listed by kind and ready to use, with a link to where Taxis suggests rooms for them.

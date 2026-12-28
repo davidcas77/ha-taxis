@@ -1,3 +1,4 @@
+import { isDraftId } from "../../../shared/automation-drafts.ts";
 import { needsConfirm, type ControlIntent } from "../../../shared/control.ts";
 import type { InventorySettings } from "../../../shared/inventory.ts";
 import type { LiveState } from "../../../shared/live.ts";
@@ -223,3 +224,6 @@ export function searchPanel(panel: Panel, query: string, nameOf: (id: string) =>
 
 /** "Living room · On": the parts that are there, with a middle dot between. */
 export const dotted = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
+
+/** An automation made from a description: the panel only switches it off. */
+export const isDraftEntity = (h: { entities: Record<string, { automationId?: string | null }> }, id: string) => isDraftId(h.entities[id]?.automationId);

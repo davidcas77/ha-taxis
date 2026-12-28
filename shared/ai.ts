@@ -144,6 +144,10 @@ export type ModelInfo = { id: string; name: string };
 // per provider; keySet and keyEnd are the chosen provider's.
 export type AiKeyStatus = { set: boolean; end: string | null };
 export type AiSettingsView = AiSettings & { keySet: boolean; keyEnd: string | null; keys: Record<AiProviderId, AiKeyStatus> };
+// Whether a feature on the Strong tier can call the provider.
+export const strongReady = (ai: Pick<AiSettings, "enabled" | "provider" | "models">, keySet: boolean): boolean =>
+  Boolean(ai.enabled && ai.models.strong && (ai.provider !== "anthropic" || keySet));
+
 export type AiSettingsResponse = { ok: true; ai: AiSettingsView } | { ok: false; error: string };
 
 // The settings plus what to do with the key: left out = keep it, a string =

@@ -15,6 +15,7 @@ import { jevService } from "./jev/service.ts";
 import { secretRedactor } from "./redact.ts";
 import { aiPageRoutes } from "./routes/ai.ts";
 import { applyRoutes } from "./routes/apply.ts";
+import { automationDraftRoutes } from "./routes/automation-drafts.ts";
 import { automationExplanationRoutes } from "./routes/automation-explanation.ts";
 import { changeRoutes } from "./routes/changes.ts";
 import { controlRoutes } from "./routes/control.ts";
@@ -107,6 +108,7 @@ export function createApp(deps: AppDeps): Hono<{ Bindings: Bindings }> {
   app.route("/api", healthRoutes(ctx));
   app.route("/api", floorPlanRoutes(ctx));
   app.route("/api", nightRouteDraftRoutes(ctx));
+  app.route("/api", automationDraftRoutes(ctx));
   app.route("/api", nightRouteHistoryRoutes(ctx));
   app.route("/api", automationExplanationRoutes(ctx));
   app.route("/api", roomOccupancyRoutes(ctx));

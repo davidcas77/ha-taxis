@@ -9,7 +9,7 @@ import { approveHash, confirmDraftNavigation, consumeApprovedHash } from "./draf
 // the current pages:
 //
 //   Control (the panel) · Overview and guided rooms (Guide) · Rooms · Changes · Areas · Organize ·
-//   Automations (Recipes, Buttons) · Parameters · Health · Settings (General, AI)
+//   Automations (Recipes, Buttons, Go live, Describe) · Parameters · Health · Settings (General, AI)
 //
 // The control panel is the home page: an empty or unknown hash opens it.
 
@@ -53,8 +53,8 @@ export const PARAMETER_TABS = [
 ] as const;
 export type ParameterTab = (typeof PARAMETER_TABS)[number];
 
-// Native automations Taxis writes (Recipes), the controls that trigger them (Buttons), and switching them on (Go live).
-export const AUTOMATION_TABS = ["recipes", "buttons", "live"] as const;
+// Native automations Taxis writes (Recipes), the controls that trigger them (Buttons), switching them on (Go live), and drafts made from a description (Describe).
+export const AUTOMATION_TABS = ["recipes", "buttons", "live", "describe"] as const;
 export type AutomationTab = (typeof AUTOMATION_TABS)[number];
 
 export const SETTINGS_TABS = ["general", "ai"] as const;
@@ -89,6 +89,7 @@ export const AREAS_HOME: Route = { page: "areas", sel: { kind: "home" }, tab: "o
 export const RECIPES: Route = { page: "automations", tab: "recipes", controlId: null };
 export const BUTTONS: Route = { page: "automations", tab: "buttons", controlId: null };
 export const GO_LIVE: Route = { page: "automations", tab: "live", controlId: null };
+export const DESCRIBE: Route = { page: "automations", tab: "describe", controlId: null };
 export const SETTINGS: Route = { page: "settings", tab: "general" };
 export const AI_SETTINGS: Route = { page: "settings", tab: "ai" };
 export const JEV_SETTINGS: Route = { page: "settings", tab: "ai", focus: "jev" };
@@ -113,6 +114,7 @@ export function parseHash(hash: string): Route {
       return ROOMS;
     case "automations":
       if (a === "live") return GO_LIVE;
+      if (a === "describe") return DESCRIBE;
       return a === "buttons" ? { page: "automations", tab: "buttons", controlId: b || null } : RECIPES;
     case "parameters":
       return { page: "parameters", tab: (PARAMETER_TABS as readonly string[]).includes(a ?? "") ? (a as ParameterTab) : PARAMETER_TABS[0] };

@@ -240,6 +240,8 @@ export type ChangeFields = {
     alias?: string;
     use_blueprint?: { path: string; input: Record<string, unknown> };
     button_map?: import("./buttons.ts").ButtonMap;
+    // An automation made from a description. With the id and alias above, and nothing else.
+    draft?: import("./automation-drafts.ts").AutomationDraft;
   };
   // The one script Taxis makes, taxis_announce, from its blueprint. Never deleted.
   script: {

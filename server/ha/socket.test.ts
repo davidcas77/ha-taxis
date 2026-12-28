@@ -77,6 +77,7 @@ describe("read-only guard", () => {
       ["trace/list", automation],
       ["trace/get", { ...automation, run_id: "a".repeat(32) }],
       ["neonplan3d/building/get", { plan: "main" }],
+      ["config/entity_registry/get_entries", { entity_ids: ["cover.study_blind"] }],
     ]);
     for (const t of READ_COMMANDS) expect(() => assertReadCommand(t, restrictedReads.get(t) ?? {}), t).not.toThrow();
     for (const t of ["call_service", "config/area_registry/create", "config/entity_registry/update", "config/device_registry/remove_config_entry"]) {
@@ -102,6 +103,26 @@ describe("read-only guard", () => {
     expect(fake.sent.at(-1)).toMatchObject({ type: "blueprint/substitute", ...probe });
     expect(WRITE_COMMANDS.has("blueprint/substitute")).toBe(false);
     client.close();
+  });
+
+  it("reads registry entries of covers only", () => {
+    const read = (payload: Record<string, unknown>) => () => assertReadCommand("config/entity_registry/get_entries", payload);
+    const many = (n: number) => ({ entity_ids: Array.from({ length: n }, (_, i) => `cover.n${i}`) });
+    expect(read(many(100))).not.toThrow();
+    for (const bad of [
+      {},
+      many(0),
+      many(101),
+      { entity_ids: "cover.a" },
+      { entity_ids: ["lock.front"] },
+      { entity_ids: ["cover.a", "light.a"] },
+      { entity_ids: ["cover.A"] },
+      { entity_ids: [1] },
+      // eslint-disable-next-line no-sparse-arrays
+      { entity_ids: ["cover.a", , "cover.b"] },
+      { entity_ids: ["cover.a"], extra: true },
+    ])
+      expect(read(bad), JSON.stringify(bad)).toThrow(/anything but/);
   });
 
   it("reads the list of integrations, and no other command for config entries", () => {

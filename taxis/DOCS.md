@@ -677,6 +677,39 @@ A run in progress is stopped when its automation is switched off. If an automati
 sets its own `initial_state`, a Home Assistant restart switches it back; the review
 names it so you can remove that line.
 
+## Describe
+
+**Automations → Describe**, or **Tools → Describe**. Write what should happen in your own
+words, choose one to three rooms and press **Make a draft**. It needs your own AI service
+with a Strong model (see [AI](#ai-optional)).
+
+**What is sent.** Your description and, for the chosen rooms only, each usable entity's
+id, name, domain, device class and unit, up to 120 of them. No states, people, trackers,
+cameras or locations. Entity names are sent as they are in Home Assistant, so a name that
+contains a person's name is sent too. Open **What will be sent** to read the exact text. Looking costs
+nothing. **Make a draft** is a paid call, sent once each time you press.
+
+**What a draft can do.** It can start on a state, a number, a time, sunrise or sunset,
+with a few conditions, and switch lights, switches, toggles, fans, thermostats and covers,
+with waits in between. It can't run scenes or scripts, unlock anything, send notifications
+or use templates. It can only open covers that Home Assistant or you have classed as
+awning, blind, curtain, shade or shutter. A plain switch can still drive a garage or gate
+relay, which Taxis can't know, so check the entity ids. Taxis shows what the draft does in its own words, names the other automations
+it would start, and refuses a loop it can see. It can't see a loop through the physical
+world, such as a heater and a temperature sensor.
+
+**It arrives switched off.** **Add to changes**, then apply it on Changes. There is no
+editor: change your description and ask again.
+
+**Switching.** **Turn on** adds a change, so everything is checked again before it goes on.
+**Turn off** switches it off at once, stops what it is doing and, unless you edited it in
+Home Assistant, adds a change so that a restart doesn't switch it on again. The control
+panel only switches a draft off. A switch made in Home Assistant itself lasts until the
+next restart or reload.
+
+**Deleting.** Taxis never deletes a draft. Delete it in Home Assistant under
+**Settings → Automations & scenes**.
+
 ## Recipes
 
 **Automations → Recipes.** By default the list shows only the recipes that fit
@@ -1893,6 +1926,12 @@ What each of the AI and Jev services receives, and when:
   - when you press **Send this review to Medium AI** on Buttons, the evidence shown
     in the preview for that control, including gestures, matching automation
     evidence, and coverage limits;
+  - when you press **Make a draft** on Automations, Describe: your description
+    and, for the one to three rooms you choose, the id, name, domain, device
+    class and unit of up to 120 entities a draft can use, with the fixed
+    instructions. No states, attributes, people, trackers, cameras or locks. Entity
+    names are sent as they are in Home Assistant, so a name that contains a person's
+    name is sent too. The page shows the exact text first;
   - when you press **Load models**: only the key and the request for the list;
   - when you press a **Test** button: one fixed sentence.
     It never receives your Home Assistant token, state values, attributes, the YAML

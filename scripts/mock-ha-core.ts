@@ -829,6 +829,7 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
         script: { turn_on: { target: {} }, turn_off: { target: {} } },
         automation: { trigger: { target: {} }, turn_on: { target: {} }, turn_off: { target: {} }, toggle: { target: {} } },
         scene: { turn_on: { target: {} } },
+        cover: { open_cover: { target: {} }, close_cover: { target: {} }, stop_cover: { target: {} }, set_cover_position: { target: {} } },
         button: { press: { target: {} } },
         input_button: { press: { target: {} } },
         persistent_notification: { create: { fields: { message: {} } } },
@@ -855,6 +856,18 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
       return ok(reg.devices);
     case "config/entity_registry/list":
       return ok(reg.entities);
+    // The full entries: unlike the list, they carry both classes.
+    case "config/entity_registry/get_entries":
+      return ok(
+        Object.fromEntries(
+          (Array.isArray(p.entity_ids) ? p.entity_ids : []).map((id) => {
+            const entry = reg.entities.find((e) => e.entity_id === id);
+            const shown = (reg.states.find((s) => s.entity_id === id)?.attributes as Config | undefined)?.device_class;
+            const full = entry && { ...entry, device_class: entry.device_class ?? null, original_device_class: entry.original_device_class ?? shown ?? null };
+            return [String(id), full ?? null];
+          }),
+        ),
+      );
     case "config/label_registry/list":
       return ok(reg.labels);
     case "config/category_registry/list":
@@ -2443,8 +2456,8 @@ export function withControlDemo(home: MockHome): MockHome {
   set("climate.kitchen_valve", { supported_features: 1, current_temperature: 22.4, hvac_action: "idle" });
   set("climate.bedroom", { supported_features: 1, current_temperature: 19.8, hvac_action: "idle" });
   set("climate.study_ac", { supported_features: 1, current_temperature: 24.6, hvac_action: "cooling" });
-  set("cover.bedroom_blind", { supported_features: 15, current_position: 70 });
-  set("cover.garage_door", { supported_features: 3, current_position: 0 });
+  set("cover.bedroom_blind", { device_class: "blind", supported_features: 15, current_position: 70 });
+  set("cover.garage_door", { device_class: "garage", supported_features: 3, current_position: 0 });
   set("fan.bathroom_extractor", { supported_features: 49, percentage: 0, percentage_step: 25 });
   set("media_player.living_tv", { supported_features: 16821, volume_level: 0.3, media_title: "The evening news" });
   set("media_player.kitchen_speaker", { supported_features: 16821, volume_level: 0.5 });

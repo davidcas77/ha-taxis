@@ -2,6 +2,8 @@
 // owner already has to the one Taxis made, and back. Types, and the rows the page
 // shows, worked out from what Home Assistant holds. Pure: nothing is read or written.
 
+import type { AutomationLinks } from "./automation-draft-loop.ts";
+import { isDraftId } from "./automation-drafts.ts";
 import { blueprintByPath, inputEntityIds, isHouseRecipe, RECIPE_KEYS, type RecipeKey } from "./blueprints.ts";
 import { entityIdsIn, serviceCalls } from "./health-scan.ts";
 import { context, isTaxisItem, names, reached, type Ctx } from "./health/context.ts";
@@ -113,10 +115,14 @@ const refs = (c: Ctx, ids: Iterable<string>): HandoverRef[] =>
     .map((entityId) => ({ entityId, name: c.h.entities[entityId]?.name ?? entityId }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.entityId.localeCompare(b.entityId));
 
+// Automations made from a description: never a row, never one of the others.
+const draftItems = (c: Ctx): HealthItem[] => c.items.filter((i) => i.kind === "automation" && isDraftId(i.id));
+
 // The Taxis automations of the recipes, also one whose config can't be read.
 function taxisItems(c: Ctx): HealthItem[] {
   return c.items.filter(
-    (i) => i.kind === "automation" && i.id.startsWith("taxis_") && !i.id.startsWith("taxis_buttons_") && (i.config === null || isTaxisItem(i)),
+    (i) =>
+      i.kind === "automation" && i.id.startsWith("taxis_") && !i.id.startsWith("taxis_buttons_") && !isDraftId(i.id) && (i.config === null || isTaxisItem(i)),
   );
 }
 
@@ -176,10 +182,49 @@ export function automationControls(input: Omit<HandoverInput, "related" | "unans
   return out;
 }
 
+// For the loop check of a draft: what every automation controls and what starts
+// it. A recipe controls its blueprint's outputs, and its other entity inputs
+// start it. Only triggers count for the others, never conditions.
+export function automationLinks(input: Omit<HandoverInput, "related" | "unanswered" | "records">): AutomationLinks[] {
+  const c = context(input);
+  const listed = c.items.filter((i) => i.kind === "automation");
+  const own = new Set(listed.map((i) => i.entityId));
+  const unlisted: HealthItem[] = Object.keys(c.states)
+    .filter((id) => id.startsWith("automation.") && !own.has(id))
+    .map((entityId) => ({ kind: "automation", id: "", entityId, name: c.h.entities[entityId]?.name ?? entityId, config: null, yaml: true }));
+  return [...listed, ...unlisted].map((item): AutomationLinks => {
+    const entityId = item.entityId ?? "";
+    const base = { id: item.id, entityId, name: item.name, on: stateOfAutomation(c, entityId) === "on" };
+    if (isTaxisItem(item)) {
+      const { input: inputs } = blueprintUse(item);
+      const recipe = recipeOf(item);
+      const outputs = recipe ? HANDOVER_OUTPUTS[recipe] : [];
+      const others = Object.entries(inputs).filter(([key]) => !outputs.includes(key));
+      const triggers = [...entityIdsIn(Object.fromEntries(others), c.domains)];
+      return { ...base, controls: [...expand(c, outputsOf(item))], triggers, unreadable: recipe === null };
+    }
+    const f = describe(c, item);
+    const config = isObject(item.config) ? item.config : {};
+    const triggers = new Set<string>();
+    // Someone else's blueprint is not in the graph at all.
+    const blueprint = isObject(config.use_blueprint);
+    for (const t of blueprint ? [] : list(live(config.triggers ?? config.trigger))) {
+      if (!isObject(t)) continue;
+      for (const id of entityIdsIn(t, c.domains)) triggers.add(id);
+      for (const id of targetsIn(c, t.target)) triggers.add(id);
+      // A device trigger may write its entity as a registry id: then the device's.
+      if (typeof t.device_id === "string" && typeof t.domain === "string" && !strings(t.entity_id).some((id) => c.h.entities[id]))
+        for (const id of c.h.devices[t.device_id]?.entityIds ?? []) if (id.startsWith(`${t.domain}.`)) triggers.add(id);
+    }
+    const controls = blueprint ? [] : [...f.controls];
+    return { ...base, controls, runs: blueprint ? [] : [...f.runs], triggers: [...triggers], unreadable: f.unreadable || f.hidden || f.blind.size > 0 };
+  });
+}
+
 // What search/related has to be asked about: nothing when Taxis can see every target.
 export function searchTargets(input: Omit<HandoverInput, "related" | "unanswered" | "records">): string[] {
   const c = context(input);
-  if (!foreignItems(c).some((i) => unseenInto(describe(c, i)))) return [];
+  if (![...foreignItems(c), ...draftItems(c)].some((i) => unseenInto(describe(c, i)))) return [];
   return [...expand(c, taxisItems(c).flatMap(outputsOf))];
 }
 
@@ -194,8 +239,9 @@ const live = (v: unknown): unknown =>
       : v;
 
 // `blind`: scripts and scenes it runs that can't be read. `hidden`: a target that is only a template.
-// `all`: it controls a whole domain.
-type Behaviour = { controls: Set<string>; looksAt: unknown[]; dynamic: boolean; blind: Set<string>; hidden: boolean; all: boolean };
+// `all`: it controls a whole domain. `runs`: the automations whose actions it runs
+// (automation.trigger, which runs a switched-off one too).
+type Behaviour = { controls: Set<string>; runs: Set<string>; looksAt: unknown[]; dynamic: boolean; blind: Set<string>; hidden: boolean; all: boolean };
 
 const targetFields = (v: unknown) => {
   const from = isObject(v) ? v : {};
@@ -231,6 +277,8 @@ function walk(c: Ctx, value: unknown, out: Behaviour, seen: Set<string>): void {
       const ids = entityIdsIn(written, c.domains);
       if (ids.size === 0) out.hidden = true;
       for (const id of ids) out.controls.add(id);
+      // An action named by a template may be automation.trigger.
+      if (!call || call.service === "automation.trigger") for (const id of ids) out.runs.add(id);
     };
     if (!call) {
       if (typeof action === "string" && /\{[{%]/.test(action)) {
@@ -258,6 +306,9 @@ function walk(c: Ctx, value: unknown, out: Behaviour, seen: Set<string>): void {
       for (const id of call.entityIds) out.controls.add(id);
       out.all ||= all;
       if (all) for (const e of Object.values(c.h.entities)) if (domains.has(e.domain)) out.controls.add(e.entityId);
+      if (call.service === "automation.trigger")
+        for (const id of [...reached(c, call, "automation"), ...(all ? Object.keys(c.states).filter((x) => x.startsWith("automation.")) : [])])
+          out.runs.add(id);
     }
   }
 }
@@ -300,6 +351,7 @@ function kindsOf(c: Ctx, t: unknown, controls: ReadonlySet<string>): Kind[] {
 type Foreign = {
   item: HealthItem;
   controls: Set<string>;
+  runs: Set<string>;
   uses: string[];
   kinds: Kind[];
   unreadable: boolean;
@@ -343,6 +395,7 @@ function describe(c: Ctx, item: HealthItem): Foreign {
   const none: Foreign = {
     item,
     controls: new Set(),
+    runs: new Set(),
     uses: [],
     kinds: [],
     unreadable: true,
@@ -360,14 +413,14 @@ function describe(c: Ctx, item: HealthItem): Foreign {
     const motion = [...ids].some((id) => id.startsWith("binary_sensor.") && ["motion", "presence"].includes(c.h.entities[id]?.role ?? ""));
     return { ...none, controls: expand(c, [...ids, ...targetsIn(c, config.use_blueprint.input)]), uses: [...ids], motion };
   }
-  const out: Behaviour = { controls: new Set(), looksAt: [], dynamic: false, blind: new Set(), hidden: false, all: false };
+  const out: Behaviour = { controls: new Set(), runs: new Set(), looksAt: [], dynamic: false, blind: new Set(), hidden: false, all: false };
   walk(c, config.actions ?? config.action, out, new Set());
   const controls = expand(c, out.controls);
   const triggers = list(config.triggers ?? config.trigger).filter((t) => !(isObject(t) && t.enabled === false));
   const kinds = triggers.flatMap((t) => kindsOf(c, t, controls));
   const uses = entityIdsIn(live([triggers, config.conditions ?? config.condition, out.looksAt]), c.domains);
-  const { dynamic, blind, hidden, all } = out;
-  return { ...none, controls, uses: [...uses].filter(c.exists), kinds, unreadable: false, dynamic, blind, hidden, all };
+  const { runs, dynamic, blind, hidden, all } = out;
+  return { ...none, runs, controls, uses: [...uses].filter(c.exists), kinds, unreadable: false, dynamic, blind, hidden, all };
 }
 
 const pressOnly = (f: Foreign) => f.kinds.length > 0 && f.kinds.every((k) => k === "button");
@@ -409,6 +462,7 @@ const handedOver = (r: HandoverRecord | undefined): HandoverRow["handedOver"] =>
 export function handoverRows(input: HandoverInput): HandoverRow[] {
   const c = context(input);
   const foreign = foreignItems(c).map((item) => describe(c, item));
+  const drafts = draftItems(c).map((item) => describe(c, item));
   const rows = taxisItems(c).map((item): HandoverRow => {
     const entityId = item.entityId ?? "";
     const recipe = recipeOf(item);
@@ -487,6 +541,13 @@ export function handoverRows(input: HandoverInput): HandoverRow[] {
           ? `${doubled[0]} also controls ${what} right now; both are on.`
           : `${doubled.join(", ")} also control ${what} right now; they and this automation are all on.`,
       );
+    }
+    for (const f of drafts) {
+      const id = f.item.entityId ?? "";
+      const shares = [...controlled].some((x) => f.controls.has(x) || (unseenInto(f) && input.related[x]?.includes(id)));
+      if (!shares || stateOfAutomation(c, id) !== "on") continue;
+      const what = recipe && LIGHT_RECIPES.has(recipe) ? "these lights" : "the same devices";
+      warnings.push(`“${f.item.name}”, made from a description, also controls ${what} and is switched on. You can switch it off under Automations, Describe.`);
     }
     const unseen =
       area && outputs.length > 0

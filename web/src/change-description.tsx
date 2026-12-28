@@ -1,5 +1,14 @@
-import { changeFields } from "../../shared/change-description.ts";
+import type { PendingDraft } from "../../shared/automation-draft-api.ts";
+import { draftWords, type AutomationDraft, type DraftWords } from "../../shared/automation-drafts.ts";
+import { changeFields, draftDescription } from "../../shared/change-description.ts";
 import type { Change, Hierarchy } from "../../shared/types.ts";
+import { alsoLine, startsLine, STARTS_UNKNOWN } from "./describe-data.ts";
+
+// A new draft or a Turn on can start something; a Turn off can't.
+const starts = (draft: AutomationDraft) => draft.expected === null || draft.enabled === true;
+
+const opensCover = (draft: AutomationDraft) =>
+  draft.actions.some((a) => a.type === "service" && (a.service === "cover.open_cover" || a.service === "cover.set_cover_position"));
 
 function valueText(value: unknown, key: string, h?: Hierarchy | null): string {
   if (value === null) return "None";
@@ -23,7 +32,63 @@ function valueText(value: unknown, key: string, h?: Hierarchy | null): string {
   return name && name !== value ? `${name} (${value})` : value || "None";
 }
 
-export function ChangeDetails({ change, hierarchy }: { change: Change; hierarchy?: Hierarchy | null }) {
+/** A draft as When, Only if and Then. */
+export function DraftSections({ words }: { words: DraftWords }) {
+  const sections = [
+    { label: "When", lines: words.when },
+    { label: "Only if", lines: words.onlyIf },
+    { label: "Then", lines: words.then },
+  ];
+  return sections
+    .filter((section) => section.lines.length)
+    .map((section) => (
+      <div key={section.label}>
+        <p className="text-muted">{section.label}</p>
+        <ul>
+          {section.lines.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+      </div>
+    ));
+}
+
+// `draftCheck`: what the server knows about a waiting draft; null when it couldn't
+// be asked. Left out (history), the local words stand alone.
+export function ChangeDetails({ change, hierarchy, draftCheck }: { change: Change; hierarchy?: Hierarchy | null; draftCheck?: PendingDraft | null }) {
+  const nameOf = (entityId: string) => hierarchy?.entities[entityId]?.name ?? entityId;
+  const described = draftDescription(change, nameOf);
+  if (described) {
+    // No sections: either unreadable, or only a switch, whose words are still what is being switched.
+    const draft = described.sections.length || described.title.includes("can't read") ? null : (change.after.draft as AutomationDraft);
+    const words = draftCheck?.words ?? (draft ? draftWords(draft, nameOf) : null);
+    const starting = draftCheck !== undefined && change.after.draft !== null && starts(change.after.draft as AutomationDraft);
+    return (
+      <div className="flex flex-col gap-2 break-words text-xs">
+        <p className="font-medium">{described.title}</p>
+        {words ? (
+          <DraftSections words={words} />
+        ) : (
+          described.sections.map((section) => (
+            <div key={section.label}>
+              <p className="text-muted">{section.label}</p>
+              <ul>
+                {section.lines.map((line, index) => (
+                  <li key={index}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
+        {starting && (!draftCheck || draftCheck.starts === null) && <p className="text-warn">{STARTS_UNKNOWN}</p>}
+        {starting && draftCheck?.starts?.length ? <p className="text-warn">{startsLine(draftCheck.starts)}</p> : null}
+        {starting && draftCheck === null && opensCover(change.after.draft as AutomationDraft) && (
+          <p className="text-warn">The kind of this cover could not be checked here. Apply checks it again.</p>
+        )}
+        {starting && draftCheck?.alsoControlled?.length ? <p className="text-warn">{alsoLine(draftCheck.alsoControlled)}</p> : null}
+      </div>
+    );
+  }
   const rows = changeFields(change);
   const id = change.targetId;
   const targetName =

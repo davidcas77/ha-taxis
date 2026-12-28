@@ -1,3 +1,4 @@
+import { ChangeDetails } from "./change-description.tsx";
 import { useCallback, useEffect, useState } from "react";
 import type { Change } from "../../shared/types.ts";
 import { api, type ApplyRun, type Repair } from "./api.ts";
@@ -133,6 +134,12 @@ export function ApplyHistory({ refreshKey, applying }: { refreshKey: number; app
 
 function HistoryChange({ change }: { change?: Change }) {
   if (!change) return null;
+  if (change.after.draft)
+    return (
+      <div className="mb-1">
+        <ChangeDetails change={change} />
+      </div>
+    );
   const name = change.after.name ?? change.after.alias ?? change.after.name_by_user ?? change.before.name ?? change.before.name_by_user;
   const display = (value: unknown) => (value === undefined || value === null ? "none" : typeof value === "string" ? value : JSON.stringify(value));
   return (

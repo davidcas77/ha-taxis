@@ -57,7 +57,8 @@ const safeKey = (key: string) =>
 // Recipe installation replaces the whole stored config when its selected
 // blueprint inputs change. Disclose removed field names, never their values.
 export function replacementDisclosures(change: Change): string[] {
-  if ((change.kind !== "automation" && change.kind !== "script") || change.before.preserveConfig === true || change.after.button_map) return [];
+  if ((change.kind !== "automation" && change.kind !== "script") || change.before.preserveConfig === true || change.after.button_map || change.after.draft)
+    return [];
   const previous = change.before.configSnapshot;
   const nextUse = change.after.use_blueprint;
   if (!record(previous) || !record(nextUse) || typeof nextUse.path !== "string" || !record(nextUse.input)) return [];

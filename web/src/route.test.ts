@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeLegacyHash } from "../../shared/route-hash.ts";
-import { AI_SETTINGS, AREAS_HOME, BUTTONS, CONTROL, GO_LIVE, GUIDE, JEV_SETTINGS, RECIPES, ROOMS, SETTINGS, parseHash, toHash, type Route } from "./route.ts";
+import {
+  AI_SETTINGS,
+  AREAS_HOME,
+  BUTTONS,
+  CONTROL,
+  DESCRIBE,
+  GO_LIVE,
+  GUIDE,
+  JEV_SETTINGS,
+  RECIPES,
+  ROOMS,
+  SETTINGS,
+  parseHash,
+  toHash,
+  type Route,
+} from "./route.ts";
 
 // The address bar is the app's router: every page must come back from its own hash.
 const ROUTES: Route[] = [
@@ -110,4 +125,9 @@ describe("the Entities tab of what is in no area", () => {
     expect(toHash(parseHash("#unassigned/entities"))).toBe("#unassigned/entities");
     expect(toHash(parseHash("#unassigned"))).toBe("#unassigned");
   });
+});
+
+it("opens Describe from its own link", () => {
+  expect(parseHash("#automations/describe")).toEqual(DESCRIBE);
+  expect(toHash(DESCRIBE)).toBe("#automations/describe");
 });

@@ -1,4 +1,5 @@
 import type { HealthItem, HealthSnapshot, HealthState } from "../../shared/health.ts";
+import { isDraftId } from "../../shared/automation-drafts.ts";
 import { SCRIPT_IDS } from "../../shared/blueprints.ts";
 import { parseDuration, type RecipeInstalled } from "../../shared/recipes.ts";
 import type { Hierarchy } from "../../shared/types.ts";
@@ -45,7 +46,8 @@ export function installedFrom(states: readonly RawState[], snap: Pick<Snapshot, 
     if (s.entity_id.startsWith("timer.")) out.timers[s.entity_id] = parseDuration(s.attributes?.duration);
   }
   for (const item of snap.items) {
-    if (!item.id.startsWith("taxis_") || !item.config || typeof item.config !== "object") continue;
+    // A draft is not an installed recipe.
+    if (!item.id.startsWith("taxis_") || isDraftId(item.id) || !item.config || typeof item.config !== "object") continue;
     if (item.kind === "automation") out.automations[item.id] = installedOf(item.config as Record<string, unknown>);
     else if (item.kind === "script" && SCRIPT_IDS.includes(item.id)) out.scripts[item.id] = installedOf(item.config as Record<string, unknown>);
   }

@@ -4,6 +4,7 @@ import type { FreshRead } from "../ha/registry.ts";
 import type { ConfirmedReferences } from "./direct-references.ts";
 import { applyChanges, type Outcome, type Retarget } from "./apply.ts";
 import { applyHelperChanges } from "./helpers.ts";
+import type { DraftSettings } from "./automation-drafts.ts";
 import { applyAutomationChanges, applyBlueprintChanges, applyScriptChanges, type RecipeWs } from "./recipes.ts";
 
 // The whole Apply, in the order that lets each step rely on the one before:
@@ -26,6 +27,7 @@ export type ApplyAllIO = {
   // Configs read during this Apply, shared between steps (see routes/apply.ts).
   // Optional: without it every step reads Home Assistant itself.
   configReads?: Pick<RestApi, "get">;
+  settings?: DraftSettings;
   // Waiting for Home Assistant to catch up; tests make it instant.
   sleep?: (ms: number) => Promise<void>;
   confirmedReferences?: ConfirmedReferences;
@@ -51,6 +53,7 @@ export async function applyAll(
     readFresh: io.readFresh,
     renamed,
     realIds: registry.realIds,
+    settings: io.settings,
     sleep: io.sleep,
   });
   const scripts = await applyScriptChanges(pending, { ha: io.ha, rest: io.rest, readFresh: io.readFresh, renamed, sleep: io.sleep });
