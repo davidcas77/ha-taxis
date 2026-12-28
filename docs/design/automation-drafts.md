@@ -8,7 +8,7 @@ reaches Home Assistant until the user applies it, and it arrives switched off.
 Asked for by David, 2026-12-27, from a list of ideas taken from a video about
 building a home with an AI assistant.
 
-Status: built on 0.8.1 (98afafc) and reviewed; not released. Not yet tried with a real
+Status: built on 0.8.1 (98afafc) and reviewed; first released in 0.8.2. Not yet tried with a real
 Home Assistant or a real AI provider.
 
 ## The rule about AI does not change
