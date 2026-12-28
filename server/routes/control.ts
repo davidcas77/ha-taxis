@@ -19,8 +19,8 @@ const MAX_IN_FLIGHT = 20;
 const KEYS = new Set(["intent", "entityIds"]);
 const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const UNREACHABLE = "Home Assistant isn't answering. Try again in a moment.";
-// The call had gone out, so pressing again could do it twice.
-const DROPPED = "The connection to Home Assistant dropped. It may still have happened: check before you press again.";
+// The call had gone out, so trying again could do it twice.
+const DROPPED = "The connection to Home Assistant dropped. It may still have happened: check before you try again.";
 
 function readBody(input: unknown): ControlRequest | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
@@ -48,7 +48,7 @@ export function controlRoutes(ctx: AppContext): Hono {
     const no = (error: string, status: 400 | 429 | 502 | 503) => c.json<ControlResponse>({ ok: false, error }, status);
     if (!ha?.act || !target.ok) return no(ctx.notConfigured, 503);
     const act = ha.act.bind(ha);
-    if (inFlight >= MAX_IN_FLIGHT) return no("Too many presses at once. Try again in a moment.", 429);
+    if (inFlight >= MAX_IN_FLIGHT) return no("Too many requests at once. Try again in a moment.", 429);
     inFlight += 1;
     try {
       const body = readBody(await c.req.json().catch(() => null));
@@ -88,7 +88,7 @@ export function controlRoutes(ctx: AppContext): Hono {
       if (failed || slow || dropped) {
         // One device is called by its name; several are counted.
         const one = body.entityIds.length === 1;
-        const of = (n: number) => (one ? live[body.entityIds[0]].name : `${n} of ${body.entityIds.length} devices`);
+        const of = (n: number) => (one ? live[body.entityIds[0]].name : `${n} of ${body.entityIds.length} automations`);
         const error = [
           ...(failed ? [`${of(failed)} didn't respond. Home Assistant said: ${reason}`] : []),
           ...(slow ? [`${of(slow)} ${one ? "is" : "are"} taking long. It may still happen.`] : []),

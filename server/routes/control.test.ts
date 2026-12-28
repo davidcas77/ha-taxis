@@ -175,7 +175,7 @@ describe("POST /api/control", () => {
       if (second(action)) throw new Error(`Timeout near ${TOKEN}`);
     });
     expect(res.status).toBe(502);
-    expect(res.body).toMatchObject({ ok: false, error: expect.stringContaining("1 of 101 devices didn't respond. Home Assistant said: Timeout near") });
+    expect(res.body).toMatchObject({ ok: false, error: expect.stringContaining("1 of 101 automations didn't respond. Home Assistant said: Timeout near") });
     expect(JSON.stringify(res.body)).not.toContain(TOKEN);
     expect(JSON.stringify(t.logger.error.mock.calls)).not.toContain(TOKEN);
     expect(t.sent).toHaveLength(2);
@@ -193,7 +193,7 @@ describe("POST /api/control", () => {
 
   const gone = () => new Unreachable("The connection to Home Assistant closed.");
   const sentAndGone = () => Object.assign(gone(), { sent: true });
-  const dropped = "The connection to Home Assistant dropped. It may still have happened: check before you press again.";
+  const dropped = "The connection to Home Assistant dropped. It may still have happened: check before you try again.";
 
   it.each([
     ["isn't answering when nothing was sent", gone, "Home Assistant isn't answering. Try again in a moment."],
@@ -211,14 +211,14 @@ describe("POST /api/control", () => {
     const { res } = await inMany(async (action) => {
       if (second(action)) throw sentAndGone();
     });
-    expect(res.body).toEqual({ ok: false, error: `1 of 101 devices: t${dropped.slice(1)}` });
+    expect(res.body).toEqual({ ok: false, error: `1 of 101 automations: t${dropped.slice(1)}` });
   });
 
   it("words a slow service as maybe still happening, not as Home Assistant's answer", async () => {
     const { res } = await inMany(async (action) => {
       if (second(action)) throw new SlowService("automation.turn_on");
     });
-    expect(res).toEqual({ status: 502, body: { ok: false, error: "1 of 101 devices are taking long. It may still happen." } });
+    expect(res).toEqual({ status: 502, body: { ok: false, error: "1 of 101 automations are taking long. It may still happen." } });
   });
 
   it("takes 20 presses at once and no more", async () => {
