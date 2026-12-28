@@ -1341,6 +1341,9 @@ The checks, and the exact rules:
   buttons, events and scenes are skipped. Warning, or info when they are only
   `unknown`; one level higher when an automation, script or scene uses the
   entity (a dashboard doesn't count). The detail says what an area counts it as.
+  When at least 3 devices, and at least 80% of those that connect through one
+  hub, have been `unavailable` for an hour, one more finding names the hub to
+  check first.
 - **Automation activity.** An automation that is off (info), an enabled one that
   has never fired (info: it may be new) and an enabled one that last fired more
   than 30 days ago (warning; set it on the page, 1 to 365 days).

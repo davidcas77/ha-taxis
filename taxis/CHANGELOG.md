@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Health.** When most devices behind a hub stop reporting, Health names the hub to check first.
+
 ## 0.8.1
 
 - **Control panel.** Taxis now opens with a live panel for the whole house, built from your floors, areas and devices with nothing to set up. Control lights, climate, covers, media, locks, scenes and scripts, pin favourites, find anything by name, and see for each room whether its automations are running, paused or yours. Taxis calls Home Assistant services only when you press a control, from a fixed list. Devices that aren't in a room yet are listed by kind and ready to use, with a link to where Taxis suggests rooms for them.
