@@ -161,6 +161,8 @@ class AutomationsPage(unittest.TestCase):
             menu.click()
             page.get_by_role("group", name="New automation").get_by_role("button", name=re.compile("^" + label)).click()
             expect(page).to_have_url(BASE + "/" + hash)
+            # The URL changes before a page loading for the first time replaces this one; going back now would find the menu still open.
+            expect(menu).to_have_count(0)
         rows = page.get_by_role("table", name="Recipe types").locator("tbody tr")
         expect(rows).to_have_count(5)
         page.get_by_role("button", name="Show all").click()
