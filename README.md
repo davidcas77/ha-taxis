@@ -52,6 +52,9 @@ Requires Home Assistant OS or a Supervised installation (the ones with
 - **Go live.** See which of your automations do the same job as the one Taxis made,
   and what will be different. One press switches yours off and Taxis's on, and one
   press hands the room back.
+- **Describe.** Write what should happen and your AI service drafts an automation
+  from it. Taxis checks it and shows it in plain words. It goes through Changes
+  and arrives switched off.
 - **Overview and Rooms.** Find a room or resume your last one. Select an automation
   to see its equipment requirements, detected sources and readiness. Match
   missing equipment with reporting entities whose names point to the room. Set
@@ -173,6 +176,9 @@ Every outside address Taxis can contact, and when:
 - **Ask Taxis** sends your question and reviewed context. Ordinary chat can send
   up to six earlier messages. The anonymous whole-home report sends only your
   current question and the approved numbered evidence.
+- **Describe** sends your description and, for the chosen rooms, the ids, names,
+  domains, device classes and units of the entities a draft can use, no states,
+  after showing you the exact text. Each press is one paid request.
 - **Button review** sends the selected control's reviewed evidence. **Draft with
   AI** in the floor-plan night route sends the drawing source type, rule coverage
   category, and whether motion and illuminance are linked. The drawing, local
