@@ -9,6 +9,8 @@ import { api } from "./api.ts";
 import { deferredView } from "./deferred-view.tsx";
 import { HomeDashboard } from "./home-dashboard.tsx";
 import { useOwnControls } from "./own-controls.ts";
+import { RoomIncidents } from "./integration-incident.tsx";
+import { roomIncidents } from "./integration-incidents.ts";
 import { PossibilityGroups } from "./room-possibilities.tsx";
 import { GUIDE, ROOMS, useTaxis, type Route } from "./state.tsx";
 import { Button, EmptyState, Page, PageHeader } from "./ui.tsx";
@@ -61,13 +63,17 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
     () => (guide && inventoryLoaded && namingLoaded && parametersLoaded ? assessHouse(h, inventory, naming, parameters, guide, installed, changes) : []),
     [h, inventory, naming, parameters, guide, installed, changes, inventoryLoaded, namingLoaded, parametersLoaded],
   );
-  const controls = useOwnControls(h.fetchedAt);
+  const [controls, retryControls] = useOwnControls(h.fetchedAt);
   const context = useMemo<RoomContext>(
     () => ({ h, inventory, naming, parameters, installed, changes }),
     [h, inventory, naming, parameters, installed, changes],
   );
-  const possibilities = useMemo(() => housePossibilities(context, areas, controls), [context, areas, controls]);
   const active = areaId ? areas.find((area) => area.areaId === areaId) : null;
+  // A room page works out its own room only; the Overview all of them.
+  const possibilities = useMemo(
+    () => housePossibilities(context, areaId ? (active ? [active] : []) : areas, controls),
+    [context, areas, areaId, active, controls],
+  );
   const room = areaId && Object.hasOwn(h.areas, areaId) ? h.areas[areaId] : null;
   const notReady = !guide || !inventoryLoaded || !namingLoaded || !parametersLoaded;
   const loadingText = guideError ? "Saved room decisions could not be read." : "Reading rooms and their equipment…";
@@ -155,7 +161,8 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
           go={go}
           areas={areas}
           possibilities={possibilities}
-          controlsChecked={controls !== null}
+          controls={controls}
+          retryControls={retryControls}
           installed={installed}
           recipeError={recipeError}
           notReady={notReady}
@@ -196,19 +203,23 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
             const result = possibilities.get(active.areaId);
             return (
               result && (
-                <PossibilityGroups
-                  context={context}
-                  area={active}
-                  result={result}
-                  controls={controls}
-                  go={go}
-                  open={open}
-                  saveChoice={(choice) => saveChoice(active.areaId, choice)}
-                />
+                <>
+                  <RoomIncidents incidents={roomIncidents(h, room.id)} h={h} room={room} go={go} />
+                  <PossibilityGroups
+                    context={context}
+                    area={active}
+                    result={result}
+                    controls={controls}
+                    retry={retryControls}
+                    go={go}
+                    open={open}
+                    saveChoice={(choice) => saveChoice(active.areaId, choice)}
+                  />
+                </>
               )
             );
           }}
-          overview={(open) => <RoomAudit h={h} room={room} assessment={active} installed={installed} go={go} open={open} />}
+          overview={(open) => <RoomAudit h={h} room={room} assessment={active} installed={installed} go={go} open={open} outagesShown />}
         />
       ) : (
         <>

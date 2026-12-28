@@ -1,12 +1,6 @@
 import type { HealthFinding } from "../../shared/health.ts";
+import { ENTRY_FAILURES } from "../../shared/integration-failures.ts";
 import type { ConfigEntryItem, EntityItem, Hierarchy } from "../../shared/types.ts";
-
-const failureStates = {
-  setup_retry: "Home Assistant is retrying setup.",
-  setup_error: "Home Assistant reported a setup error.",
-  migration_error: "Home Assistant reported a migration error.",
-  failed_unload: "Home Assistant could not unload this entry.",
-};
 
 export type IntegrationIncident = {
   entry: ConfigEntryItem;
@@ -26,8 +20,8 @@ export const isSensor = ({ domain }: EntityItem) => domain === "sensor" || domai
 export function integrationIncidents(h: Hierarchy): IntegrationIncidentEvidence {
   const byEntry = new Map<string, IntegrationIncident>();
   for (const entry of Object.values(h.configEntries)) {
-    if (entry.disabledBy || !Object.hasOwn(failureStates, entry.state)) continue;
-    byEntry.set(entry.id, { entry, status: failureStates[entry.state as keyof typeof failureStates], unavailable: [], unverified: [], roomIds: [] });
+    if (entry.disabledBy || !Object.hasOwn(ENTRY_FAILURES, entry.state)) continue;
+    byEntry.set(entry.id, { entry, status: ENTRY_FAILURES[entry.state as keyof typeof ENTRY_FAILURES], unavailable: [], unverified: [], roomIds: [] });
   }
 
   const missingEntries = new Set<string>();
@@ -52,6 +46,10 @@ export function integrationIncidents(h: Hierarchy): IntegrationIncidentEvidence 
   incidents.sort((a, b) => b.unavailable.length - a.unavailable.length || a.entry.title.localeCompare(b.entry.title) || a.entry.id.localeCompare(b.entry.id));
   return { incidents, missingEntryCount: missingEntries.size };
 }
+
+// The outages that touch a room.
+export const roomIncidents = (h: Hierarchy, areaId: string) =>
+  integrationIncidents(h).incidents.filter(({ roomIds, unverified }) => roomIds.includes(areaId) || unverified.some((entity) => entity.areaId === areaId));
 
 export function homeHealthWithoutIncidentDuplicates(
   findings: readonly HealthFinding[],

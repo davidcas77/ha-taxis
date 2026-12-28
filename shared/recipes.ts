@@ -165,7 +165,9 @@ export const NOTHING_INSTALLED: RecipeInstalled = { blueprints: {}, automations:
 
 export type RecipesResponse =
   // controls: automation entity id -> what it controls (automationControls), sent when asked.
-  { ok: true; installed: RecipeInstalled; controls?: Record<string, string[]>; fetchedAt?: string } | { ok: false; error: string };
+  // starts: for those automations, the entities their triggers look at.
+  | { ok: true; installed: RecipeInstalled; controls?: Record<string, string[]>; starts?: Record<string, string[]>; fetchedAt?: string }
+  | { ok: false; error: string };
 
 // ---------------------------------------------------------------------------
 // The plan.
@@ -1125,7 +1127,7 @@ export function planRecipes(
       .map((r) => r.entityId)
       .sort();
     const areaMembership = areaSpace(h, area.id, changes);
-    const people = areaMembership.kind === "legacy" ? enabledPeople(h) : [];
+    const people = areaMembership.kind === "legacy" ? [...enabledPeople(h)] : [];
     const exteriorInput: Record<string, unknown> = {
       light_target: lightsId,
       motion_entities: watchers,

@@ -83,18 +83,20 @@ class GuideFixture(unittest.TestCase):
                 self.prefs = copy.deepcopy(route.request.post_data_json)
             route.fulfill(json={"ok": True, "guide": self.prefs, "revision": str(len(self.puts))})
         self.page.route("**/api/settings/guide", preferences)
-        self.controls, self.batches = {}, 0
+        self.controls, self.starts, self.batches = {}, {}, 0
+        self.controls_failure = False
         def recipes(route):
             # The read of what the user's own automations control is counted apart.
             controls = "controls=1" in route.request.url
             if not controls:
                 self.recipe_reads.append(route.request.url)
-            if self.read_failure:
+            if self.read_failure or (controls and self.controls_failure):
                 route.fulfill(status=502, json={"ok": False, "error": "Fixture blueprint read failed"})
             else:
                 snapshot = self.recipe_snapshot or self.body["hierarchy"]["fetchedAt"]
                 body = {"ok": True, "installed": copy.deepcopy(self.installed), "fetchedAt": snapshot}
-                route.fulfill(json={**body, "controls": self.controls} if controls else body)
+                # The read of the automations may be newer than the one the page holds.
+                route.fulfill(json={**body, "fetchedAt": "2027-01-01T00:00:00.000Z", "controls": self.controls, "starts": self.starts} if controls else body)
         self.page.route("**/api/recipes/state*", recipes)
         def changes(route):
             if route.request.method == "POST":
@@ -387,13 +389,23 @@ class GuideRegression(GuideFixture):
         self.body["hierarchy"]["entities"]["binary_sensor.living_window_contact"]["state"] = "unavailable"
         self.add_entity("automation.evening_heat", "automation", platform="automation", area=None, name="Evening heat")
         self.body["hierarchy"]["entities"]["automation.evening_heat"]["state"] = "on"
-        self.controls = {"automation.evening_heat": ["climate.living_ac"]}
+        self.add_entity("automation.sunset_lamp", "automation", platform="automation", area=None, name="Sunset lamp")
+        self.body["hierarchy"]["entities"]["automation.sunset_lamp"]["state"] = "on"
+        self.controls = {"automation.evening_heat": ["climate.living_ac"], "automation.sunset_lamp": ["light.living_bulb"]}
+        self.starts = {"automation.evening_heat": ["binary_sensor.living_pir"], "automation.sunset_lamp": ["sun.sun"]}
+        self.controls_failure = True
         self.open(True)
+        failed = self.page.get_by_role("status").filter(has_text="Taxis couldn't check your own automations.")
+        expect(failed).to_be_visible()
+        self.controls_failure = False
+        failed.get_by_role("button", name="Try again", exact=True).click()
+        expect(failed).to_have_count(0)
         room = self.page.get_by_role("region", name="What this room can do", exact=True)
         have = room.get_by_role("region", name=re.compile("^You have it already"))
         expect(have).to_contain_text("Your automation “Evening heat” does this.")
         now = room.get_by_role("region", name=re.compile("^You can have it now"))
         expect(now).to_contain_text("Lights with motion")
+        expect(now).to_contain_text("Your automation “Sunset lamp” also controls these lights. Both would act.")
         check = room.get_by_role("region", name=re.compile("^Check these first"))
         expect(check).to_contain_text("Check binary_sensor.living_window_contact")
         expect(check).to_contain_text("It isn't reporting.")
@@ -404,6 +416,8 @@ class GuideRegression(GuideFixture):
         room.get_by_role("button", name="Set up: Lights with motion", exact=True).press("Enter")
         panel = room.get_by_role("group", name="Set up Lights with motion", exact=True)
         expect(panel).to_contain_text("New automation: Living room – Motion lights (Taxis)")
+        expect(panel).to_contain_text("Sunset lamp")
+        expect(panel).not_to_contain_text("Evening heat")
         self.assertEqual(self.posts, [])
         panel.get_by_role("button", name="Add to changes", exact=True).click()
         expect(now).to_contain_text("Waiting in Changes")

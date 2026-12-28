@@ -6,14 +6,16 @@ import { DEFAULT_NAMING } from "./naming.ts";
 import { EMPTY_PARAMETERS } from "./parameters.ts";
 import { automationIdFor, NOTHING_INSTALLED, type RecipeInstalled } from "./recipes.ts";
 import { furnished, house } from "./room-possibilities.fixture.ts";
-import { housePossibilities, type OwnControls, type RoomPossibilities } from "./room-possibilities.ts";
+import { automationsControlling, housePossibilities, type OwnControls, type RoomPossibilities } from "./room-possibilities.ts";
+
+const own = (controls: Record<string, string[]> = {}, starts: Record<string, string[]> = {}): OwnControls => ({ controls, starts });
 
 function possibilities(
   home = furnished(),
   {
     inventory = EMPTY_INVENTORY,
     installed = NOTHING_INSTALLED,
-    controls = {},
+    controls = own(),
   }: { inventory?: InventorySettings; installed?: RecipeInstalled | null; controls?: OwnControls } = {},
 ) {
   const h = home.get();
@@ -70,14 +72,117 @@ describe("what a room can do", () => {
   it("counts the user's own automation and leaves Taxis out of it", () => {
     const home = furnished();
     home.add("living_room", "automation.evening", "on");
-    const room = possibilities(home, { controls: { "automation.evening": ["light.living_lamp"] } }).get("living_room")!;
+    const controls = own({ "automation.evening": ["light.living_lamp"] }, { "automation.evening": ["binary_sensor.living_pir"] });
+    const room = possibilities(home, { controls }).get("living_room")!;
     expect(room.have.find((row) => row.id === "motion_lights")!.detail).toBe("Your automation “evening” does this.");
     expect(ids(room.now)).not.toContain("motion_lights");
   });
 
+  it.each([
+    ["sunset", ["sun.sun"]],
+    ["button", ["event.living_button"]],
+    ["unreadable triggers", undefined],
+  ])("keeps Set up beside an automation with %s", (_, starts) => {
+    const home = furnished();
+    home.add("living_room", "automation.evening", "on");
+    home.add("living_room", "event.living_button", "unknown", "button");
+    const controls = own({ "automation.evening": ["light.living_lamp"] }, starts ? { "automation.evening": starts } : {});
+    const room = possibilities(home, { controls }).get("living_room")!;
+    const row = room.now.find((item) => item.id === "motion_lights")!;
+    expect(row.action.label).toBe("Set up");
+    expect(row.note).toBe("Your automation “evening” also controls these lights. Both would act.");
+    expect(ids(room.have)).not.toContain("motion_lights");
+  });
+
+  it("neither claims nor warns about a motion automation that is off", () => {
+    const home = furnished();
+    home.add("living_room", "automation.evening", "off");
+    const controls = own({ "automation.evening": ["light.living_lamp"] }, { "automation.evening": ["binary_sensor.living_pir"] });
+    const room = possibilities(home, { controls }).get("living_room")!;
+    expect(room.now.find((item) => item.id === "motion_lights")!.note).toBeUndefined();
+    expect(ids(room.have)).not.toContain("motion_lights");
+  });
+
+  it("follows a sensor group, and never takes installed controllers as proof", () => {
+    const home = furnished();
+    home.add("living_room", "automation.evening", "on");
+    home.add("living_room", "binary_sensor.living_any", "off", undefined, { entity_id: ["binary_sensor.living_pir"] });
+    const controls = own({ "automation.evening": ["light.living_lamp"] }, { "automation.evening": ["binary_sensor.living_any"] });
+    expect(ids(possibilities(home, { controls }).get("living_room")!.have)).toContain("motion_lights");
+    const installed = { ...NOTHING_INSTALLED, controllers: { "light.living_all": [{ entityId: "automation.evening", name: "evening" }] } };
+    const room = possibilities(home, { installed: installed as unknown as RecipeInstalled }).get("living_room")!;
+    expect(ids(room.have)).not.toContain("motion_lights");
+  });
+
+  it("names two of the other automations and counts the rest", () => {
+    const home = furnished();
+    for (const name of ["one", "two", "three"]) home.add("living_room", `automation.${name}`, "on");
+    const controls = own(Object.fromEntries(["one", "two", "three"].map((name) => [`automation.${name}`, ["climate.living_ac"]])));
+    const room = possibilities(home, { controls }).get("living_room")!;
+    expect(room.now.find((item) => item.id === "area_climate")!.note).toBe(
+      "Your automations “one”, “two” and 1 more also control this thermostat. Both would act.",
+    );
+  });
+
   it("offers Set up while saying the user's automations are not checked yet", () => {
-    const room = possibilities(furnished(), { controls: null }).get("living_room")!;
-    expect(room.now.find((row) => row.id === "motion_lights")!.note).toBe("Taxis hasn't checked your own automations yet.");
+    for (const controls of ["loading", "failed"] as const) {
+      const room = possibilities(furnished(), { controls }).get("living_room")!;
+      expect(room.now.find((row) => row.id === "motion_lights")!.note).toBe(
+        controls === "loading" ? "Checking your own automations…" : "Taxis couldn't check your own automations.",
+      );
+    }
+  });
+
+  it("lists, for Set up, only automations that control what it would", () => {
+    const home = furnished();
+    home.add("living_room", "automation.evening", "on");
+    home.add("living_room", "automation.heating", "on");
+    const controls = own({ "automation.evening": ["light.living_lamp"], "automation.heating": ["climate.living_ac"] });
+    const context = {
+      h: home.get(),
+      inventory: EMPTY_INVENTORY,
+      naming: DEFAULT_NAMING,
+      parameters: EMPTY_PARAMETERS,
+      installed: NOTHING_INSTALLED,
+      changes: [],
+    };
+    expect(automationsControlling(context, "living_room", "motion_lights", controls)!.map((item) => item.name)).toEqual(["evening"]);
+    for (const key of ["left_open", "appliance_done", "leak_alert", "occupancy"] as const)
+      expect(automationsControlling(context, "living_room", key, controls)).toBeNull();
+  });
+
+  it("says Used by for what is already there", () => {
+    const home = furnished();
+    home.raw.states.find((state) => state.entity_id === "binary_sensor.living_window_contact")!.state = "unavailable";
+    const installed: RecipeInstalled = {
+      ...NOTHING_INSTALLED,
+      automations: { [automationIdFor("left_open", "living")]: { alias: null, path: null, input: {}, runtimeState: "on" } },
+    };
+    const detail = possibilities(home, { installed }).get("living_room")!.check[0].detail;
+    expect(detail).toMatch(/Used by: Reminder for an open door or window\./);
+    expect(detail).toMatch(/Needed for: Climate only when someone is in\./);
+  });
+
+  it("folds what a failed integration or a dead hub took into one row", () => {
+    for (const cause of ["integration", "hub"] as const) {
+      const home = furnished();
+      const h = home.get();
+      for (const id of ["binary_sensor.living_pir", "light.living_ceiling", "climate.living_ac"]) {
+        h.entities[id].state = "unavailable";
+        if (cause === "integration") h.entities[id].configEntryId = "bridge";
+        else {
+          h.entities[id].deviceId = `device_${id}`;
+          h.devices[`device_${id}`] = { id: `device_${id}`, name: id, viaDeviceId: "hub", entityIds: [id], disabled: false } as never;
+        }
+      }
+      h.configEntries.bridge = { id: "bridge", title: "Cellar bridge", domain: "mqtt", state: "setup_retry", disabledBy: null } as never;
+      h.devices.hub = { id: "hub", name: "Cellar bridge", viaDeviceId: null, entityIds: [], disabled: false } as never;
+      const room = possibilities({ ...home, get: () => h }).get("living_room")!;
+      expect(room.check.map((row) => row.title)).toEqual(["Check Cellar bridge"]);
+      expect(room.check[0].detail).toContain("3 devices from Cellar bridge aren't answering. Check Cellar bridge first.");
+      expect(ids(room.more)).not.toContain("activity");
+      expect(ids(room.more)).not.toContain("lights");
+    }
   });
 
   it("claims nothing about installation when it could not be read", () => {

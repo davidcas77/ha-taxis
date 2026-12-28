@@ -2,7 +2,7 @@ import { ArrowRight, Cpu, DoorOpen, House, Layers3, ListChecks, RotateCcw } from
 import { useMemo, useState } from "react";
 import { GUIDE_STAGES, type AreaReadiness } from "../../shared/guide.ts";
 import type { RecipeInstalled } from "../../shared/recipes.ts";
-import type { RoomPossibilities } from "../../shared/room-possibilities.ts";
+import type { OwnControls, RoomPossibilities } from "../../shared/room-possibilities.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { deferredView } from "./deferred-view.tsx";
 import { readRoomAutomationSelection } from "./guide-room-selection.ts";
@@ -26,7 +26,8 @@ export function HomeDashboard({
   go,
   areas,
   possibilities,
-  controlsChecked,
+  controls,
+  retryControls,
   installed,
   recipeError,
   notReady,
@@ -38,7 +39,8 @@ export function HomeDashboard({
   go: Go;
   areas: AreaReadiness[];
   possibilities: ReadonlyMap<string, RoomPossibilities>;
-  controlsChecked: boolean;
+  controls: OwnControls;
+  retryControls: () => void;
   installed: RecipeInstalled | null;
   recipeError: string | null;
   notReady: boolean;
@@ -141,7 +143,7 @@ export function HomeDashboard({
             {loadingText}
           </p>
         ) : (
-          <HouseSummary areas={areas} possibilities={possibilities} installed={installed !== null} controlsChecked={controlsChecked} go={go} />
+          <HouseSummary areas={areas} possibilities={possibilities} installed={installed !== null} controls={controls} retry={retryControls} go={go} />
         )}
         {recipeError && installed === null && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warn">

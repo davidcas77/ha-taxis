@@ -17,7 +17,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AreaGuideChoice, AreaReadiness } from "../../shared/guide.ts";
 import { recipeWanted, setRecipeWanted } from "../../shared/inventory.ts";
 import {
-  automationsActingIn,
+  automationsControlling,
+  OWN_UNKNOWN,
   planSetup,
   type OwnControls,
   type PossibilityKey,
@@ -61,6 +62,7 @@ export function PossibilityGroups({
   area,
   result,
   controls,
+  retry,
   go,
   open,
   saveChoice,
@@ -69,11 +71,13 @@ export function PossibilityGroups({
   area: AreaReadiness;
   result: RoomPossibilities;
   controls: OwnControls;
+  retry: () => void;
   go: Go;
   open: Open;
   saveChoice: (choice: AreaGuideChoice) => Promise<string | null>;
 }) {
   const [setup, setSetup] = useState<PossibilityKey | null>(null);
+  const [allChecks, setAllChecks] = useState(false);
   const follow = (target: RowTarget) => {
     switch (target.type) {
       case "setup":
@@ -93,6 +97,7 @@ export function PossibilityGroups({
   const nothing = GROUPS.every(({ key }) => !result[key].length);
   return (
     <section aria-label="What this room can do" className="grid min-w-0 gap-4">
+      <OwnCheck controls={controls} retry={retry} />
       {nothing && <p className="rounded-lg border border-line bg-surface p-3 text-[13px] text-muted">Nothing to set up here yet.</p>}
       {GROUPS.map(({ key, title }) => {
         const rows = result[key];
@@ -103,7 +108,7 @@ export function PossibilityGroups({
               {title} <span className="font-normal text-muted">{rows.length}</span>
             </h2>
             <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-              {rows.map((row) => (
+              {(key === "check" && !allChecks ? rows.slice(0, 5) : rows).map((row) => (
                 <li key={row.id} className="min-w-0 p-3">
                   <Row row={row} expanded={setup === row.id} onAction={() => follow(row.action.target)} />
                   {setup === row.id && row.action.target.type === "setup" && (
@@ -122,11 +127,26 @@ export function PossibilityGroups({
                 </li>
               ))}
             </ul>
+            {key === "check" && !allChecks && rows.length > 5 && (
+              <Button tone="ghost" className="min-h-9 justify-self-start" onClick={() => setAllChecks(true)}>
+                Show {rows.length - 5} more
+              </Button>
+            )}
           </section>
         );
       })}
       {result.off.length > 0 && <p className="text-xs text-muted">Turned off for this room: {result.off.join(", ")}.</p>}
     </section>
+  );
+}
+
+function OwnCheck({ controls, retry }: { controls: OwnControls; retry: () => void }) {
+  if (typeof controls !== "string") return null;
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-warn">
+      <p>{OWN_UNKNOWN[controls]}</p>
+      {controls === "failed" && <Button onClick={retry}>Try again</Button>}
+    </div>
   );
 }
 
@@ -183,7 +203,7 @@ function SetupPanel({
   const plan = useMemo(() => (installed ? planSetup({ ...context, installed }, area, possibility) : null), [context, installed, area, possibility]);
   const ready = plan?.ok && plan.inputs.length > 0 ? plan : null;
   const record = area.automations.find(({ key }) => key === possibility);
-  const acting = automationsActingIn(context, area.areaId, controls);
+  const acting = automationsControlling(context, area.areaId, possibility, controls);
   useEffect(() => panel.current?.focus(), []);
   // Without a list of changes there is nothing to confirm here: the step by
   // step setup shows what is in the way.
@@ -228,11 +248,11 @@ function SetupPanel({
           </li>
         ))}
       </ul>
-      {controls === null ? (
-        <p className="text-warn">Taxis hasn't checked your own automations yet.</p>
+      {acting === null ? null : typeof controls === "string" ? (
+        <p className="text-warn">{OWN_UNKNOWN[controls]}</p>
       ) : acting.length > 0 ? (
         <div>
-          <p className="font-semibold">Your automations that also act in this room:</p>
+          <p className="font-semibold">Your automations that control the same devices:</p>
           <ul className="ml-4 list-disc">
             {acting.map((item) => (
               <li key={item.entityId} className="wrap-anywhere">
@@ -243,7 +263,7 @@ function SetupPanel({
           </ul>
         </div>
       ) : (
-        <p className="text-muted">None of your automations act in this room.</p>
+        <p className="text-muted">None of your automations control these devices.</p>
       )}
       {possibility === "motion_lights" && <ExistingLightControllers h={h} area={area} go={go} onChecking={setCheckingLights} />}
       <p className="text-muted">
@@ -272,13 +292,15 @@ export function HouseSummary({
   areas,
   possibilities,
   installed,
-  controlsChecked,
+  controls,
+  retry,
   go,
 }: {
   areas: readonly AreaReadiness[];
   possibilities: ReadonlyMap<string, RoomPossibilities>;
   installed: boolean;
-  controlsChecked: boolean;
+  controls: OwnControls;
+  retry: () => void;
   go: Go;
 }) {
   const rooms = areas.flatMap((area) => {
@@ -294,7 +316,7 @@ export function HouseSummary({
     <div className="grid gap-2">
       <p className="text-[13px]">In the whole house: {counts(total("have"), total("now"), total("check"))}.</p>
       {!installed && <p className="text-xs text-warn">Taxis hasn't checked what is installed yet.</p>}
-      {!controlsChecked && <p className="text-xs text-warn">Taxis hasn't checked your own automations yet.</p>}
+      <OwnCheck controls={controls} retry={retry} />
       <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
         {rooms.map(({ area, have, now, check }) => (
           <li key={area.areaId}>

@@ -53,5 +53,8 @@ describe("GET /api/recipes/state", () => {
     const answer = await t.state("?controls=1");
     expect(Object.keys(answer.controls).length).toBeGreaterThan(0);
     expect(t.asked).toContain("automation/1700000000001");
+    // What starts each of them, beside the unchanged map of what it controls.
+    expect(Object.keys(answer.starts).sort()).toEqual(Object.keys(answer.controls).sort());
+    expect(Object.values(answer.starts).flat().length).toBeGreaterThan(0);
   });
 });

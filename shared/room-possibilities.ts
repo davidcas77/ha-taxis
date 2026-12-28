@@ -6,6 +6,7 @@ import { areaHasRoomType } from "./area-room-types.ts";
 import { planMerge } from "./changes.ts";
 import type { AreaReadiness } from "./guide.ts";
 import { auditGoalList, equipmentIsReporting, ROOM_AUTOMATIONS, type RoomAutomationKey } from "./guide-automations.ts";
+import { QUIET_DOMAINS } from "./health/unavailable.ts";
 import { canonicalId, helperChangeInputs, helperExclusions, helperSuffixes } from "./helpers.ts";
 import {
   areaChoice,
@@ -16,6 +17,7 @@ import {
   type Capability,
   type InventorySettings,
 } from "./inventory.ts";
+import { ENTRY_FAILURES } from "./integration-failures.ts";
 import { areaCodes, type NamingSettings } from "./naming.ts";
 import { roleLights, type ParameterSettings } from "./parameters.ts";
 import { automationEntity, automationIdFor, pendingAutomation, planRecipes, recipeChangeInputs, type RecipeInstalled } from "./recipes.ts";
@@ -51,9 +53,10 @@ export type RoomPossibilities = {
   off: string[];
 };
 
-// The automations of the user: automation entity id -> what it controls. Null
-// while they are loading or could not be read.
-export type OwnControls = Record<string, string[]> | null;
+// The automations of the user, by entity id: what each controls and what its
+// triggers look at.
+export type OwnControls = { controls: Record<string, string[]>; starts: Record<string, string[]> } | "loading" | "failed";
+export const OWN_UNKNOWN = { loading: "Checking your own automations…", failed: "Taxis couldn't check your own automations." };
 
 export type RoomContext = {
   h: Hierarchy;
@@ -237,7 +240,9 @@ function ownControlling(context: RoomContext, controls: OwnControls, ids: readon
     return (h.entities[id]?.members ?? []).some((member) => hits(member, seen));
   };
   const found = new Set([
-    ...Object.entries(controls ?? {}).flatMap(([automation, controlled]) => (controlled.some((id) => hits(id)) ? [automation] : [])),
+    ...Object.entries(typeof controls === "string" ? {} : controls.controls).flatMap(([automation, controlled]) =>
+      controlled.some((id) => hits(id)) ? [automation] : [],
+    ),
     ...extra.map((item) => item.entityId),
   ]);
   return [...found].flatMap((entityId) => {
@@ -248,9 +253,80 @@ function ownControlling(context: RoomContext, controls: OwnControls, ids: readon
   });
 }
 
-// The user's automations that control anything in the room, on or off.
-export function automationsActingIn(context: RoomContext, areaId: string, controls: OwnControls): OwnAutomation[] {
-  return ownControlling(context, controls, context.h.areas[areaId]?.entityIds ?? [], []);
+// Automations Taxis already knows to control the targets, from the recipes' read.
+function knownControllers(context: RoomContext, areaId: string, key: PossibilityKey): { entityId: string }[] {
+  const { h, naming, installed } = context;
+  if (key === "motion_lights" || key === "exterior_lights")
+    return installed?.controllers[canonicalId("light", areaCodes(h, naming)[areaId].code, helperSuffixes(naming).lights)] ?? [];
+  if (key === "area_climate") return targets(context, areaId, key).flatMap((id) => installed?.controllers[id] ?? []);
+  return [];
+}
+
+// The user's automations that control what this possibility would, on or off.
+// Null: it controls nothing an automation of theirs could fight over.
+export function automationsControlling(context: RoomContext, areaId: string, key: PossibilityKey, controls: OwnControls): OwnAutomation[] | null {
+  const controlled = targets(context, areaId, key);
+  return controlled.length ? ownControlling(context, controls, controlled, knownControllers(context, areaId, key)) : null;
+}
+
+// What has to start an automation before it does the same job, and not merely
+// switch the same things. The others are never claimed.
+const MOTION = ["motion", "presence", "occupancy"];
+const JOB_STARTS: Partial<Record<PossibilityKey, readonly string[]>> = {
+  motion_lights: MOTION,
+  area_climate: MOTION,
+  media_off: MOTION,
+  bathroom_fan: ["humidity"],
+};
+function looksAt(h: Hierarchy, id: string, classes: readonly string[], seen = new Set<string>()): boolean {
+  const entity = h.entities[id];
+  if (!entity || seen.has(id)) return false;
+  seen.add(id);
+  return classes.includes(entity.deviceClass ?? "") || (entity.members ?? []).some((member) => looksAt(h, member, classes, seen));
+}
+
+const CONTROLLED: Partial<Record<PossibilityKey, string>> = {
+  motion_lights: "these lights",
+  exterior_lights: "these lights",
+  area_climate: "this thermostat",
+  media_off: "these players",
+  bathroom_fan: "this fan",
+  covers_sun: "these blinds",
+};
+function alsoNote(key: PossibilityKey, others: readonly OwnAutomation[]): string | null {
+  if (!others.length) return null;
+  const shown = [...others.slice(0, 2).map((item) => `“${item.name}”`), ...(others.length > 2 ? [`${others.length - 2} more`] : [])];
+  const one = others.length === 1;
+  return `Your ${one ? "automation" : "automations"} ${list(shown)} also ${one ? "controls" : "control"} ${CONTROLLED[key]}. Both would act.`;
+}
+
+// A hub most of whose devices are not answering: the health page's rule, without
+// its wait.
+function hubDown(h: Hierarchy, hubId: string): boolean {
+  let total = 0;
+  let down = 0;
+  for (const device of Object.values(h.devices)) {
+    if (device.viaDeviceId !== hubId || device.disabled) continue;
+    const counted = device.entityIds.flatMap((id) => {
+      const entity = h.entities[id];
+      return entity && !entity.disabled && !QUIET_DOMAINS.has(entity.domain) ? [entity] : [];
+    });
+    if (!counted.length) continue;
+    total++;
+    if (counted.filter((entity) => entity.state === "unavailable").length * 2 >= counted.length) down++;
+  }
+  return down >= 3 && down * 5 >= total * 4;
+}
+
+// The failed integration or dead hub that explains why an entity is silent.
+function outageOf(h: Hierarchy, entityId: string): { id: string; name: string } | null {
+  const entity = h.entities[entityId];
+  if (!entity || entity.disabled) return null;
+  const entry = entity.configEntryId ? h.configEntries[entity.configEntryId] : undefined;
+  if (entry && !entry.disabledBy && Object.hasOwn(ENTRY_FAILURES, entry.state)) return { id: `entry:${entry.id}`, name: entry.title };
+  const via = entity.deviceId ? h.devices[entity.deviceId]?.viaDeviceId : null;
+  const hub = via ? h.devices[via] : undefined;
+  return hub && !hub.disabled && hubDown(h, hub.id) ? { id: `hub:${hub.id}`, name: hub.name } : null;
 }
 
 type Kind = "activity" | "presence" | "illuminance" | "window" | "humidity" | "fan" | "leak" | "outdoor" | "lights";
@@ -329,7 +405,7 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
   };
   const detailTarget = (key: PossibilityKey, step: "equipment" | "parameters" | "review" = "equipment"): RowTarget =>
     isGuideKey(key) ? { type: "detail", key, step } : { type: "recipes" };
-  const unchecked = controls === null ? "Taxis hasn't checked your own automations yet." : undefined;
+  const unchecked = typeof controls === "string" ? OWN_UNKNOWN[controls] : null;
   const usesOccupancy = new Set<PossibilityKey>();
   let occupancyReady: PossibilityRow | null = null;
 
@@ -339,14 +415,22 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
     const live = automationEntity(h, id);
     const entry = installed?.automations[id];
     const cell = area.cells.find((item) => item.recipe === key);
-    const controllers =
-      key === "motion_lights" || key === "exterior_lights"
-        ? (installed?.controllers[canonicalId("light", code, helperSuffixes(naming).lights)] ?? [])
-        : key === "area_climate"
-          ? inv.thermostat.flatMap((row) => installed?.controllers[row.entityId] ?? [])
-          : [];
     const controlled = targets(context, areaId, key);
-    const own = controlled.length && relevant.has(key) ? ownControlling(context, controls, controlled, controllers).filter((item) => item.on) : [];
+    const own =
+      controlled.length && relevant.has(key)
+        ? ownControlling(context, controls, controlled, knownControllers(context, areaId, key)).filter((item) => item.on)
+        : [];
+    const classes = JOB_STARTS[key];
+    const doing =
+      classes && typeof controls !== "string" ? own.filter((item) => controls.starts[item.entityId]?.some((from) => looksAt(h, from, classes))) : [];
+    const also = alsoNote(
+      key,
+      own.filter((item) => !doing.includes(item)),
+    );
+    const noted = (...notes: (string | null)[]) => {
+      const text = notes.filter(Boolean).join(" ");
+      return text ? { note: text } : {};
+    };
     const pending = pendingAutomation(changes, id);
     const base = { id: key, icon: ICON[key], title: TITLE[key] };
 
@@ -371,14 +455,14 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
       if (record?.recipes.some((recipe) => recipe.key === "occupancy")) usesOccupancy.add(key);
       continue;
     }
-    if (own.length) {
+    if (doing.length) {
       result.have.push({
         ...base,
-        detail: `Your ${own.length === 1 ? "automation" : "automations"} ${list([
-          ...own.slice(0, 3).map((item) => `“${item.name}”`),
-          ...(own.length > 3 ? [`${own.length - 3} more`] : []),
-        ])} ${own.length === 1 ? "does" : "do"} this.`,
-        action: { label: "Check", target: { type: "automation", entityId: own[0].entityId } },
+        detail: `Your ${doing.length === 1 ? "automation" : "automations"} ${list([
+          ...doing.slice(0, 3).map((item) => `“${item.name}”`),
+          ...(doing.length > 3 ? [`${doing.length - 3} more`] : []),
+        ])} ${doing.length === 1 ? "does" : "do"} this.`,
+        action: { label: "Check", target: { type: "automation", entityId: doing[0].entityId } },
       });
       continue;
     }
@@ -388,7 +472,12 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
       continue;
     }
     if (pending) {
-      result.now.push({ ...base, detail: "Waiting in Changes until you apply it.", action: { label: "Open Changes", target: { type: "changes" } } });
+      result.now.push({
+        ...base,
+        detail: "Waiting in Changes until you apply it.",
+        ...noted(also),
+        action: { label: "Open Changes", target: { type: "changes" } },
+      });
       if (recipesFor(context, area, key).includes("occupancy")) usesOccupancy.add(key);
       continue;
     }
@@ -450,7 +539,7 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
         ...base,
         title,
         detail: uses.length ? `With ${names(h, uses)}.` : "The equipment is here.",
-        note: "Taxis hasn't checked what is installed yet.",
+        ...noted("Taxis hasn't checked what is installed yet.", also),
         action: { label: "Details", target: detailTarget(key) },
       };
     } else {
@@ -468,7 +557,7 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
         ...base,
         title,
         detail: `${plan.uses.length ? `With ${names(h, plan.uses)}. ` : ""}${plan.summary}`,
-        ...(unchecked && controlled.length ? { note: unchecked } : {}),
+        ...noted(also, controlled.length ? unchecked : null),
         action: { label: "Set up", target: { type: "setup", key } },
       };
     }
@@ -492,10 +581,29 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
   }
 
   // ---- Something there but not reporting ----------------------------------
+  // One row for all that a failed integration or a dead hub took with it.
+  const outages = new Map(silent.map((row) => [row.entityId, outageOf(h, row.entityId)]));
+  const lost = (id: string) =>
+    new Set(silent.filter((row) => outages.get(row.entityId)?.id === id).map((row) => h.entities[row.entityId].deviceId ?? row.entityId)).size;
   for (const row of silent) {
     const keys = (REPORTING[row.capability] ?? []).filter((key) => relevant.has(key));
     if (!keys.length) continue;
     const entity = h.entities[row.entityId];
+    const outage = outages.get(row.entityId);
+    if (outage) {
+      const n = lost(outage.id);
+      check(
+        `outage:${outage.id}`,
+        {
+          icon: ICON[keys[0]],
+          title: `Check ${outage.name}`,
+          detail: `${count(n, "device")} from ${outage.name} ${n === 1 ? "isn't" : "aren't"} answering. Check ${outage.name} first.`,
+          target: detailTarget(keys[0]),
+        },
+        keys,
+      );
+      continue;
+    }
     check(
       `silent:${row.entityId}`,
       {
@@ -507,14 +615,19 @@ export function roomPossibilities(context: RoomContext, area: AreaReadiness, con
       keys,
     );
   }
-  for (const [id, item] of checks) {
-    const unlocks = [...item.unlocks].map((key) => TITLE[key]);
-    if (!unlocks.length) continue;
+  const there = new Set(result.have.map((row) => row.id));
+  const outagesFirst = [...checks].sort(([a], [b]) => Number(b.startsWith("outage:")) - Number(a.startsWith("outage:")));
+  for (const [id, item] of outagesFirst) {
+    if (!item.unlocks.size) continue;
+    const titles = (label: string, used: boolean) => {
+      const found = [...item.unlocks].filter((key) => there.has(key) === used).map((key) => TITLE[key]);
+      return found.length ? ` ${label}: ${found.join(", ")}.` : "";
+    };
     result.check.push({
       id,
       icon: item.icon,
       title: item.title,
-      detail: `${item.detail} Needed for: ${unlocks.join(", ")}.`,
+      detail: `${item.detail}${titles("Needed for", false)}${titles("Used by", true)}`,
       action: { label: "Check", target: item.target },
     });
   }

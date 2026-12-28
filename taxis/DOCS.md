@@ -1121,19 +1121,23 @@ what needs a check, with a total for the house. No room type is needed.
 A room page starts with four groups:
 
 - **You have it already.** A Taxis automation that is installed (with its state),
-  or one of your own automations that controls the same lights, thermostats, fan
-  or players.
+  or one of your own automations that does the same job: it is on, controls the
+  same lights, thermostat, fan or players, and starts from a motion or presence
+  sensor (a humidity sensor for the fan).
 - **You can have it now.** Everything it needs is there. **Set up** shows what will
-  be made and which of your automations act in the room, then adds the helpers and
+  be made and which of your automations control the same devices, then adds the helpers and
   automations to **Changes** in one press. Nothing is written to Home Assistant
-  until you apply, and applied automations are switched on.
+  until you apply, and applied automations are switched on. When another of your
+  automations also controls the same devices, the row says that both would act.
 - **Check these first.** Something is there but not usable, for example a sensor
-  that isn't reporting, or equipment with no room that may belong here.
+  that isn't reporting, or equipment with no room that may belong here. When an
+  integration or a hub is down, its silent devices are one row.
 - **If you want more.** A kind of device that is missing, where to place it and
   what it gives. Taxis never names a brand, and never suggests buying a kind of
   device the room already has.
 
-Taxis says when it hasn't yet checked what is installed or your own automations.
+Taxis says when it hasn't yet checked what is installed, and when it is checking
+or couldn't check your own automations (with **Try again**).
 The **Room audit** section at the bottom holds the detailed evidence.
 
 ## Guide

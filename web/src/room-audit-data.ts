@@ -10,7 +10,7 @@ import { automationIdFor, type RecipeInstalled } from "../../shared/recipes.ts";
 import { isHelperEntity } from "../../shared/roles.ts";
 import type { AreaNode, Change, EntityItem, Hierarchy } from "../../shared/types.ts";
 import { isEmptyRoom } from "./home-dashboard-data.ts";
-import { integrationIncidents } from "./integration-incidents.ts";
+import { roomIncidents } from "./integration-incidents.ts";
 
 const auxiliaryCapabilities = ["thermostat", "speaker", "tv", "cover", "fan"] as const satisfies readonly Capability[];
 const auditSensors = [
@@ -114,8 +114,6 @@ export function roomAudit(
         return organizeEntityType(entity) !== "helpers" && (row.capability !== "fan" || entity.domain !== "switch" || row.counts);
       });
   const sensors = individual(auditSensors);
-  const { incidents } = integrationIncidents(h);
-  const affectedIntegrations = incidents.filter(({ roomIds, unverified }) => roomIds.includes(room.id) || unverified.some(({ areaId }) => areaId === room.id));
   return {
     active: allEntities.filter((entity) => !entity.disabled).length,
     devices: room.deviceIds.length,
@@ -127,7 +125,7 @@ export function roomAudit(
     lights: individual(["lights"]),
     helpers,
     motionInputMatches: roomChange ? [] : sharedMotionInputs(h, room.id, helpers),
-    integrations: affectedIntegrations,
+    integrations: roomIncidents(h, room.id),
     nightLights,
     goals: assessment
       ? auditGoalList(
