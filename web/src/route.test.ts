@@ -1,12 +1,30 @@
 import { describe, expect, it } from "vitest";
 
 import { normalizeLegacyHash } from "../../shared/route-hash.ts";
-import { AI_SETTINGS, AREAS_HOME, BUTTONS, DESCRIBE, GO_LIVE, GUIDE, JEV_SETTINGS, RECIPES, ROOMS, SETTINGS, parseHash, toHash, type Route } from "./route.ts";
+import {
+  AI_SETTINGS,
+  ALL_AUTOMATIONS,
+  AREAS_HOME,
+  BUTTONS,
+  DESCRIBE,
+  GO_LIVE,
+  GUIDE,
+  HOUSE_RECIPES,
+  JEV_SETTINGS,
+  RECIPES,
+  ROOMS,
+  SETTINGS,
+  parseHash,
+  toHash,
+  type Route,
+} from "./route.ts";
 
 // The address bar is the app's router: every page must come back from its own hash.
 const ROUTES: Route[] = [
   GUIDE,
   GO_LIVE,
+  ALL_AUTOMATIONS,
+  HOUSE_RECIPES,
   { page: "guide", areaId: "kitchen" },
   ROOMS,
   AREAS_HOME,
@@ -102,7 +120,7 @@ describe("the home page", () => {
 
   it("falls back to the first tab of a page for an unknown tab", () => {
     expect(parseHash("#parameters/bogus")).toEqual({ page: "parameters", tab: "capabilities" });
-    expect(parseHash("#automations/bogus")).toEqual(RECIPES);
+    expect(parseHash("#automations/bogus")).toEqual(ALL_AUTOMATIONS);
     expect(parseHash("#settings/bogus")).toEqual(SETTINGS);
     expect(parseHash("#area/kitchen/bogus")).toEqual({ page: "areas", sel: { kind: "area", id: "kitchen" }, tab: "overview" });
     expect(parseHash("#health/bogus")).toEqual({ page: "health" });
@@ -119,4 +137,19 @@ describe("the Entities tab of what is in no area", () => {
 it("opens Describe from its own link", () => {
   expect(parseHash("#automations/describe")).toEqual(DESCRIBE);
   expect(toHash(DESCRIBE)).toBe("#automations/describe");
+});
+
+it("opens the page of all automations, keeps the older links and links to a row", () => {
+  expect(toHash(ALL_AUTOMATIONS)).toBe("#automations");
+  expect(parseHash("#automations")).toEqual(ALL_AUTOMATIONS);
+  expect(parseHash("#organize/automations")).toEqual(ALL_AUTOMATIONS);
+  expect(normalizeLegacyHash("#organize/automations")).toBe("#automations");
+  const list = { page: "organize", type: "automations", id: null } as const;
+  expect(parseHash(toHash(list))).toEqual(list);
+  expect(normalizeLegacyHash(toHash(list))).toBe(toHash(list));
+  expect(parseHash("#organize/automations/automation.a")).toEqual({ ...list, id: "automation.a" });
+  expect(parseHash("#automations/recipes")).toEqual(RECIPES);
+  expect(parseHash(toHash(HOUSE_RECIPES))).toEqual(HOUSE_RECIPES);
+  const row = { page: "automations", tab: "live", controlId: "taxis_x" } as const;
+  expect(parseHash(toHash(row))).toEqual(row);
 });

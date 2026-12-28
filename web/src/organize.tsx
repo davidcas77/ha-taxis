@@ -16,7 +16,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { listKeyFor } from "../../shared/groups.ts";
 import { entityMatchesSection, isOrganizeEntityType, organizeEntityType } from "../../shared/organize.ts";
@@ -32,6 +32,7 @@ import { BlueprintRecords } from "./blueprints.tsx";
 import { AreaCodeField } from "./naming.tsx";
 import { ROLE_LABEL } from "./spaces.tsx";
 import { useTaxis, type OrganizeType, type Route } from "./state.tsx";
+import { ALL_AUTOMATIONS } from "./route.ts";
 import { useStoredValue } from "./storage.ts";
 import { useStoredChoice } from "./storage.ts";
 import { AreaMultiSelect, FilterChips, Pagination, RecordsSplit, useAreaFilter, usePagination } from "./records.tsx";
@@ -141,6 +142,13 @@ export function OrganizePage({ h, type, id, go }: { h: Hierarchy; type: Organize
     go({ page: "organize", type, id: next });
     setStep(next ? "props" : "items");
   };
+  // Back from an automation goes to where it was opened: the older list when it was
+  // on screen first, else the page of all automations.
+  const fromList = useRef(false);
+  useEffect(() => {
+    if (type === "automations" && id === null) fromList.current = true;
+  }, [type, id]);
+  const back = () => (type === "automations" && !fromList.current ? go(ALL_AUTOMATIONS) : select(null));
   const show = (s: Step) => (step === s ? "flex" : "hidden");
   const [devicesView, setDevicesView] = useStoredChoice<View>("taxis:organize-view:devices", VIEWS, "table");
   const [entitiesView, setEntitiesView] = useStoredChoice<View>("taxis:organize-view:entities", VIEWS, "records");
@@ -269,7 +277,12 @@ export function OrganizePage({ h, type, id, go }: { h: Hierarchy; type: Organize
           )}
           details={
             <>
-              <BackBar label={TYPE_NAME[type]} onBack={() => select(null)} />
+              <BackBar label={TYPE_NAME[type]} onBack={back} />
+              {type === "automations" && (
+                <button type="button" className="min-h-11 px-4 text-left text-[13px] text-accent hover:underline" onClick={() => go(ALL_AUTOMATIONS)}>
+                  All automations
+                </button>
+              )}
               <div className={type === "helpers" ? "p-4 max-md:pb-20" : "p-4"}>
                 <Properties h={h} type={type} id={id} go={go} clear={() => select(null)} />
               </div>

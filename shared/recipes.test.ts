@@ -2687,12 +2687,12 @@ describe("announce", () => {
   it("needs a text-to-speech entity that exists, and a speaker in an area with Occupancy", () => {
     expect(tellMe([livingSpeaker])).toMatchObject({
       status: "missing",
-      missing: ["A text-to-speech entity (Parameters, House)", "A speaker that counts in an area that has Occupancy (Capabilities, Recipes)"],
+      missing: ["A text-to-speech entity (Parameters, House)", "A speaker that counts in an area that has Occupancy (Capabilities, Ready-made)"],
       inputs: [],
     });
     expect(tellMe([livingSpeaker], { params: ready }).missing).toEqual([
       "The text-to-speech entity “tts.cloud” isn't in Home Assistant (Parameters, House)",
-      "A speaker that counts in an area that has Occupancy (Capabilities, Recipes)",
+      "A speaker that counts in an area that has Occupancy (Capabilities, Ready-made)",
     ]);
     expect(tellMe(specs, { params: setHouse(EMPTY_PARAMETERS, "tts_entity", "tts.nope"), installed: { automations: installedOcc("living") } }).missing).toEqual(
       ["The text-to-speech entity “tts.nope” isn't in Home Assistant (Parameters, House)"],

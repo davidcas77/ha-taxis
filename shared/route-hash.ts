@@ -9,12 +9,17 @@
 //   #area/<id>/devices           #area/<id>/devices-entities
 //   #area/<id>/entities          #area/<id>/devices-entities
 //
-// Recipes and Buttons are the two tabs of one Automations page, and the AI
+// Recipes and Buttons are tabs of one Automations page, and the AI
 // administration is a tab of Settings:
 //
 //   #recipes, #parameters/recipes   #automations/recipes
 //   #buttons, #buttons/<control>    #automations/buttons, #automations/buttons/<control>
 //   #ai-admin, #ai                  #settings/ai
+//
+// The automations list in Organize gave way to that page (its older form, for
+// names and rooms, is #organize/automations/list):
+//
+//   #organize/automations           #automations
 //
 // The control panel is gone, so its links open the Overview or the same room:
 //
@@ -25,6 +30,7 @@ export const DEVICES_ENTITIES = "devices-entities";
 export function normalizeLegacyHash(hash: string): string {
   const parts = hash.replace(/^#/, "").split("/");
   const [head, a, b] = parts;
+  if (head === "organize" && a === "automations" && !b && parts.length <= 3) return "#automations";
   if (head === "control" && parts.length <= 2) return a ? `#guide/${a}` : "#guide";
   if (head === "parameters" && a === "recipes") return "#automations/recipes";
   if (head === "recipes" && parts.length === 1) return "#automations/recipes";

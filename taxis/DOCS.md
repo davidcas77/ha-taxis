@@ -6,9 +6,9 @@ organise it: rename, move, label and categorise, then apply the changes to Home
 Assistant in one go.
 
 **Overview** opens first: pick up a room's setup there, or see what your rooms can do.
-**Rooms** opens the room chooser. **Devices** and **Entities** open their inventory views. **Buttons** opens button mapping.
-**Changes** holds proposals waiting for review. **Tools** contains Go live, Areas,
-Organize, Recipes, Parameters and Health. **Settings** contains editing
+**Rooms** opens the room chooser. **[Automations](#automations)** holds everything about automations. **Devices** and **Entities** open their inventory views.
+**Changes** holds proposals waiting for review. **Tools** contains Areas,
+Organize, Parameters and Health. **Settings** contains editing
 preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxis).
 
 - Open **Rooms → Whole-home report** for a local list of registered areas,
@@ -370,7 +370,7 @@ What Taxis knows about each area, and the choices later features build on. The
 page has a bar of tabs: **Capabilities**, **Helpers**, **Area codes**, **House**,
 **Occupancy**, **Lighting**, **Media**, **Climate**, **Bathroom fan**, **Exterior**,
 **Covers** and **Safety**.
-Open **Tools → Recipes** for the recipe catalogue.
+Open **Automations → Ready-made** for the recipe catalogue.
 
 **Capabilities** is a table of areas by capability: lights, motion, presence,
 doors, windows, temperature, humidity, light level, climate, speakers, TVs,
@@ -602,9 +602,24 @@ runs from one time to a later one on the same day (the end can be 23:59 at the
 latest); a day is in one group only, and a day in none has no comfort time. Taxis
 writes the line in one spelling, and hovering over it spells it out.
 
+## Automations
+
+**Automations** lists every automation in your home in three groups: **Needs
+attention**, **On** and **Off**. Each row says its room, whose it is (made by Taxis,
+yours, from your description, or a button), what it controls, and when it last ran
+where Taxis knows. **Needs attention** says why in one sentence. Being off is not a
+problem. When Taxis can't read something it says so, and never guesses on or off.
+
+Search, filter by room or by whose it is, and press a row to open the automation.
+**Review and go live** and **Hand back** open that room on the Go live tab, which
+still asks before it switches anything. **New automation** starts one for a room, from
+your own words, for a button or remote, or for the whole house. **Edit names and
+rooms** opens the list with bulk edits and the table view. Health problems show here
+once Health has run.
+
 ## Go live
 
-**Overview → Go live**, or **Tools → Go live**. This page lists every automation Taxis
+**Overview → Go live**, or **Automations → Go live**. This page lists every automation Taxis
 has made and whether it is running. An automation that is installed but off does
 nothing, so Overview counts only the live ones.
 
@@ -646,7 +661,7 @@ names it so you can remove that line.
 
 ## Describe
 
-**Automations → Describe**, or **Tools → Describe**. Write what should happen in your own
+**Automations → Describe**. Write what should happen in your own
 words, choose one to three rooms and press **Make a draft**. It needs your own AI service
 with a Strong model (see [AI](#ai-optional)).
 
@@ -678,7 +693,7 @@ next restart or reload.
 
 ## Recipes
 
-**Automations → Recipes.** By default the list shows only the recipes that fit
+**Automations → Ready-made.** By default the list shows only the recipes that fit
 each area, so a row that says _Missing requirements_ means something is really
 missing: Occupancy needs a motion or presence sensor (or a bedroom); Motion lights
 an interior area with lights and a sensor; Media off a speaker or a TV; Area climate
@@ -758,7 +773,7 @@ reporting; see _House recipes_ below):
 - **Bathroom fan**, **Exterior lights**, **Left open**, **Appliance done** and
   **Announce** are described below.
 
-Open **Tools → Recipes**. Its **Table** view
+Open **Automations → Ready-made**. Its **Table** view
 shows areas by recipes, with a row for the house at the top for Announce. Switch
 to **Records** for a searchable list and a selected recipe's explanation, status,
 requirements and proposed changes. Selecting or inspecting a recipe does not
@@ -1070,7 +1085,7 @@ sun automation (blueprint version 1) shows as out of date until it is updated.
 
 ### House recipes
 
-These are not for one room. **Automations → Recipes** lists them in a **House** table
+These are not for one room. **Automations → Ready-made** lists them in a **House** table
 under the areas (and as _House_ rows in the records view). Their automations have no
 area: `taxis_<recipe>_house`. The three automations share one pause switch,
 `input_boolean.taxis_paused` ("Taxis house automations paused"), which Taxis makes

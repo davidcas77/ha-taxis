@@ -298,7 +298,7 @@ function planHousePresence(e: Env): RecipeCell {
 
   const missing: string[] = [];
   const notes: string[] = [];
-  if (members.length === 0) missing.push("An area with Occupancy installed (Recipes)");
+  if (members.length === 0) missing.push("An area with Occupancy installed (Ready-made)");
 
   const pause = housePause(e, there);
   const away = awaySwitch(e);

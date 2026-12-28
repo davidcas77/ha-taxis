@@ -38,6 +38,8 @@ Requires Home Assistant OS or a Supervised installation (the ones with
 
 ## What it does
 
+- **Automations.** One page for every automation in your home: what needs
+  attention, what is on and off, whose it is and what it controls.
 - **Go live.** See which of your automations do the same job as the one Taxis made,
   and what will be different. One press switches yours off and Taxis's on, and one
   press hands the room back.
@@ -107,12 +109,12 @@ Requires Home Assistant OS or a Supervised installation (the ones with
   expandable guidance. Native area type and location labels inform recipe
   defaults, including ventilation.
   Capability counts explain which named entities count and which are excluded.
-- **Recipes:** a tab of **Automations**, listing the recipes that fit each area (or all of them on request), with Table and Records views to inspect
+- **Ready-made:** a tab of **Automations**, listing the recipes that fit each area (or all of them on request), with Table and Records views to inspect
   status, requirements and proposed native automations for occupancy, lighting,
   media, climate, ventilation and notifications. Space-scoped recipes are
   available alongside the legacy whole-home scope. The generated automations
   keep working when Taxis is stopped.
-- **Buttons:** Open the button mapping page from the main menu to inspect remotes,
+- **Buttons:** Open the Buttons tab of **Automations** to inspect remotes,
   wall controls and Home Assistant button inputs. Record your own mappings in
   Taxis even when Home Assistant doesn't report the control's press types. Browse
   detected presses grouped by button in Tree view, or compare button columns and

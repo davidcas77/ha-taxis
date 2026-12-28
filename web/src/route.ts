@@ -9,7 +9,7 @@ import { approveHash, confirmDraftNavigation, consumeApprovedHash } from "./draf
 // the current pages:
 //
 //   Overview and guided rooms (Guide) · Rooms · Changes · Areas · Organize ·
-//   Automations (Recipes, Buttons, Go live, Describe) · Parameters · Health · Settings (General, AI)
+//   Automations (All, Go live, Buttons, Describe, Ready-made) · Parameters · Health · Settings (General, AI)
 //
 // The Overview is the home page: an empty or unknown hash opens it.
 
@@ -53,8 +53,8 @@ export const PARAMETER_TABS = [
 ] as const;
 export type ParameterTab = (typeof PARAMETER_TABS)[number];
 
-// Native automations Taxis writes (Recipes), the controls that trigger them (Buttons), switching them on (Go live), and drafts made from a description (Describe).
-export const AUTOMATION_TABS = ["recipes", "buttons", "live", "describe"] as const;
+// Every automation in the home (All), switching Taxis' ones on (Go live), the controls that trigger them (Buttons), drafts made from a description (Describe), and the ready-made ones (Recipes).
+export const AUTOMATION_TABS = ["all", "live", "buttons", "describe", "recipes"] as const;
 export type AutomationTab = (typeof AUTOMATION_TABS)[number];
 
 export const SETTINGS_TABS = ["general", "ai"] as const;
@@ -64,7 +64,7 @@ export type Route =
   | { page: "areas"; sel: Selection; tab: AreaTab }
   | { page: "organize"; type: OrganizeType; id: string | null }
   | { page: "parameters"; tab: ParameterTab }
-  // `controlId` picks a control on the Buttons tab.
+  // `controlId` picks a control on the Buttons tab, a row on Go live, or "house" on Ready-made.
   | { page: "automations"; tab: AutomationTab; controlId: string | null }
   | { page: "guide"; areaId: string | null }
   | { page: "rooms" }
@@ -84,7 +84,9 @@ export type Selection =
 export const GUIDE: Route = { page: "guide", areaId: null };
 export const ROOMS: Route = { page: "rooms" };
 export const AREAS_HOME: Route = { page: "areas", sel: { kind: "home" }, tab: "overview" };
+export const ALL_AUTOMATIONS: Route = { page: "automations", tab: "all", controlId: null };
 export const RECIPES: Route = { page: "automations", tab: "recipes", controlId: null };
+export const HOUSE_RECIPES: Route = { page: "automations", tab: "recipes", controlId: "house" };
 export const BUTTONS: Route = { page: "automations", tab: "buttons", controlId: null };
 export const GO_LIVE: Route = { page: "automations", tab: "live", controlId: null };
 export const DESCRIBE: Route = { page: "automations", tab: "describe", controlId: null };
@@ -109,9 +111,10 @@ export function parseHash(hash: string): Route {
     case "rooms":
       return ROOMS;
     case "automations":
-      if (a === "live") return GO_LIVE;
+      if (a === "live" || a === "buttons") return { page: "automations", tab: a, controlId: b || null };
       if (a === "describe") return DESCRIBE;
-      return a === "buttons" ? { page: "automations", tab: "buttons", controlId: b || null } : RECIPES;
+      if (a === "recipes") return b === "house" ? HOUSE_RECIPES : RECIPES;
+      return ALL_AUTOMATIONS;
     case "parameters":
       return { page: "parameters", tab: (PARAMETER_TABS as readonly string[]).includes(a ?? "") ? (a as ParameterTab) : PARAMETER_TABS[0] };
     case "health": {
@@ -125,6 +128,9 @@ export function parseHash(hash: string): Route {
     case "organize":
       // Floors and areas used to be two types; their links still open the tree.
       if (a === "floors" || a === "areas") return { page: "organize", type: "spaces", id: b ? `${a === "floors" ? "floor" : "area"}:${b}` : null };
+      // Without an id it is the page of all automations; "list" is the list that edits names and rooms.
+      if (a === "automations" && !b) return ALL_AUTOMATIONS;
+      if (a === "automations" && b === "list") return { page: "organize", type: a, id: null };
       return { page: "organize", type: isOrganizeType(a) ? a : "labels", id: b || null };
     // Older bookmarks: #labels/<id> and #categories/<scope>/<id>.
     case "labels":
@@ -157,8 +163,8 @@ export function toHash(r: Route): string {
     case "guide":
       return r.areaId ? `#guide/${enc(r.areaId)}` : "#guide";
     case "automations":
-      if (r.tab === "buttons") return r.controlId ? `#automations/buttons/${enc(r.controlId)}` : "#automations/buttons";
-      return `#automations/${r.tab}`;
+      if (r.tab === "all") return "#automations";
+      return r.controlId ? `#automations/${r.tab}/${enc(r.controlId)}` : `#automations/${r.tab}`;
     case "health":
       return r.check ? `#health/${r.check}` : "#health";
     case "rooms":
@@ -169,7 +175,8 @@ export function toHash(r: Route): string {
     case "parameters":
       return `#parameters/${r.tab}`;
     case "organize":
-      return r.id ? `#organize/${r.type}/${enc(r.id)}` : `#organize/${r.type}`;
+      if (r.id) return `#organize/${r.type}/${enc(r.id)}`;
+      return r.type === "automations" ? "#organize/automations/list" : `#organize/${r.type}`;
     case "areas": {
       const s = r.sel;
       if (s.kind === "area") return r.tab === "overview" ? `#area/${enc(s.id)}` : `#area/${enc(s.id)}/${r.tab}`;

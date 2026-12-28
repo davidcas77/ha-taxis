@@ -18,7 +18,7 @@ const PAGE_HELP: Record<AssistantScope["page"], string> = {
   organize:
     "Organize manages spaces, devices, entities, labels and categories. The Helpers registry lists existing helpers and shows membership evidence when available. Depending on settings and connection mode, eligible edits can open a direct confirmation or be queued for review in Changes.",
   recipes:
-    "Recipes prepare supported automations, blueprints and helpers. Pending proposals are not installed automations. This context does not read their YAML or installation status.",
+    "The Ready-made tab of Automations prepares supported automations, blueprints and helpers. Pending proposals are not installed automations. This context does not read their YAML or installation status.",
   health:
     "Health runs rule-based diagnostics. This assistant sees selected area availability/disabled/restored flags only, not the full Health report or historical evidence. Ask the user to paste a specific finding if needed.",
   changes:

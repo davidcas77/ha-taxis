@@ -19,8 +19,9 @@ from browser_common import BASE, launch
 VIEWPORTS = [(1280, 800), (375, 800)]
 
 # The pages of the navigation, in order, and what each tab strip offers.
-NAV = ["Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers", "Tools", "Settings"]
-TOOLS = ["Areas", "Organize", "Recipes", "Go live", "Describe", "Parameters", "Health"]
+NAV = ["Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Helpers", "Tools", "Settings"]
+TOOLS = ["Areas", "Organize", "Parameters", "Health"]
+AUTOMATION_TABS = ["All", "Go live", "Buttons", "Describe", "Ready-made"]
 ORGANIZE_TYPES = ["spaces", "labels", "category-automation", "category-script", "category-scene", "category-helpers",
                   "zones", "automations", "blueprints", "devices", "entities", "helpers"]
 PARAMETER_TABS = ["capabilities", "helpers", "area-codes", "house", "occupancy", "lighting", "media", "climate", "fan", "exterior", "covers", "safety"]
@@ -34,6 +35,7 @@ REDIRECTS = [
     ("#buttons/device%3Ademo_wall_buttons", "#automations/buttons/device%3Ademo_wall_buttons"),
     ("#ai-admin", "#settings/ai"),
     ("#ai", "#settings/ai"),
+    ("#organize/automations", "#automations"),
     ("#devices", "#organize/devices"),
     ("#entities", "#organize/entities"),
 ]
@@ -156,7 +158,7 @@ class UiEngine(unittest.TestCase):
                 view.first.click()
         # Devices and Entities show their table by default; the others have a list with the item beside it.
         for width, height in VIEWPORTS:
-            self.check_routes(["#organize/devices", "#organize/entities", "#organize/automations", "#organize/helpers"], width, height, table_view)
+            self.check_routes(["#organize/devices", "#organize/entities", "#organize/automations/list", "#organize/helpers"], width, height, table_view)
 
     def test_every_parameters_tab_fits(self):
         routes = ["#parameters/" + tab for tab in PARAMETER_TABS]
@@ -193,7 +195,7 @@ class UiEngine(unittest.TestCase):
 
     def test_a_hidden_column_is_one_arrow_away(self):
         page = self.new_page(375, 800)
-        self.open(page, "#organize/automations")
+        self.open(page, "#organize/automations/list")
         table = page.get_by_role("table", name="Automations list", exact=True)
         table.wait_for()
         arrow = table.get_by_role("button", name=re.compile(r"^Show the other columns of this row")).first
@@ -211,11 +213,17 @@ class UiEngine(unittest.TestCase):
         self.assertEqual(nav.get_by_role("button").evaluate_all(button_names), NAV)
         tools = nav.get_by_role("button", name="Tools", exact=True)
         tool_pages = nav.get_by_role("group", name="Tools pages", exact=True)
-        recipes = tool_pages.get_by_role("button", name="Recipes", exact=True)
-        buttons = nav.get_by_role("button", name="Buttons", exact=True)
+        automations = nav.get_by_role("button", name="Automations", exact=True)
         tools.click()
         self.assertEqual(tool_pages.get_by_role("button").evaluate_all(button_names), TOOLS)
-        recipes.click()
+        tools.press("Escape")
+        automations.click()
+        page.wait_for_function("location.hash === '#automations'")
+        strip = page.get_by_role("tablist", name="Automations")
+        expect(strip).to_be_visible()
+        self.assertEqual([text.strip() for text in strip.get_by_role("tab").all_inner_texts()], AUTOMATION_TABS)
+        ready, buttons = strip.get_by_role("tab", name="Ready-made", exact=True), strip.get_by_role("tab", name="Buttons", exact=True)
+        ready.click()
         page.wait_for_function("location.hash === '#automations/recipes'")
         page.get_by_role("table", name="Recipe types", exact=True).wait_for()
         self.assertEqual(page.get_by_role("heading", name="Recipes", exact=True).count(), 0)
@@ -223,27 +231,22 @@ class UiEngine(unittest.TestCase):
         details.get_by_role("heading", name="Occupancy", exact=True).wait_for()
         self.assertEqual(details.get_by_role("tab", name="Description", exact=True).count(), 1)
         self.assertEqual(details.get_by_role("tab", name="Availability", exact=True).count(), 1)
-        self.assertEqual(page.get_by_role("tablist", name="Automations").count(), 0)
-        tools.click()
-        expect(recipes).to_have_attribute("aria-current", "page")
-        buttons.click()
+        expect(ready).to_have_attribute("aria-selected", "true")
+        expect(automations).to_have_attribute("aria-current", "page")
+        buttons.focus()
+        buttons.press("Enter")
         page.wait_for_function("location.hash === '#automations/buttons'")
         page.get_by_role("heading", name="Buttons", exact=True).wait_for()
-        expect(buttons).to_have_attribute("aria-current", "page")
-        tools.click()
-        expect(tool_pages.get_by_role("button", name="Buttons", exact=True)).to_have_count(0)
-        self.assertEqual(recipes.get_attribute("aria-current"), None)
-        self.assertEqual(page.get_by_role("tablist", name="Automations").count(), 0)
+        expect(buttons).to_have_attribute("aria-selected", "true")
+        expect(ready).to_have_attribute("aria-selected", "false")
+        expect(automations).to_have_attribute("aria-current", "page")
         self.assertEqual(page.get_by_role("button", name="Refresh", exact=True).count(), 1)
         self.assertEqual(page.locator("header").get_by_text(re.compile(r"\d+ floors? · .*Read ")).count(), 0)
-        recipes.click()
-        page.wait_for_function("location.hash === '#automations/recipes'")
-        tools.click()
-        expect(recipes).to_have_attribute("aria-current", "page")
         page.goto(BASE + "/#automations/buttons/device%3Ademo_wall_buttons", wait_until="networkidle")
         page.reload(wait_until="networkidle")
         page.wait_for_function("location.hash === '#automations/buttons/device%3Ademo_wall_buttons'")
-        expect(buttons).to_have_attribute("aria-current", "page")
+        expect(buttons).to_have_attribute("aria-selected", "true")
+        expect(automations).to_have_attribute("aria-current", "page")
         page.get_by_role("heading", name="Buttons", exact=True).wait_for()
         nav.get_by_role("button", name="Settings", exact=True).click()
         page.wait_for_function("location.hash === '#settings'")
@@ -336,14 +339,20 @@ class UiEngine(unittest.TestCase):
                 page.wait_for_url("**/#organize/labels")
                 expect(nav.locator("[aria-current='page']:visible")).to_have_count(0)
 
-                menu()
-                buttons = nav.get_by_role("button", name="Buttons", exact=True)
+                if tools.get_attribute("aria-expanded") == "true":
+                    tools.click()
+                automations = nav.get_by_role("button", name="Automations", exact=True)
+                automations.focus()
+                automations.press("Enter")
+                page.wait_for_url("**/#automations")
+                buttons = page.get_by_role("tablist", name="Automations").get_by_role("tab", name="Buttons", exact=True)
                 buttons.focus()
                 buttons.press("Enter")
                 page.wait_for_url("**/#automations/buttons")
-                menu()
-                expect(buttons).to_have_attribute("aria-current", "page")
+                expect(buttons).to_have_attribute("aria-selected", "true")
+                expect(automations).to_have_attribute("aria-current", "page")
                 expect(page.get_by_role("heading", name="Buttons", exact=True)).to_be_visible()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
 
     def test_health_link_opens_a_specific_check(self):
         page = self.new_page(1280, 800)

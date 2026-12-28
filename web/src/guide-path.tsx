@@ -229,7 +229,7 @@ export function GuidePath({
       <details className="rounded-lg border border-line bg-surface p-4">
         <summary className="cursor-pointer text-sm font-semibold">Legacy all-areas and safety goals</summary>
         <p className="-mt-1 text-xs text-muted">
-          These are legacy all-areas goals, not Space readiness. Open Recipes and select a Space to review its own plan.
+          These are legacy all-areas goals, not Space readiness. Open Ready-made and select a Space to review its own plan.
         </p>
         {goals.state === "loading" ? (
           <p className="text-[13px] text-muted">Reading…</p>

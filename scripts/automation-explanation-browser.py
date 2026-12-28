@@ -74,7 +74,7 @@ class AutomationExplanationBrowser(unittest.TestCase):
             page.on("request", track)
             page.route(re.compile(r"/api/automation-explanation/[^/]+/runs/[a-f0-9]{32}$"), sample_trace)
             page.route("**/compare-lux?*", compare)
-            page.goto(BASE + "/#organize/automations")
+            page.goto(BASE + "/#organize/automations/list")
             row = page.get_by_role("table", name="Automations list").get_by_role("row").filter(has_text="Kitchen motion light")
             row.get_by_role("button", name="Kitchen motion light Enabled").click()
             panel = page.get_by_role("region", name="Automation explanation")
@@ -142,11 +142,11 @@ class AutomationExplanationBrowser(unittest.TestCase):
                     read_trace.append(request.url)
 
             page.on("request", track)
-            page.goto(BASE + "/#organize/automations")
+            page.goto(BASE + "/#organize/automations/list")
             nav = page.get_by_role("navigation", name="Pages")
             tools = nav.get_by_role("button", name="Tools", exact=True)
-            for primary in ["Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Buttons", "Helpers"]:
-                # On a phone the last four are in the Tools menu.
+            for primary in ["Overview", "Rooms", "Automations", "Changes", "Devices", "Entities", "Helpers"]:
+                # On a phone the last three are in the Tools menu.
                 if primary == "Devices":
                     tools.click()
                 button = nav.get_by_role("button", name=primary, exact=True)

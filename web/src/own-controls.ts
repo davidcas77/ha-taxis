@@ -15,7 +15,10 @@ export function useOwnControls(fetchedAt: string): [OwnControls, () => void] {
     if (shared?.fetchedAt !== fetchedAt) {
       // A newer read than the page's is taken: ids that are gone are ignored.
       const request = api.recipesState(false, true).then(
-        (result): OwnControls => (result.ok && result.controls ? { controls: result.controls, starts: result.starts ?? {} } : "failed"),
+        (result): OwnControls =>
+          result.ok && result.controls
+            ? { controls: result.controls, starts: result.starts ?? {}, pressed: result.pressed ?? {}, unread: result.unread ?? [] }
+            : "failed",
         (): OwnControls => "failed",
       );
       shared = { fetchedAt, request };

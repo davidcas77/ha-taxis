@@ -23,16 +23,21 @@ export function RecipeRecords({
   cells,
   error,
   loading,
+  houseOnly = false,
+  onShowAll,
 }: {
   h: Hierarchy;
   installed: RecipeInstalled | null;
   cells: readonly RecipeCell[];
   error: string | null;
   loading: boolean;
+  // Only the ones for the whole house.
+  houseOnly?: boolean;
+  onShowAll?: () => void;
 }) {
   const { naming, inventory, inventorySaving, parameters, parametersSaving, changes, propose, busy, reviewChanges } = useTaxis();
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<RecipeCell["recipe"]>("occupancy");
+  const [selected, setSelected] = useState<RecipeCell["recipe"]>(houseOnly ? (Object.keys(HOUSE_RECIPE_LABEL)[0] as HouseRecipeKey) : "occupancy");
   const [chosenArea, setChosenArea] = useState<string | null>(null);
   const [chosenScope, setChosenScope] = useState<string | null>(null);
   const spaces = resolveSpaces(h, changes);
@@ -46,7 +51,7 @@ export function RecipeRecords({
     setShowingDetails(true);
     setDetailTab("description");
   };
-  const types = [...RECIPES.map((r) => r.key), ...(Object.keys(HOUSE_RECIPE_LABEL) as HouseRecipeKey[])];
+  const types = [...(houseOnly ? [] : RECIPES.map((r) => r.key)), ...(Object.keys(HOUSE_RECIPE_LABEL) as HouseRecipeKey[])];
   const filtered = types.filter((key) => RECIPE_LABEL[key].toLowerCase().includes(query.trim().toLowerCase()));
   const recipe = RECIPE_GUIDE[selected];
   const areas = Object.values(h.areas).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -119,6 +124,14 @@ export function RecipeRecords({
       detailsVisible={showingDetails}
       list={() => (
         <div className="min-h-0 flex-1 overflow-auto p-2">
+          {houseOnly && (
+            <p className="flex flex-wrap items-center gap-x-2 px-1 pb-2 text-xs text-muted">
+              For the whole house.
+              <button type="button" className="min-h-8 text-accent underline" onClick={onShowAll}>
+                Show all
+              </button>
+            </p>
+          )}
           <DataTable
             id="recipe-types"
             label="Recipe types"

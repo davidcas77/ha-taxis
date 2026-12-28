@@ -12,14 +12,11 @@ import {
   List,
   Loader2,
   MapPin,
-  MousePointerClick,
-  PenLine,
   RefreshCw,
   Settings,
   SlidersHorizontal,
   Wrench,
   Workflow,
-  Rocket,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -27,7 +24,7 @@ import { AskTaxis } from "./assistant-launcher.tsx";
 import { deferredView } from "./deferred-view.tsx";
 import { HealthProvider, useHealthCounts } from "./health-provider.tsx";
 import { rememberHomeRoom } from "./home-room-memory.ts";
-import { AREAS_HOME, BUTTONS, DESCRIBE, GO_LIVE, GUIDE, RECIPES, ROOMS, SETTINGS, toHash } from "./route.ts";
+import { ALL_AUTOMATIONS, AREAS_HOME, GUIDE, ROOMS, SETTINGS, toHash } from "./route.ts";
 import type { Filters } from "./spaces.tsx";
 import { useStoredFlag } from "./storage.ts";
 import { TaxisProvider, useNotices, useRoute, useTaxis, type Route, type Selection } from "./state.tsx";
@@ -66,7 +63,6 @@ function Shell() {
   const [showEmpty, setShowEmpty] = useStoredFlag("taxis:tree:show-empty", true);
   const filters = useMemo<Filters>(() => ({ maintenance, disabled }), [maintenance, disabled]);
   const { page } = route;
-  const buttonsOpen = page === "automations" && route.tab === "buttons";
   const roomId = page === "guide" ? route.areaId : null;
   const [roomContext, setRoomContext] = useState(roomId);
   const [floorPlanRoom, setFloorPlanRoom] = useState<string | null>(null);
@@ -136,7 +132,7 @@ function Shell() {
                 <MapPin className={`${iconClass} hidden sm:block`} aria-hidden />
                 Rooms
               </NavButton>
-              <NavButton active={page === "organize" && route.type === "automations"} onClick={() => go({ page: "organize", type: "automations", id: null })}>
+              <NavButton active={page === "automations" || (page === "organize" && route.type === "automations")} onClick={() => go(ALL_AUTOMATIONS)}>
                 <Workflow className={`${iconClass} hidden sm:block`} aria-hidden />
                 Automations
               </NavButton>
@@ -162,10 +158,6 @@ function Shell() {
               >
                 <List className={`${iconClass} hidden sm:block`} aria-hidden />
                 Entities
-              </NavButton>
-              <NavButton wide compact active={buttonsOpen} onClick={() => go(buttonsOpen ? route : BUTTONS)}>
-                <MousePointerClick className={`${iconClass} hidden sm:block`} aria-hidden />
-                Buttons
               </NavButton>
               <NavButton
                 wide
@@ -329,9 +321,6 @@ function Count({ tone, children }: { tone: "warn" | "danger"; children: ReactNod
 const TOOLS = [
   { label: "Areas", icon: MapPin, route: AREAS_HOME },
   { label: "Organize", icon: FolderTree, route: { page: "organize", type: "labels", id: null } },
-  { label: "Recipes", icon: Workflow, route: RECIPES },
-  { label: "Go live", icon: Rocket, route: GO_LIVE },
-  { label: "Describe", icon: PenLine, route: DESCRIBE },
   { label: "Parameters", icon: SlidersHorizontal, route: { page: "parameters", tab: "capabilities" } },
   { label: "Health", icon: HeartPulse, route: { page: "health" } },
 ] satisfies { label: string; icon: typeof MapPin; route: Route }[];
@@ -340,7 +329,6 @@ const TOOLS = [
 const PHONE_TOOLS = [
   { label: "Devices", icon: Cpu, route: { page: "organize", type: "devices", id: null } },
   { label: "Entities", icon: List, route: { page: "organize", type: "entities", id: null } },
-  { label: "Buttons", icon: MousePointerClick, route: BUTTONS },
   { label: "Helpers", icon: SlidersHorizontal, route: { page: "organize", type: "helpers", id: null } },
 ] satisfies { label: string; icon: typeof MapPin; route: Route }[];
 
@@ -372,7 +360,6 @@ function ToolsNavigation({ route, go }: { route: Route; go: (route: Route) => vo
 
   const isActive = (target: Route) => {
     if (route.page !== target.page) return false;
-    if (route.page === "automations") return target.page === "automations" && route.tab === target.tab;
     if (route.page === "organize" && target.page === "organize") {
       return target.type === "labels" ? !["devices", "entities", "automations", "helpers"].includes(route.type) : route.type === target.type;
     }

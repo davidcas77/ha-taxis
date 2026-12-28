@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildHierarchy, type RawRegistry } from "../server/model/hierarchy.ts";
 import { healthSnapshot } from "../server/health/assemble.ts";
 import { blueprintForRecipe, RECIPE_KEYS } from "./blueprints.ts";
-import { automationControls, HANDOVER_OUTPUTS, handoverRows, searchTargets, type HandoverRecord } from "./handover.ts";
+import { automationControls, automationJobs, automationLinks, HANDOVER_OUTPUTS, handoverRows, searchTargets, type HandoverRecord } from "./handover.ts";
 import { DEFAULT_NAMING } from "./naming.ts";
 import { EMPTY_INVENTORY } from "./inventory.ts";
 import { EMPTY_PARAMETERS } from "./parameters.ts";
@@ -324,6 +324,42 @@ describe("automationControls", () => {
     const sensor = blueprint({ button: "event.study_button", motion: "binary_sensor.study_motion", light_target });
     const input = home({ remote, sensor });
     expect(Object.keys(automationControls(input))).toEqual(["automation.sensor"]);
+  });
+
+  it("keeps what a button or remote starts, and what can't be read, apart from the rest", () => {
+    const input = home({
+      [TAXIS]: taxis(),
+      single: { triggers: motion, actions: [call("light.turn_on", "light.study_strip")] },
+      button: { triggers: [on("event.study_button")], actions: [call("light.toggle", "light.study_lamp")] },
+      unread: null,
+      templated: { triggers: motion, actions: [{ action: "light.turn_on", target: { entity_id: "{{ which }}" } }] },
+      notice: { triggers: motion, actions: [{ action: "notify.phone", data: { message: "x" } }] },
+    });
+    const jobs = automationJobs(input);
+    expect(jobs.controls).toEqual({ "automation.single": ["light.study_strip"] });
+    expect(jobs.pressed).toEqual({ "automation.button": ["light.study_lamp"] });
+    expect(jobs.unread.sort()).toEqual(["automation.templated", "automation.unread"]);
+  });
+
+  it("gives the same controls as automationControls, and the triggers automationLinks sees", () => {
+    const blueprint = {
+      use_blueprint: { path: "x/motion.yaml", input: { motion: "binary_sensor.study_motion", light_target: { entity_id: "light.study_strip" } } },
+    };
+    const input = home({
+      [TAXIS]: taxis(),
+      single: { triggers: motion, actions: [call("light.turn_on", "light.study_lamp")] },
+      yaml: null,
+      blueprint,
+    });
+    // One Home Assistant has a state for and no stored config at all.
+    input.snapshot.states["automation.unlisted"] = { ...input.snapshot.states["automation.yaml"] };
+    const jobs = automationJobs(input);
+    expect(jobs.controls).toEqual(automationControls(input));
+    expect(Object.keys(jobs.controls).sort()).toEqual(["automation.blueprint", "automation.single"]);
+    expect(Object.keys(jobs.starts)).toEqual(Object.keys(jobs.controls));
+    const links = new Map(automationLinks(input).map((link) => [link.entityId, link.triggers]));
+    for (const [entityId, triggers] of Object.entries(jobs.starts)) expect(triggers, entityId).toEqual(links.get(entityId));
+    expect(jobs.unread.sort()).toEqual(["automation.unlisted", "automation.yaml"]);
   });
 
   it("leaves out what only a button starts", () => {
