@@ -197,7 +197,8 @@ class FloorPlanLinkHistory(unittest.TestCase):
         expect(link).to_have_attribute("href", f"/history?entity_id={GROUP}")
         expect(link).to_have_attribute("target", "_top")
         expect(panel.get_by_role("link", name=re.compile("in Home Assistant History$"))).to_have_count(1)
-        expect(panel.get_by_text("Missing in Home Assistant", exact=False)).to_be_visible()
+        row = panel.get_by_role("listitem").filter(has=self.page.get_by_text(MISSING, exact=True))
+        expect(row.get_by_text("Missing in Home Assistant", exact=False)).to_be_visible()
         self.assertEqual(self.history, [])
 
     def test_shared_interruption_summary_export_and_activity_on_narrow_screen(self):
@@ -241,7 +242,9 @@ class FloorPlanLinkHistory(unittest.TestCase):
         self.assertEqual([line for line in interruption_section if line.startswith("2026-")],
                          [f"{entry['at']} · 3 channels · 2 areas" for entry in recent])
         self.assertIn("Unavailable at read", next(line for line in report.splitlines() if line.startswith(MOTION + " ·")))
-        self.assertEqual(self.history, [sorted([LIGHT, CABINET, MOTION, PRESENCE, WINDOW, FOREIGN, RELAY])])
+        # The demo window contact exists only with opt-in observation; a missing entity is not submitted.
+        window = [WINDOW] if WINDOW in self.house["hierarchy"]["entities"] else []
+        self.assertEqual(self.history, [sorted([LIGHT, CABINET, MOTION, PRESENCE, *window, FOREIGN, RELAY])])
         self.page.route(re.compile(re.escape(BASE) + r"/logbook\?"), lambda route: route.fulfill(body="Synthetic Activity destination"))
         activity.click()
         expect(self.page.get_by_text("Synthetic Activity destination", exact=True)).to_be_visible()
