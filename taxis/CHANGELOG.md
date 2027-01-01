@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.5
 
 - **Room occupancy.** Exclude one confirmed outage from a Recorder comparison by entering its start and end times. The result shows how much time was excluded.
 - **Room follow-ups.** See which rooms need a follow-up and why. The home report explains how equipment issue counts relate to room follow-ups, shows available integration status and links to Health when an integration is retrying or failed.
