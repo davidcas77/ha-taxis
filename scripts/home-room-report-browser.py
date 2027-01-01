@@ -250,8 +250,14 @@ class WholeHomeRoomsBrowser(unittest.TestCase):
         self.page.get_by_role("button", name="Refresh", exact=True).click()
         expect(report.get_by_text("No integration status was returned.", exact=True)).to_be_visible()
         expect(report.get_by_text("Demo Bridge", exact=False)).to_have_count(0)
+        expect(report.get_by_role("button", name="Integration details in Health")).to_have_count(0)
+
+        self.integration_state = "setup_retry"
+        self.page.get_by_role("button", name="Refresh", exact=True).click()
         report.get_by_role("button", name="Integration details in Health").click()
         expect(self.page).to_have_url(re.compile(r"#health/integrations$"))
+        expect(self.page.get_by_text("Integrations with a problem (1)", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("region", name="Integration issues")).to_be_visible()
 
 
 if __name__ == "__main__":

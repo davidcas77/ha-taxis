@@ -173,9 +173,11 @@ export function HomeRoomReportView({
               )}
               {integration.coverage && <p className="text-muted">{integration.coverage}</p>}
             </div>
-            <Button tone="ghost" onClick={() => openRoute({ page: "health", part: "integrations" })}>
-              Integration details in Health <ArrowRight className="size-3.5" aria-hidden />
-            </Button>
+            {integration.status && (
+              <Button tone="ghost" onClick={() => openRoute({ page: "health", part: "integrations" })}>
+                Integration details in Health <ArrowRight className="size-3.5" aria-hidden />
+              </Button>
+            )}
           </div>
         )}
         <details className="border-t border-line sm:hidden">

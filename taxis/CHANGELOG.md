@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Room occupancy.** Exclude one confirmed outage from a Recorder comparison by entering its start and end times. The result shows how much time was excluded.
-- **Room follow-ups.** See which rooms need a follow-up and why. The home report explains how equipment issue counts relate to room follow-ups, shows available integration status and links to Health.
+- **Room follow-ups.** See which rooms need a follow-up and why. The home report explains how equipment issue counts relate to room follow-ups, shows available integration status and links to Health when an integration is retrying or failed.
 - **Floor plan history.** See which linked channels qualify for the Recorder check and which were skipped. The check flags linked channels across rooms that became unknown or unavailable around the same time. When Taxis runs inside Home Assistant, open History for a skipped channel or Activity around a flagged interruption.
 
 ## 0.8.4

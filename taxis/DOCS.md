@@ -17,7 +17,8 @@ preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxi
   **Equipment issue** counts only unavailable or disabled equipment. **Room by room**
   also marks a room **Follow-up needed** for integration, assignment, rule and
   reading follow-ups. When Home Assistant reports an integration retrying or failed,
-  or gives no integration status, the report says so and links to **Health**.
+  the report says so and links to **Health**. When it gives no integration status,
+  the report says that too.
 - In the **Room overview**, open **Compare occupancy signals** to read how the
   room's occupancy helper, motion, optional presence or activity signal, and
   hold timer overlapped in Home Assistant Recorder.
