@@ -19,7 +19,7 @@ import {
   type ReportRoom,
 } from "./home-room-report-view-data.ts";
 import type { IntegrationIncidentEvidence } from "./integration-incidents.ts";
-import { AREAS_HOME, type Route } from "./route.ts";
+import type { Route } from "./route.ts";
 import { Badge, Button, Card, EmptyState, Field, inputClass, SearchField } from "./ui.tsx";
 
 const filtersKey = "taxis:rooms:home-report-filters";
@@ -173,8 +173,8 @@ export function HomeRoomReportView({
               )}
               {integration.coverage && <p className="text-muted">{integration.coverage}</p>}
             </div>
-            <Button tone="ghost" onClick={() => openRoute(AREAS_HOME)}>
-              Integration status on Home <ArrowRight className="size-3.5" aria-hidden />
+            <Button tone="ghost" onClick={() => openRoute({ page: "health", part: "integrations" })}>
+              Integration details in Health <ArrowRight className="size-3.5" aria-hidden />
             </Button>
           </div>
         )}

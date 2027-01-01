@@ -394,6 +394,7 @@ class RoomOccupancyBrowser(unittest.TestCase):
 
             page.route("**/*", guard)
             page.goto(BASE + "/#guide/hallway")
+            page.get_by_text("Room audit", exact=True).click()
             overview = page.get_by_role("region", name="Room overview")
             overview.get_by_text("Compare occupancy signals", exact=True).click()
             overview.get_by_label("Occupancy helper", exact=True).select_option(DEMO_FLAG)
