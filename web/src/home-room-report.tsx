@@ -11,12 +11,14 @@ import {
   filterReportRooms,
   homeRoomReportText,
   reportHelperLabels,
+  reportIntegrationEvidence,
   reportNotes,
   reportPriorities,
   type ReportFilter,
   type ReportReadState,
   type ReportRoom,
 } from "./home-room-report-view-data.ts";
+import type { IntegrationIncidentEvidence } from "./integration-incidents.ts";
 import type { Route } from "./route.ts";
 import { Badge, Button, Card, EmptyState, Field, inputClass, SearchField } from "./ui.tsx";
 
@@ -47,6 +49,7 @@ function downloadReport(value: string) {
 export function HomeRoomReportView({
   h,
   report,
+  integrations,
   read,
   areaChanges,
   openRoute,
@@ -55,6 +58,7 @@ export function HomeRoomReportView({
 }: {
   h: Hierarchy;
   report: HomeRoomReport;
+  integrations: IntegrationIncidentEvidence;
   read: ReportReadState;
   areaChanges: boolean;
   openRoute: (route: Route) => void;
@@ -80,6 +84,7 @@ export function HomeRoomReportView({
   const { assessed, areas, unassigned } = report.coverage;
   const timestamp = new Date(h.fetchedAt);
   const notes = reportNotes(report, read, areaChanges);
+  const integration = reportIntegrationEvidence(integrations, Object.keys(h.configEntries).length > 0);
   const pristineFilters = filter === "all" && !query.trim();
   const coverageDetails = (
     <div className="grid gap-2.5">
@@ -140,7 +145,7 @@ export function HomeRoomReportView({
             </h2>
             <p className="text-xs text-muted">
               {assessed} of {areas} rooms assessed
-              {totals.attention > 0 && ` · ${totals.attention} ${totals.attention === 1 ? "needs" : "need"} attention`}
+              {totals.attention > 0 && ` · ${countLabel(totals.attention, "room")} with equipment issues`}
             </p>
           </div>
           <Button
@@ -154,6 +159,27 @@ export function HomeRoomReportView({
             </span>
           </Button>
         </div>
+        <p className="text-xs text-muted">
+          Equipment issues count unavailable or disabled equipment. Room by room also tracks integration, assignment, rule and reading follow-ups.
+        </p>
+        {(integration.status || integration.coverage) && (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line pt-2 text-xs">
+            <div className="min-w-0 space-y-0.5">
+              {integration.status && (
+                <p className="break-words text-warn">
+                  {(read.loading || read.stale) && "Previous read · "}
+                  {integration.status}
+                </p>
+              )}
+              {integration.coverage && <p className="text-muted">{integration.coverage}</p>}
+            </div>
+            {integration.status && (
+              <Button tone="ghost" onClick={() => openRoute({ page: "health", part: "integrations" })}>
+                Integration details in Health <ArrowRight className="size-3.5" aria-hidden />
+              </Button>
+            )}
+          </div>
+        )}
         <details className="border-t border-line sm:hidden">
           <summary className="cursor-pointer py-2 text-xs font-medium text-accent">Report details and Ask Taxis</summary>
           {coverageDetails}
@@ -193,7 +219,7 @@ export function HomeRoomReportView({
         <div className="min-w-0 pb-0.5 [&_label]:min-w-0">
           <SearchField value={query} onChange={(value) => setFilters({ query: value, filter })} placeholder="Search report" label="Search whole-home report" />
         </div>
-        <Field label="Report priority" htmlFor="home-report-priority">
+        <Field label="Report findings" htmlFor="home-report-priority">
           <select
             id="home-report-priority"
             className={`${inputClass} min-h-9`}

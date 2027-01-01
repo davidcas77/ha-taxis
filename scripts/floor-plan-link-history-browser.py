@@ -7,7 +7,7 @@ import re
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -20,7 +20,10 @@ PRESENCE = "binary_sensor.kitchen_presence"
 WINDOW = "binary_sensor.demo_kitchen_window"
 FOREIGN = "binary_sensor.living_balcony_door"
 RELAY = "switch.spare_plug"
+GROUP = "light.downstairs"
+MISSING = "light.synthetic_removed"
 HISTORY_PATH = "/api/floor-plan/link-history"
+INGRESS = "/api/hassio_ingress/test-ingress/"
 FROM = "2026-03-10T10:00:00.000Z"
 UNTIL = "2026-03-17T10:00:00.000Z"
 INERT_NAME = "<img src=x onerror=alert(1)>"
@@ -42,7 +45,8 @@ def building(with_links=True):
             {"id": f"lamp_{index}", "type": "lamp_downlight", "x": 0.5 + index * 0.5, "z": 2.0, "entity": link if with_links else None}
             for index, link in enumerate(lights)
         ],
-        "placements": [{"entity_id": entity_id, "x": 1 + index, "z": 1} for index, entity_id in enumerate([MOTION, PRESENCE])] if with_links else [],
+        "placements": [{"entity_id": entity_id, "x": 0.5 + index * 0.5, "z": 1}
+                       for index, entity_id in enumerate([MOTION, PRESENCE, GROUP, MISSING])] if with_links else [],
     }]}
 
 
@@ -91,19 +95,20 @@ class FloorPlanLinkHistory(unittest.TestCase):
             request = route.request
             target = urlparse(request.url)
             same_origin = (target.scheme, target.netloc) == (self.origin.scheme, self.origin.netloc)
-            if same_origin and target.path == HISTORY_PATH and request.method == "POST":
+            history_path = target.path in (HISTORY_PATH, INGRESS.removesuffix("/") + HISTORY_PATH)
+            if same_origin and history_path and request.method == "POST":
                 body = request.post_data_json
                 ids = body.get("entities", []) if isinstance(body, dict) else []
                 if (set(body or {}) == {"entities"} and isinstance(ids, list) and 1 <= len(ids) <= 64
                         and all(isinstance(item, str) and re.fullmatch(r"(?:light|switch|binary_sensor)\.[a-z0-9_]+", item) for item in ids)
-                        and len(set(ids)) == len(ids) and not target.query and request.headers.get("x-taxis-request") == "1"):
+                        and len(set(ids)) == len(ids) and "?" not in request.url and request.headers.get("x-taxis-request") == "1"):
                     self.history.append(ids)
                     if self.history_override:
                         self.history_override(route, ids)
                     else:
-                        route.fulfill(response=route.fetch(max_redirects=0))
+                        route.fulfill(response=route.fetch(url=BASE + HISTORY_PATH, max_redirects=0))
                     return
-            if same_origin and request.method == "GET" and target.path != HISTORY_PATH:
+            if same_origin and request.method == "GET" and not history_path:
                 route.continue_()
             else:
                 self.blocked.append((request.method, target.path))
@@ -116,10 +121,22 @@ class FloorPlanLinkHistory(unittest.TestCase):
         self.assertEqual(self.blocked, [])
         self.assertEqual(self.errors, [])
 
-    def open_plan(self):
-        self.page.goto(f"{BASE}/#rooms")
+    def open_plan(self, path="/"):
+        self.page.goto(f"{BASE}{path}#rooms")
         self.page.get_by_role("button", name="Floor plan", exact=True).click()
         return self.page.get_by_role("region", name="Floor plan", exact=True)
+
+    def proxy_ingress(self):
+        ingress_root = BASE + INGRESS
+
+        def ingress_proxy(route):
+            request = route.request
+            if request.method == "GET" and request.url.startswith(ingress_root):
+                route.fulfill(response=route.fetch(url=BASE + "/" + request.url.removeprefix(ingress_root), max_redirects=0))
+            else:
+                route.fallback()
+
+        self.page.route(f"**{INGRESS}**", ingress_proxy)
 
     def import_plan(self, plan, with_links=True):
         plan.get_by_label("Import NeonPlan JSON").set_input_files({
@@ -172,6 +189,69 @@ class FloorPlanLinkHistory(unittest.TestCase):
         expect(panel.locator("img[src='x']")).to_have_count(0)
         self.assertEqual(self.history, [])
 
+    def test_ingress_skipped_channel_links_only_to_native_history(self):
+        self.proxy_ingress()
+        panel = self.import_plan(self.open_plan(INGRESS))
+        self.open_check(panel)
+        link = panel.get_by_role("link", name=f"Open {GROUP} in Home Assistant History", exact=True)
+        expect(link).to_have_attribute("href", f"/history?entity_id={GROUP}")
+        expect(link).to_have_attribute("target", "_top")
+        expect(panel.get_by_role("link", name=re.compile("in Home Assistant History$"))).to_have_count(1)
+        expect(panel.get_by_text("Missing in Home Assistant", exact=False)).to_be_visible()
+        self.assertEqual(self.history, [])
+
+    def test_shared_interruption_summary_export_and_activity_on_narrow_screen(self):
+        self.proxy_ingress()
+        latest = datetime(2026, 3, 17, 7, 30, tzinfo=timezone.utc)
+        as_iso = lambda date: date.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        recent = [{"at": as_iso(latest - timedelta(hours=i)), "channelCount": 3, "areaCount": 2} for i in range(10)]
+
+        def recorder(route, submitted):
+            route.fulfill(json={"ok": True, "from": FROM, "until": UNTIL, "interruptions": {"total": 12, "recent": recent}, "channels": [
+                {"entityId": MOTION, "kind": "motion", "areaId": "kitchen", "status": "changed", "changeCount": 3,
+                 "knownMs": 600000000, "hasGaps": True, "currentUnavailable": True},
+            ]})
+
+        self.history_override = recorder
+        panel = self.import_plan(self.open_plan(INGRESS))
+        button = self.open_check(panel)
+        expect(panel.get_by_text("Shared interruptions", exact=False)).to_have_count(0)
+        self.assertEqual(self.history, [])
+        button.click()
+        disclosure = panel.get_by_text("Shared interruptions · 12 detected", exact=True)
+        incidents = disclosure.locator("..")
+        expect(incidents.get_by_role("listitem")).to_have_count(0)
+        disclosure.click()
+        expect(incidents.get_by_role("listitem")).to_have_count(10)
+        expect(incidents).to_contain_text("History gaps show incomplete Recorder coverage. This check uses explicit state changes.")
+        expect(incidents).to_contain_text("Showing the latest 10 of 12 detected.")
+        expect(incidents.get_by_role("listitem").first).to_contain_text("3 channels · 2 areas")
+        expect(incidents.locator("time").first).to_have_attribute("datetime", recent[0]["at"])
+        expect(panel.get_by_text("Unavailable at read", exact=False)).to_be_visible()
+        self.capture(incidents, "floor-plan-interruptions-desktop.png", 1440)
+        self.capture(incidents, "floor-plan-interruptions-320.png", 320)
+        activity = incidents.get_by_role("link", name="Open in Home Assistant Activity", exact=True).first
+        expect(activity).to_have_attribute("target", "_top")
+        with self.page.expect_download() as downloaded:
+            panel.get_by_role("button", name="Download link report", exact=True).click()
+        report = Path(downloaded.value.path()).read_text(encoding="utf-8")
+        interruption_section = report.split("\nShared interruptions", 1)[1].split("\n\n", 1)[0].splitlines()
+        self.assertIn("Showing the latest 10 of 12 detected.", interruption_section)
+        self.assertIn("History gaps show incomplete Recorder coverage. This check uses explicit state changes.", interruption_section)
+        self.assertEqual([line for line in interruption_section if line.startswith("2026-")],
+                         [f"{entry['at']} · 3 channels · 2 areas" for entry in recent])
+        self.assertIn("Unavailable at read", next(line for line in report.splitlines() if line.startswith(MOTION + " ·")))
+        self.assertEqual(self.history, [sorted([LIGHT, CABINET, MOTION, PRESENCE, WINDOW, FOREIGN, RELAY])])
+        self.page.route(re.compile(re.escape(BASE) + r"/logbook\?"), lambda route: route.fulfill(body="Synthetic Activity destination"))
+        activity.click()
+        expect(self.page.get_by_text("Synthetic Activity destination", exact=True)).to_be_visible()
+        target = urlparse(self.page.url)
+        self.assertEqual(target.path, "/logbook")
+        self.assertEqual(parse_qs(target.query), {
+            "start_date": [as_iso(latest - timedelta(minutes=5))],
+            "end_date": [as_iso(latest + timedelta(minutes=10))],
+        })
+
     @unittest.skipUnless(os.environ.get("MOCK_HA_MOTION_OBSERVATION") == "1", "requires opt-in demo Recorder history")
     def test_demo_history_status_and_room_jump(self):
         plan = self.open_plan()
@@ -180,16 +260,26 @@ class FloorPlanLinkHistory(unittest.TestCase):
         expect(panel).to_contain_text("3 openings · 2 with contact or tilt · 2 distinct IDs · 1 without contact or tilt")
         expect(panel).to_contain_text("1 motion pin · 1 motion ID · 1 presence pin · 1 presence ID")
         button = self.open_check(panel)
-        expect(panel).to_contain_text("7 linked channels eligible for Recorder")
+        expect(panel).to_contain_text("9 unique linked channels · 7 eligible for Recorder · 2 skipped.")
+        expect(panel).to_contain_text("Area only ·")
+        expect(panel).to_contain_text("Skipped channels may still have history in Home Assistant.")
+        expect(panel).to_contain_text("Open History in Home Assistant and search by entity ID.")
+        expect(panel.get_by_role("link", name=re.compile("in Home Assistant History$"))).to_have_count(0)
+        row = lambda entity_id: panel.get_by_role("listitem").filter(has=self.page.get_by_text(entity_id, exact=True))
+        expect(row(GROUP)).to_contain_text("Home Assistant group with combined states")
+        expect(row(GROUP)).to_contain_text("Skipped by this Recorder check")
+        expect(row(MISSING)).to_contain_text("Missing in Home Assistant")
+        self.capture(panel, "floor-plan-link-history-skipped-390.png", 390)
+        self.page.set_viewport_size({"width": 1440, "height": 1100})
         self.assertEqual(self.history, [])
         button.click()
         summary = panel.get_by_role("status", name="Recorder summary")
         expect(summary).to_contain_text("7 checked · 4 with changes · 2 with no recorded changes · 1 without evidence · 1 with history gaps")
+        expect(panel).to_contain_text("No shared interruptions detected in the readable Recorder history for this batch.")
         timestamps = summary.locator("time").evaluate_all("items => items.map(item => item.dateTime)")
         self.assertEqual(datetime.fromisoformat(timestamps[1]) - datetime.fromisoformat(timestamps[0]), timedelta(days=7))
         self.assertEqual(self.history, [sorted([LIGHT, CABINET, MOTION, PRESENCE, WINDOW, FOREIGN, RELAY])])
         panel.get_by_role("combobox", name="Show", exact=True).select_option("checked")
-        row = lambda entity_id: panel.get_by_role("listitem").filter(has=self.page.get_by_text(entity_id, exact=True))
         expect(row(LIGHT)).to_contain_text("4 recorded changes")
         expect(row(MOTION)).to_contain_text("3 recorded changes · History has gaps")
         expect(row(WINDOW)).to_contain_text("2 recorded changes")
@@ -216,6 +306,10 @@ class FloorPlanLinkHistory(unittest.TestCase):
         self.assertIn(INERT_NAME, report)
         self.assertIn("4 recorded changes", report)
         self.assertIn("3 distinct IDs", report)
+        self.assertIn("9 unique linked channels · 7 eligible for Recorder · 2 skipped.", report)
+        self.assertIn("Open History in Home Assistant and search by entity ID.", report)
+        self.assertIn("Home Assistant group with combined states", next(line for line in report.splitlines() if line.startswith(GROUP + " ·")))
+        self.assertIn("Missing in Home Assistant", next(line for line in report.splitlines() if line.startswith(MISSING + " ·")))
         self.check_devices(plan, panel)
 
     def test_connected_revision_and_batch_clear_pending_history(self):
@@ -242,7 +336,7 @@ class FloorPlanLinkHistory(unittest.TestCase):
             if not held:
                 held.append(route)
                 return
-            route.fulfill(json={"ok": True, "from": FROM, "until": UNTIL, "channels": [
+            route.fulfill(json={"ok": True, "from": FROM, "until": UNTIL, "interruptions": {"total": 0, "recent": []}, "channels": [
                 {"entityId": entity_id, "kind": "light", "areaId": "kitchen", "status": "steady", "changeCount": 0,
                  "knownMs": 604800000, "hasGaps": False, "currentUnavailable": False} for entity_id in submitted
             ]})
@@ -260,7 +354,7 @@ class FloorPlanLinkHistory(unittest.TestCase):
         read = self.open_check(panel)
         summary = panel.get_by_role("status", name="Recorder summary")
         batch = panel.get_by_role("combobox", name="Recorder batch", exact=True)
-        expect(panel).to_contain_text("65 linked channels eligible for Recorder")
+        expect(panel).to_contain_text("65 unique linked channels · 65 eligible for Recorder · 0 skipped.")
         expect(batch.locator("option:checked")).to_contain_text("Batch 1 of 2 · IDs 1–64")
         self.assertEqual(self.history, [])
         read.click()

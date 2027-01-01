@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { isMotionGroup } from "../../shared/motion-group-observation.ts";
 import { organizeEntityType } from "../../shared/organize.ts";
@@ -6,6 +6,7 @@ import {
   ROOM_OCCUPANCY_HOURS,
   isOccupancyRecordedState,
   roomOccupancyRelation,
+  type RoomOccupancyExclusion,
   type RoomOccupancyHours,
   type RoomOccupancyResponse,
   type RoomOccupancySignal,
@@ -36,11 +37,40 @@ const RULE_INPUTS: Record<RoomOccupancySignal, string> = {
   timer: "hold_timer",
 };
 const EMPTY_SIGNALS = { occupancy: "", motion: "", third: "", timer: "" };
+const EMPTY_OUTAGE = { from: "", until: "" };
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 const available = (entity: EntityItem) => isOccupancyRecordedState(entity.domain, entity.state);
 const optional = (key: RoomOccupancySignal) => key === "third" || key === "timer";
 
 type Values = Record<RoomOccupancySignal, string>;
 type Eligible = Record<RoomOccupancySignal, { entity: EntityItem; relation: SignalRelation }[]>;
+
+function outageTime(value: string) {
+  const date = new Date(value);
+  const ms = date.getTime();
+  const wall = Date.parse(value + "Z");
+  const offset = date.getTimezoneOffset() * MINUTE_MS;
+  // Reject invalid dates and times skipped or repeated when local clocks change.
+  if (!Number.isFinite(ms) || ms - offset !== wall || new Date(wall).toISOString().slice(0, 16) !== value.slice(0, 16)) return null;
+  for (const nearby of [ms - DAY_MS, ms + DAY_MS]) {
+    const otherOffset = new Date(nearby).getTimezoneOffset() * MINUTE_MS;
+    if (otherOffset !== offset && new Date(wall + otherOffset).getTimezoneOffset() * MINUTE_MS === otherOffset) return null;
+  }
+  return date.toISOString();
+}
+
+function readOutage(outage: RoomOccupancyExclusion, hours: RoomOccupancyHours): { exclusion?: RoomOccupancyExclusion; error?: string } {
+  if (!outage.from && !outage.until) return {};
+  if (!outage.from || !outage.until) return { error: "Enter both outage times or clear the exclusion." };
+  const from = outageTime(outage.from);
+  const until = outageTime(outage.until);
+  if (!from || !until) return { error: "Enter valid local times outside any hour skipped or repeated when the clocks change." };
+  const span = Date.parse(until) - Date.parse(from);
+  if (span <= 0) return { error: "End time must be after start time." };
+  if (span >= hours * 3_600_000) return { error: "Both times must fit inside the Recorder window." };
+  return { exclusion: { from, until } };
+}
 
 function eligibleSignals(h: Hierarchy, areaId: string): Eligible {
   const sorted = Object.values(h.entities).sort((a, b) => a.name.localeCompare(b.name) || a.entityId.localeCompare(b.entityId));
@@ -93,6 +123,8 @@ export function RoomOccupancyReview({
 }) {
   const [values, setValues] = useState<Values>(EMPTY_SIGNALS);
   const [hours, setHours] = useState<RoomOccupancyHours>(8);
+  const [outage, setOutage] = useState<RoomOccupancyExclusion>(EMPTY_OUTAGE);
+  const outageGuide = useId();
   const [revision, setRevision] = useState(0);
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<{ key: string; response: RoomOccupancyResponse } | null>(null);
@@ -139,8 +171,14 @@ export function RoomOccupancyReview({
     );
   };
 
-  const valid = SIGNALS.every((key) => (optional(key) && !values[key]) || candidate(key)) && !(thirdIsTimer && values.timer);
   const changed = () => setRevision((value) => value + 1);
+  const setExclusion = (next: RoomOccupancyExclusion) => {
+    setOutage(next);
+    changed();
+  };
+  const hasOutage = Boolean(outage.from || outage.until);
+  const { exclusion, error: exclusionError } = readOutage(outage, hours);
+  const valid = SIGNALS.every((key) => (optional(key) && !values[key]) || candidate(key)) && !(thirdIsTimer && values.timer) && !exclusionError;
   const select = (key: RoomOccupancySignal, id: string) => {
     setValues((previous) => ({ ...previous, [key]: id }));
     changed();
@@ -150,12 +188,17 @@ export function RoomOccupancyReview({
     pending.current = true;
     setReading(true);
     setResult(null);
-    const response = await api.roomOccupancyHistory(room.id, hours, {
-      occupancy: values.occupancy,
-      motion: values.motion,
-      third: values.third || values.timer,
-      timer: values.third ? values.timer : undefined,
-    });
+    const response = await api.roomOccupancyHistory(
+      room.id,
+      hours,
+      {
+        occupancy: values.occupancy,
+        motion: values.motion,
+        third: values.third || values.timer,
+        timer: values.third ? values.timer : undefined,
+      },
+      exclusion,
+    );
     setResult({ key, response });
     setReading(false);
     pending.current = false;
@@ -212,6 +255,47 @@ export function RoomOccupancyReview({
           ))}
         </fieldset>
         {fromTimerSlot && <p className="text-xs text-muted">Select an activity signal in the third field to compare all four.</p>}
+        <details className="min-w-0 rounded-md border border-line px-2.5 text-xs">
+          <summary className="min-h-9 cursor-pointer py-2 font-medium">
+            Exclude a confirmed outage{hasOutage && (exclusionError ? " · check times" : " · selected")}
+          </summary>
+          <div className="grid min-w-0 gap-2 pb-2.5">
+            <p className="text-muted" id={outageGuide}>
+              Enter one outage you confirmed separately. Both times must be inside the Recorder window. Use this device’s time zone (
+              {Intl.DateTimeFormat().resolvedOptions().timeZone}).
+            </p>
+            <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+              {(
+                [
+                  ["from", "Outage start"],
+                  ["until", "Outage end"],
+                ] as const
+              ).map(([field, label]) => (
+                <label key={field} className="grid min-w-0 gap-1 text-muted">
+                  {label}
+                  <input
+                    type="datetime-local"
+                    step="0.001"
+                    className={`${inputClass} min-w-0`}
+                    value={outage[field]}
+                    aria-describedby={outageGuide}
+                    onChange={(event) => setExclusion({ ...outage, [field]: event.currentTarget.value })}
+                  />
+                </label>
+              ))}
+            </div>
+            {exclusionError && (
+              <p role="status" className="text-warn">
+                {exclusionError}
+              </p>
+            )}
+            {hasOutage && (
+              <Button tone="ghost" className="min-h-9 justify-self-start" onClick={() => setExclusion(EMPTY_OUTAGE)}>
+                Clear exclusion
+              </Button>
+            )}
+          </div>
+        </details>
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid min-w-0 gap-1 text-xs text-muted">
             Recorder window

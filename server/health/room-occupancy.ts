@@ -68,7 +68,13 @@ function addTimerDuration(summary: TimerSummary, timer: State | undefined, durat
   else summary.unknownMs += durationMs;
 }
 
-export function observeRoomOccupancy(body: unknown, signals: readonly Signal[], fromMs: number, untilMs: number): RoomOccupancyObservation {
+export function observeRoomOccupancy(
+  body: unknown,
+  signals: readonly Signal[],
+  fromMs: number,
+  untilMs: number,
+  exclusion?: { fromMs: number; untilMs: number },
+): RoomOccupancyObservation {
   const from = fromMs * 1000;
   const until = untilMs * 1000;
   const series = readSeries(body, signals, until);
@@ -130,9 +136,20 @@ export function observeRoomOccupancy(body: unknown, signals: readonly Signal[], 
     : null;
   const timer = signals.some(({ key }) => key === "timer") ? timerSummary() : null;
   const patterns = third ? occupancyPatterns(third.kind === "binary", third.kind === "timer" || Boolean(timer)) : null;
+  const excluded = exclusion && { from: exclusion.fromMs * 1000, until: exclusion.untilMs * 1000 };
+  if (excluded) {
+    if (!ticks.has(excluded.from)) ticks.set(excluded.from, []);
+    if (!ticks.has(excluded.until)) ticks.set(excluded.until, []);
+  }
   let since = from;
   if (!ticks.has(until)) ticks.set(until, []);
   for (const [at, batch] of [...ticks].sort(([a], [b]) => a - b)) {
+    if (excluded && since >= excluded.from && since < excluded.until) {
+      // Real Recorder rows still update the baseline for the next included span.
+      for (const { key, state } of batch) current[key] = state;
+      since = at;
+      continue;
+    }
     const durationMs = (at - since) / 1000;
     for (const { key } of signals) {
       const state = current[key];
@@ -166,7 +183,12 @@ export function observeRoomOccupancy(body: unknown, signals: readonly Signal[], 
       clearSince = null;
     }
     for (const { key, state } of batch) current[key] = state;
-    if (at < until && third?.kind === "binary") patterns?.transition(at, occupancy, binary, current.occupancy, current.third);
+    if (at === excluded?.from) {
+      clearSince = null;
+      patterns?.gap(at);
+    } else if (at < until && third?.kind === "binary") {
+      patterns?.transition(at, occupancy, binary, current.occupancy, current.third);
+    }
     since = at;
   }
 

@@ -104,6 +104,7 @@ export function roomsOverview(
   settings: { inventory: InventorySettings; naming: NamingSettings; parameters: ParameterSettings; installed: RecipeInstalled | null } | null,
   areas: readonly AreaReadiness[],
   changes: readonly Change[],
+  incidents = integrationIncidents(h).incidents,
 ): Map<string, RoomOverview> {
   const { rooms: assignmentChanges, pending } = queuedAssignments(h, changes);
   const excluded = settings && helperExclusions(h, settings.naming);
@@ -112,7 +113,7 @@ export function roomsOverview(
   const lightSuffix = settings?.installed ? helperSuffixes(settings.naming).lights : "";
   const assessments = new Map(areas.map((area) => [area.areaId, area]));
   const integrationByRoom = new Map<string, { entryId: string; title: string; detail: string; entities: Set<string> }>();
-  for (const { entry, status, unavailable, unverified } of integrationIncidents(h).incidents) {
+  for (const { entry, status, unavailable, unverified } of incidents) {
     for (const entity of [...unavailable, ...unverified]) {
       const { areaId, entityId } = entity;
       if (!areaId || pending.has(entityId) || entity.maintenance || settings?.inventory.entities[entityId]?.counts === false) continue;
@@ -227,7 +228,7 @@ export function roomsOverview(
 
 export const ROOM_VIEWS = [
   { value: "all", label: "All rooms" },
-  { value: "attention", label: "Needs attention" },
+  { value: "attention", label: "Follow-up needed" },
   { value: "assignments", label: "Assignments to review" },
   { value: "empty", label: "Empty areas" },
 ] as const;

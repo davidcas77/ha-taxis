@@ -44,6 +44,7 @@ export type ThirdOccupancySignal =
   | { kind: "timer"; activeMs: number; idleMs: number; pausedMs: number; unknownMs: number };
 
 export type OccupancyInterval = { from: string; until: string; durationMs: number };
+export type RoomOccupancyExclusion = Pick<OccupancyInterval, "from" | "until">;
 export type OccupancyPattern = {
   totalMs: number;
   longest: OccupancyInterval | null;
@@ -78,4 +79,5 @@ export type RoomOccupancyObservation =
       issues: OccupancyHistoryIssue[];
     };
 
-export type RoomOccupancyResponse = { ok: false; error: string } | { ok: true; from: string; until: string; observation: RoomOccupancyObservation };
+export type RoomOccupancyResponse =
+  { ok: false; error: string } | { ok: true; from: string; until: string; excluded?: RoomOccupancyExclusion; observation: RoomOccupancyObservation };

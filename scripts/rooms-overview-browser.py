@@ -143,7 +143,7 @@ class RoomsOverviewRegression(unittest.TestCase):
         self.page.get_by_text("Floors with no areas (1)", exact=True).click()
         expect(self.page.get_by_text("Unused floor", exact=True)).to_be_visible()
         outcome = self.page.get_by_role("combobox", name="Automation outcome")
-        view = self.page.get_by_role("combobox", name="Room status")
+        view = self.page.get_by_role("combobox", name="Room follow-up")
         outcome.select_option("motion_lights")
         self.page.get_by_role("button", name=re.compile("^Lamp-only room")).get_by_text("Occupancy start source · missing from the room").wait_for()
         landing = self.page.get_by_role("button", name=re.compile("^Landing"))

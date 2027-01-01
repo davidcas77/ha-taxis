@@ -1,11 +1,12 @@
 import type { HomeRoomReport, RoomReportHelper, RoomReportIssue } from "../../shared/home-room-report.ts";
+import type { IntegrationIncidentEvidence } from "./integration-incidents.ts";
 import { tableTextMatches } from "./table-search.ts";
 
 export type ReportRoom = HomeRoomReport["rooms"][number];
 export type ReportFilter = "all" | ReportRoom["priority"];
 
 export const reportPriorities = {
-  attention: { label: "Needs attention", tone: "warn" },
+  attention: { label: "Equipment issue", tone: "warn" },
   review: { label: "Review suggested", tone: "info" },
   ready: { label: "Equipment reporting", tone: "ok" },
   "no-evidence": { label: "Limited evidence", tone: "muted" },
@@ -34,6 +35,18 @@ export type ReportReadState = {
   recipesFailed: boolean;
   recipesUnverified: boolean;
 };
+
+export function reportIntegrationEvidence({ incidents, missingEntryCount }: IntegrationIncidentEvidence, hasEntries: boolean) {
+  const first = incidents[0];
+  return {
+    status: !first
+      ? null
+      : incidents.length === 1
+        ? `${first.entry.title} · ${first.status}`
+        : `${incidents.length} integration entries reported setup retries or failures.`,
+    coverage: !hasEntries ? "No integration status was returned." : missingEntryCount > 0 ? "Some linked integration statuses are missing." : null,
+  };
+}
 
 export function reportNotes(report: HomeRoomReport, read: ReportReadState, areaChanges: boolean) {
   const { assessed, areas, pendingChanges } = report.coverage;

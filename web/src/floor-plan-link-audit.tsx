@@ -3,6 +3,8 @@ import {
   MAX_FLOOR_PLAN_LINK_HISTORY_CHANNELS,
   type FloorPlanLinkHistoryChannel,
   type FloorPlanLinkHistoryResponse,
+  type FloorPlanLinkInterruption,
+  type FloorPlanLinkInterruptions,
 } from "../../shared/floor-plan-link-history.ts";
 import { api } from "./api.ts";
 import { inspectPlanLinks, linkHistoryStatus, linkHistoryTotals, type LinkRoom, type PlanLink, type PlanLinkAudit } from "./floor-plan-link-audit-data.ts";
@@ -23,6 +25,70 @@ const localDate = new Intl.DateTimeFormat(undefined, {
 });
 
 const plural = (count: number, unit: string, units = `${unit}s`) => `${count} ${count === 1 ? unit : units}`;
+const skipNote = "Skipped channels may still have history in Home Assistant.";
+const manualHistory = "Open History in Home Assistant and search by entity ID.";
+const noInterruptions = "No shared interruptions detected in the readable Recorder history for this batch.";
+const interruptionRule =
+  "A match needs at least three linked channels across at least two Home Assistant areas to go from on or off to unknown or unavailable within two minutes.";
+const interruptionCoverage = "History gaps show incomplete Recorder coverage. This check uses explicit state changes.";
+const manualActivity = "Check Home Assistant Activity around the timestamp for a restart or other related events.";
+
+const interruptionTitle = (total: number) => `Shared interruptions · ${total} detected`;
+const interruptionCounts = ({ channelCount, areaCount }: FloorPlanLinkInterruption) => `${plural(channelCount, "channel")} · ${plural(areaCount, "area")}`;
+
+function interruptionLimit({ total, recent }: FloorPlanLinkInterruptions) {
+  return total > recent.length ? `Showing the latest ${recent.length} of ${total} detected.` : null;
+}
+
+function interruptionActivity(at: string) {
+  const timestamp = Date.parse(at);
+  const startDate = new Date(timestamp - 5 * 60_000).toISOString();
+  const endDate = new Date(timestamp + 10 * 60_000).toISOString();
+  return `/logbook?${new URLSearchParams({ start_date: startDate, end_date: endDate })}`;
+}
+
+function SharedInterruptions({ interruptions, inIngress }: { interruptions: FloorPlanLinkInterruptions; inIngress: boolean }) {
+  const { total, recent } = interruptions;
+  if (!total)
+    return (
+      <p className="text-xs text-muted">
+        {noInterruptions} {interruptionCoverage}
+      </p>
+    );
+  const limit = interruptionLimit(interruptions);
+  return (
+    <details className="min-w-0 rounded-lg border border-line p-2 text-xs">
+      <summary className="cursor-pointer font-medium">{interruptionTitle(total)}</summary>
+      <div className="mt-2 grid gap-1 text-muted">
+        <p>
+          {interruptionRule} {interruptionCoverage}
+        </p>
+        <p>{manualActivity}</p>
+        {limit && <p>{limit}</p>}
+        <ul className="mt-1 divide-y divide-line border-t border-line">
+          {recent.map((incident) => (
+            <li key={incident.at} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+              <time dateTime={incident.at}>{localDate.format(new Date(incident.at))}</time>
+              <span>{interruptionCounts(incident)}</span>
+              {inIngress && (
+                <a className="rounded font-medium text-accent hover:underline" href={interruptionActivity(incident.at)} target="_top">
+                  Open in Home Assistant Activity
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
+function linkCounts({ eligible, linkedChannels, links }: PlanLinkAudit) {
+  return [
+    `${plural(linkedChannels, "unique linked channel")} · ${eligible.length} eligible for Recorder · ${linkedChannels - eligible.length} skipped.`,
+    `Area only · ${plural(links.length - linkedChannels, "eligible channel")} assigned in Home Assistant without a drawing link.`,
+  ];
+}
 
 function unlocatedNote({ lights, openings }: PlanLinkAudit["unlocated"]) {
   const counts = [
@@ -66,7 +132,7 @@ function historyTotals(evidence: History, links: ReadonlyMap<string, PlanLink>) 
 
 function historyNotes(link: PlanLink, row?: FloorPlanLinkHistoryChannel) {
   const status = linkHistoryStatus(link, row);
-  if (!row || !status) return [link.kind && link.positions ? "Recorder not checked" : null];
+  if (!row || !status) return link.positions ? [link.kind ? "Recorder not checked" : "Skipped by this Recorder check"] : [];
   const comparable = row.kind === link.kind && row.areaId === link.areaId;
   const hasAvailableHistory = comparable && (row.status === "changed" || row.status === "steady");
   return [status, hasAvailableHistory && row.hasGaps ? "History has gaps" : null, comparable && row.currentUnavailable ? "Unavailable at read" : null];
@@ -74,9 +140,21 @@ function historyNotes(link: PlanLink, row?: FloorPlanLinkHistoryChannel) {
 
 function downloadReport(audit: PlanLinkAudit, revision: string | null, evidence: History | null, byId: ReadonlyMap<string, PlanLink>) {
   const observed = new Map(evidence?.channels.map((row) => [row.entityId, row]));
-  const lines = ["Floor plan link check", revision ? `Drawing revision ${revision}` : "", ...overview(audit)];
-  if (evidence) lines.push("", `Recorder window ${evidence.from} to ${evidence.until}`, ...historyTotals(evidence, byId));
-  else lines.push("", "Recorder not checked");
+  const lines = ["Floor plan link check", revision ? `Drawing revision ${revision}` : "", ...overview(audit), ...linkCounts(audit)];
+  if (evidence) {
+    const { interruptions } = evidence;
+    lines.push("", `Recorder window ${evidence.from} to ${evidence.until}`, ...historyTotals(evidence, byId));
+    lines.push("", interruptions.total ? interruptionTitle(interruptions.total) : noInterruptions, interruptionCoverage);
+    if (interruptions.total) {
+      lines.push(interruptionRule, manualActivity);
+      const limit = interruptionLimit(interruptions);
+      if (limit) lines.push(limit);
+      lines.push(...interruptions.recent.map((incident) => `${incident.at} · ${interruptionCounts(incident)}`));
+    }
+    lines.push("");
+  } else lines.push("", "Recorder not checked");
+  if (audit.linkedChannels > audit.eligible.length) lines.push(skipNote);
+  if (audit.links.some(({ canOpenHistory }) => canOpenHistory)) lines.push(manualHistory);
   lines.push("History describes recorded states. Confirm physical placement and what each circuit controls in the room.", "", "Rooms");
   for (const room of audit.rooms) lines.push([room.label, ...roomNotes(room)].join(" · "));
   const unlocated = unlocatedNote(audit.unlocated);
@@ -223,7 +301,7 @@ function CheckPlanLinks({
     return rows.length ? [{ key, rows }] : [];
   });
   const roomCount = audit.rooms.filter((item) => roomNotes(item).length).length;
-  const areaOnlyCount = audit.links.length - audit.linkedChannels;
+  const inIngress = typeof window !== "undefined" && window.location.pathname.startsWith("/api/hassio_ingress/");
   const unlocated = unlocatedNote(audit.unlocated);
   const outside = Boolean(unlocated) || audit.links.some(({ ownerKey }) => !ownerKey);
 
@@ -249,8 +327,13 @@ function CheckPlanLinks({
           Download link report
         </Button>
       </div>
+      <div className="grid gap-1 text-xs text-muted">
+        {linkCounts(audit).map((count) => (
+          <p key={count}>{count}</p>
+        ))}
+        {audit.linkedChannels > audit.eligible.length && <p>{skipNote}</p>}
+      </div>
       <p className="text-xs text-muted">
-        {plural(audit.eligible.length, "linked channel")} eligible for Recorder. {areaOnlyCount ? `${areaOnlyCount} area only. ` : ""}
         {batchCount > 1 && `${channels.length} in this batch, sorted by entity ID. Room and channel filters affect the list below. `}
         {channels.length
           ? "History shows recorded states. Confirm the placement and what each circuit controls in the room."
@@ -272,18 +355,22 @@ function CheckPlanLinks({
         </p>
       )}
       {history && (
-        <div role="status" aria-label="Recorder summary" className="grid gap-1 rounded-lg border border-line p-2 text-xs">
-          <p>
-            Recorder window <time dateTime={history.from}>{localDate.format(new Date(history.from))}</time> to{" "}
-            <time dateTime={history.until}>{localDate.format(new Date(history.until))}</time>
-          </p>
-          <p className="text-muted">{historyTotals(history, byId).join(" · ")}</p>
-        </div>
+        <>
+          <div role="status" aria-label="Recorder summary" className="grid gap-1 rounded-lg border border-line p-2 text-xs">
+            <p>
+              Recorder window <time dateTime={history.from}>{localDate.format(new Date(history.from))}</time> to{" "}
+              <time dateTime={history.until}>{localDate.format(new Date(history.until))}</time>
+            </p>
+            <p className="text-muted">{historyTotals(history, byId).join(" · ")}</p>
+          </div>
+          <SharedInterruptions interruptions={history.interruptions} inIngress={inIngress} />
+        </>
       )}
       {(audit.rooms.length > 0 || audit.links.length > 0) && (
         <div className="grid min-w-0 gap-2 border-t border-line pt-2">
           <h3 className="text-sm font-semibold">What to check next</h3>
           {roomCount > 0 && <p className="text-xs text-muted">{plural(roomCount, "room")} with drawing links to review.</p>}
+          {!inIngress && audit.links.some(({ canOpenHistory }) => canOpenHistory) && <p className="text-xs text-muted">{manualHistory}</p>}
           <div className="grid min-w-0 gap-2 sm:grid-cols-3">
             <label className="grid min-w-0 gap-1 text-xs font-medium">
               Filter by room
@@ -361,6 +448,16 @@ function CheckPlanLinks({
                         ` · Drawing rooms ${link.roomKeys.map((roomKey) => audit.roomsByKey.get(roomKey)?.opportunity.room.name).join(", ")}`}
                     </p>
                     <p className="text-muted">{[...link.issues, ...historyNotes(link, observed.get(link.id))].filter(Boolean).join(" · ")}</p>
+                    {inIngress && link.canOpenHistory && (
+                      <a
+                        href={`/history?${new URLSearchParams({ entity_id: link.id })}`}
+                        target="_top"
+                        aria-label={`Open ${link.id} in Home Assistant History`}
+                        className="w-fit rounded font-medium text-accent hover:underline"
+                      >
+                        Open in Home Assistant History
+                      </a>
+                    )}
                   </li>
                 ))}
               </ul>

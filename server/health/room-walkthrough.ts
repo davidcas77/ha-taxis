@@ -15,7 +15,14 @@ export type RoomWalkthroughSelection = {
   entity: Pick<EntityItem, "entityId" | "deviceClass" | "state" | "unit" | "lastChanged">;
 };
 
-type Row = { at: number; changedAt: number; value: RoomWalkthroughValue | null; recorded: string | null };
+type Row = {
+  at: number;
+  changedAt: number;
+  value: RoomWalkthroughValue | null;
+  recorded: string | null;
+  unavailable: "unknown" | "unavailable" | null;
+};
+type OnUnavailable = (entityId: string, atMicros: number) => void;
 const MAX_ROWS = 1500;
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
@@ -51,12 +58,14 @@ function readLogs(body: unknown, selections: ReadonlyMap<string, RoomWalkthrough
       const reliable = Number.isFinite(changedAt) && changedAt <= at && !attrs.restored && !Array.isArray(attrs.entity_id) && !wrongClass;
       const value = reliable ? stateValue(selection.kind, raw.state, attrs.unit_of_measurement) : null;
       const recorded = value !== null && typeof raw.state === "string" ? raw.state : null;
-      if (previous?.at !== at) rows.push({ at, changedAt, value, recorded });
+      const unavailable = reliable && (raw.state === "unknown" || raw.state === "unavailable") ? raw.state : null;
+      if (previous?.at !== at) rows.push({ at, changedAt, value, recorded, unavailable });
       else if (previous.changedAt !== changedAt || previous.recorded !== recorded) {
         previous.value = null;
         previous.recorded = null;
         previous.changedAt = NaN;
-      }
+        previous.unavailable = null;
+      } else if (previous.unavailable !== unavailable) previous.unavailable = null;
     }
     logs.set(id, rows);
   }
@@ -84,7 +93,13 @@ function liveGapStart(rows: readonly Row[], liveAt: number, live: RoomWalkthroug
   return prior && prior.value !== null && prior.value === live ? prior.at + 1 : liveAt;
 }
 
-function channel(rows: readonly Row[], selection: RoomWalkthroughSelection, from: number, until: number): RoomWalkthroughChannel {
+function channel(
+  rows: readonly Row[],
+  selection: RoomWalkthroughSelection,
+  from: number,
+  until: number,
+  onUnavailable?: OnUnavailable,
+): RoomWalkthroughChannel {
   const { kind, entity } = selection;
   const currentValue = stateValue(kind, entity.state, entity.unit);
   const liveAt = recorderMicros(entity.lastChanged);
@@ -106,10 +121,13 @@ function channel(rows: readonly Row[], selection: RoomWalkthroughSelection, from
     const gap = gapStart(previous, row);
     if (gap !== null && gap < Math.min(row.at, endOfEvidence)) advance(Math.max(at, gap), null);
     if (row.at >= endOfEvidence) break;
-    if (gap === null && row.changedAt === row.at && value !== null && row.value !== null && value !== row.value) {
-      totalChanges++;
-      recent.push({ at: isoWithMicros(row.at), from: value, to: row.value });
-      if (recent.length > MAX_ROOM_WALKTHROUGH_CHANGES) recent.shift();
+    if (gap === null && row.changedAt === row.at && value !== null) {
+      if (row.unavailable) onUnavailable?.(entity.entityId, row.at);
+      if (row.value !== null && value !== row.value) {
+        totalChanges++;
+        recent.push({ at: isoWithMicros(row.at), from: value, to: row.value });
+        if (recent.length > MAX_ROOM_WALKTHROUGH_CHANGES) recent.shift();
+      }
     }
     advance(row.at, row.value);
     previous = row;
@@ -132,6 +150,7 @@ export function observeRoomWalkthrough(
   selected: readonly RoomWalkthroughSelection[],
   fromMs: number,
   untilMs: number,
+  onUnavailable?: OnUnavailable,
 ): RoomWalkthroughObservation {
   const selections = new Map(selected.map((selection) => [selection.entity.entityId, selection]));
   const from = fromMs * 1000;
@@ -141,6 +160,6 @@ export function observeRoomWalkthrough(
   if (logs === "limited") return { kind: "history-limited" };
   return {
     kind: "observed",
-    channels: selected.map((selection) => channel(logs.get(selection.entity.entityId) ?? [], selection, from, until)),
+    channels: selected.map((selection) => channel(logs.get(selection.entity.entityId) ?? [], selection, from, until, onUnavailable)),
   };
 }

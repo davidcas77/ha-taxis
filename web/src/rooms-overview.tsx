@@ -5,6 +5,7 @@ import { ROOM_AUTOMATIONS } from "../../shared/guide-automations.ts";
 import { buildHomeRoomReport } from "../../shared/home-room-report.ts";
 import type { Hierarchy } from "../../shared/types.ts";
 import { HomeRoomReportView } from "./home-room-report.tsx";
+import { integrationIncidents } from "./integration-incidents.ts";
 import { useRoomReads } from "./room-reads.ts";
 import { filterRoomGroups, ROOM_VIEWS, roomsOverview, type RoomOverview, type RoomView } from "./rooms-overview-data.ts";
 import { useSettings, useTaxisData, type Route } from "./state.tsx";
@@ -54,14 +55,15 @@ export function RoomsOverview({ h, go }: { h: Hierarchy; go: (route: Route) => v
   const hasRooms = Object.keys(h.areas).length > 0;
   const { guide, guideFailed, readingGuide, installed, readingRecipes, recipesFailed, recipesUnverified, retryGuide, retryRecipes } = useRoomReads(h, hasRooms);
   const settingsReady = inventoryLoaded && namingLoaded && parametersLoaded;
+  const integrations = useMemo(() => integrationIncidents(h), [h]);
   const areas = useMemo(
     () => (settingsReady && guide && !readingRecipes ? assessHouse(h, inventory, naming, parameters, guide, installed, changes) : []),
     [h, settingsReady, guide, readingRecipes, inventory, naming, parameters, installed, changes],
   );
   const overview = useMemo(() => {
     const installedSettings = settingsReady ? { inventory, naming, parameters, installed } : null;
-    return roomsOverview(h, installedSettings, areas, changes);
-  }, [h, settingsReady, inventory, naming, parameters, installed, areas, changes]);
+    return roomsOverview(h, installedSettings, areas, changes, integrations.incidents);
+  }, [h, settingsReady, inventory, naming, parameters, installed, areas, changes, integrations]);
   const report = useMemo(
     () =>
       mode === "report" && hasRooms
@@ -90,7 +92,7 @@ export function RoomsOverview({ h, go }: { h: Hierarchy; go: (route: Route) => v
   const emptyCount = empty.reduce((sum, group) => sum + group.rooms.length, 0);
   const count = rooms.reduce((sum, group) => sum + group.rooms.length, 0);
   const total = overview.size;
-  const attention = [...overview.values()].filter(({ next }) => next.attention).length;
+  const followUps = [...overview.values()].filter(({ next }) => next.attention).length;
   const blankFloors = split ? h.floors.filter(({ areaIds }) => areaIds.length === 0) : [];
 
   useLayoutEffect(() => {
@@ -153,6 +155,7 @@ export function RoomsOverview({ h, go }: { h: Hierarchy; go: (route: Route) => v
         <HomeRoomReportView
           h={h}
           report={report}
+          integrations={integrations}
           read={{ loading, stale: Boolean(error), settingsReady, readingGuide, guideFailed, readingRecipes, recipesFailed, recipesUnverified }}
           areaChanges={changes.some(({ kind }) => kind === "area")}
           openRoute={openRoute}
@@ -165,7 +168,7 @@ export function RoomsOverview({ h, go }: { h: Hierarchy; go: (route: Route) => v
             <div className="col-span-2 min-w-0 pb-0.5 sm:col-span-1">
               <SearchField value={query} onChange={setQuery} placeholder="Search by room or floor" label="Search rooms" />
             </div>
-            <Field label="Room status" htmlFor="rooms-status">
+            <Field label="Room follow-up" htmlFor="rooms-status">
               <select id="rooms-status" className={`${inputClass} min-h-9`} value={view} onChange={(event) => setView(event.target.value as RoomView)}>
                 {ROOM_VIEWS.map(({ value, label }) => (
                   <option key={value} value={value}>
@@ -192,7 +195,7 @@ export function RoomsOverview({ h, go }: { h: Hierarchy; go: (route: Route) => v
           </div>
           <p role="status" className="text-xs text-muted">
             {split
-              ? `${total.toLocaleString()} ${total === 1 ? "room" : "rooms"}${attention ? ` · ${attention.toLocaleString()} need attention` : ""}`
+              ? `${total.toLocaleString()} ${total === 1 ? "room" : "rooms"}${followUps ? ` · ${followUps.toLocaleString()} ${followUps === 1 ? "with a follow-up" : "with follow-ups"}` : ""}`
               : count
                 ? `${count.toLocaleString()} matching ${count === 1 ? "room" : "rooms"}`
                 : outcome && incomplete

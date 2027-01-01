@@ -14,13 +14,19 @@ preferences and AI configuration. The sparkle button opens [Ask Taxis](#ask-taxi
 - Open **Rooms → Whole-home report** for a local list of registered areas,
   including rooms with incomplete evidence. Open a room from its row to inspect
   equipment or rules. The text download includes local labels, so review it before sharing.
+  **Equipment issue** counts only unavailable or disabled equipment. **Room by room**
+  also marks a room **Follow-up needed** for integration, assignment, rule and
+  reading follow-ups. When Home Assistant reports an integration retrying or failed,
+  the report says so and links to **Health**. When it gives no integration status,
+  the report says that too.
 - In the **Room overview**, open **Compare occupancy signals** to read how the
   room's occupancy helper, motion, optional presence or activity signal, and
   hold timer overlapped in Home Assistant Recorder.
 - In the **Room overview**, open **Check motion and light patterns** to review
   repeated timing for one motion detector and one light.
 - Open **Floor plan** to compare the drawing with linked rooms and devices, inspect
-  existing lighting rules and run a night-route shadow test. Review notes are
+  existing lighting rules and run a night-route shadow test. **Check plan links**
+  also compares linked channels with Recorder ([details](#check-plan-links)). Review notes are
   available locally. A verified, explicitly reviewed draft can export disabled
   Home Assistant YAML for the owner to check and install.
 - Open **Helpers**: each one says what it is (such as "Light group · 10 lights"),
@@ -71,6 +77,20 @@ An overlap can stop at a window boundary or a data gap. Treat missing states as
 unknown. Use the rule trace and a real start, hold and clear test to check what
 drives the helper. Recorded overlap alone cannot establish human presence or
 causation.
+
+If you know of one outage in the window, open **Exclude a confirmed outage** and
+enter its start and end in this device's time zone. Both must fall inside the
+Recorder window. The result shows how much time was left out, and changes during
+the outage and at its edges are not counted as transitions.
+
+## Check plan links
+
+In **Floor plan**, **Check plan links** says how many linked channels qualify for
+the Recorder check and why each other one was skipped. A skipped channel can still
+have history in Home Assistant. The Recorder check also flags **Shared
+interruptions**: at least three linked channels across at least two areas going from
+on or off to unknown or unavailable within two minutes. Inside Home Assistant, open
+History for a skipped channel or Activity around a flagged interruption.
 
 ## Check motion and light patterns
 
