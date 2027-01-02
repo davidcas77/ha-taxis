@@ -79,6 +79,7 @@ describe("read-only guard", () => {
       ["trace/list", automation],
       ["trace/get", { ...automation, run_id: "a".repeat(32) }],
       ["neonplan3d/building/get", { plan: "main" }],
+      ["automation/config", { entity_id: "automation.fixture" }],
       ["config/entity_registry/get_entries", { entity_ids: ["cover.study_blind"] }],
     ]);
     for (const t of READ_COMMANDS) expect(() => assertReadCommand(t, restrictedReads.get(t) ?? {}), t).not.toThrow();
@@ -582,5 +583,21 @@ describe("the control table", () => {
     ["automation.reload", undefined],
   ])("refuses %s %j", (name, data) => {
     expect(() => assertControlAction(call(name, data))).toThrow(/Refusing/);
+  });
+});
+
+describe("the automation config read", () => {
+  it("names exactly one automation entity", () => {
+    expect(() => assertReadCommand("automation/config", { entity_id: "automation.porch_light" })).not.toThrow();
+    for (const payload of [
+      {},
+      { entity_id: "light.porch" },
+      { entity_id: "automation." },
+      { entity_id: "automation.Porch" },
+      { entity_id: ["automation.porch"] },
+      { entity_id: "automation.porch", extra: true },
+    ])
+      expect(() => assertReadCommand("automation/config", payload)).toThrow("Refusing");
+    expect(() => assertWriteCommand("automation/config", { entity_id: "automation.porch" })).toThrow("Refusing");
   });
 });

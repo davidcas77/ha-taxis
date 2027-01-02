@@ -108,6 +108,7 @@ wss.on("connection", (socket) => {
       "blueprint/list",
       "repairs/list_issues",
       "trace/get",
+      "automation/config",
       "config/entity_registry/get_entries",
     ];
     if (!type.endsWith("/list") && !reads.includes(type)) console.log(`write ${type} ${JSON.stringify(payload)}`);

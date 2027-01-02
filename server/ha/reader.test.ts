@@ -313,6 +313,8 @@ describe("HaReader", () => {
 
     it("reads them again after Apply invalidates, and on Refresh", async () => {
       const t = readerOver();
+      // Counts REST reads, so without the quicker WebSocket one (automation-configs.ts).
+      t.fake.failRead.add("automation/config");
       const { read } = await t.reader.read(false);
       await t.reader.references(read, false);
       const once = [...configGets(t.fake).values()].reduce((a, b) => a + b, 0);
@@ -338,6 +340,8 @@ describe("HaReader", () => {
 
     it("waits past an ordinary button read before refreshing and coalesces concurrent fresh requests", async () => {
       const t = readerOver();
+      // Counts REST reads, so without the quicker WebSocket one (automation-configs.ts).
+      t.fake.failRead.add("automation/config");
       t.fake.delayMs = 3;
       const [ordinary, first, second] = await Promise.all([t.reader.buttons(false), t.reader.buttons(true), t.reader.buttons(true)]);
       expect(first).not.toBe(ordinary);
