@@ -983,7 +983,25 @@ export function handleMock(reg: MockHome | RawRegistry, type: string, p: Record<
       const device = reg.devices.find((d) => d.id === p.device_id);
       return device ? ok(pick(device, ["name_by_user", "area_id", "labels", "disabled_by"])) : fail("Device not found");
     }
+    case "automation/config": {
+      // From memory, by entity. A blueprint one comes back expanded, without use_blueprint.
+      const id = reg.states.find((s) => s.entity_id === p.entity_id)?.attributes?.id;
+      const stored = typeof id === "string" ? (home.automations?.[id] ?? home.yamlAutomations?.[id]) : undefined;
+      if (!stored) return fail("Entity not found");
+      const { use_blueprint, ...config } = stored;
+      if (!use_blueprint) return ok({ config: structuredClone(stored) });
+      const input = (use_blueprint as { input?: Config }).input ?? {};
+      const actions = Object.values(input).filter(Array.isArray).flat();
+      return ok({ config: structuredClone({ ...config, variables: input, triggers: [], conditions: [], actions }) });
+    }
     case "search/related": {
+      if (p.item_type === "automation_blueprint") {
+        const made = Object.entries(home.automations ?? {})
+          .filter(([, c]) => (c.use_blueprint as { path?: unknown } | undefined)?.path === p.item_id)
+          .map(([id]) => home.states.find((s) => s.entity_id.startsWith("automation.") && s.attributes?.id === id)?.entity_id)
+          .filter(Boolean);
+        return ok(made.length ? { automation: made } : {});
+      }
       if (p.item_type !== "entity" || typeof p.item_id !== "string") return fail("Unsupported item");
       const id = p.item_id;
       const found: Record<string, string[]> = {};

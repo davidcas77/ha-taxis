@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Overview fills faster.** In homes with many automations, Taxis reads most of them much more quickly.
+
 ## 0.8.6
 
 - **Newer floor plans load.** Taxis reads plans from NeonPlan 3D 4.3 and later 4.x releases.

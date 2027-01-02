@@ -38,7 +38,9 @@ import { assertAutomationTracePayload } from "./trace-commands.ts";
 // schedule/create and schedule/update, the calls the same page makes for a
 // schedule helper (checked here: a name, an optional icon, and the seven days'
 // periods, nothing else); there is no schedule read, so the periods Taxis wrote
-// are checked against the answer to the write.
+// are checked against the answer to the write. One more read, automation/config,
+// gives one automation's config from memory ({entity_id}, nothing else), so a
+// page need not ask the REST API for each one (automation-configs.ts).
 
 export const READ_COMMANDS = new Set([
   "get_config",
@@ -74,6 +76,8 @@ export const READ_COMMANDS = new Set([
   "repairs/list_issues",
   "trace/list",
   "trace/get",
+  // One automation's config, as loaded: {entity_id: "automation.x"}.
+  "automation/config",
   "neonplan3d/plans/list",
   "neonplan3d/building/get",
 ]);
@@ -98,6 +102,12 @@ function assertEntriesRead(payload: Record<string, unknown>): void {
     throw new Error(`Refusing to read entity registry entries without 1 to ${MAX_CLASS_READ_IDS} ids of entities that have a device class.`);
 }
 
+function assertAutomationConfigRead(payload: Record<string, unknown>): void {
+  const id = payload.entity_id;
+  if (Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "entity_id") || typeof id !== "string" || !/^automation\.[a-z0-9_]+$/.test(id))
+    throw new Error("Refusing to read an automation config without exactly one automation entity id.");
+}
+
 export function assertReadCommand(type: string, payload: Record<string, unknown> = {}): void {
   if (!READ_COMMANDS.has(type)) {
     throw new Error(`Refusing to send "${type}" to Home Assistant: it isn't a read.`);
@@ -106,6 +116,7 @@ export function assertReadCommand(type: string, payload: Record<string, unknown>
     throw new Error("Refusing to substitute a blueprint outside the fixed Aqara H2 router check.");
   if (type === "repairs/list_issues" && Object.keys(payload).length > 0) throw new Error("Refusing to send extra fields with the Home Assistant Repairs list.");
   if (type === "config/entity_registry/get_entries") assertEntriesRead(payload);
+  if (type === "automation/config") assertAutomationConfigRead(payload);
   if (type === "trace/list" || type === "trace/get") assertAutomationTracePayload(type, payload);
   if (type === "neonplan3d/plans/list" && Reflect.ownKeys(payload).length) throw new Error("Refusing to send extra fields with the NeonPlan plans list.");
   if (

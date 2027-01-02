@@ -4,6 +4,7 @@ import { discoverButtons, type ButtonRead } from "../buttons/discovery.ts";
 import { readBlueprints } from "../health/assemble.ts";
 import { snapshot, type Snapshot } from "../references/snapshot.ts";
 import type { AppLogger } from "../log.ts";
+import { AutomationConfigs } from "./automation-configs.ts";
 import type { ConfigKind, HaConfig, HaRest, RestApi } from "./rest.ts";
 import { FULL_READ, readRegistry, type ReadScope } from "./registry.ts";
 import type { HaSocket } from "./socket.ts";
@@ -75,6 +76,8 @@ export class ConfigCache {
     // The one counter Apply bumps (the reader's, or a constant for a cache that
     // lives for a single Apply).
     private readonly generation: () => number = () => 0,
+    // A quicker source for reads that need not be fresh (automation-configs.ts).
+    private readonly quick?: Pick<RestApi, "get">,
   ) {}
 
   /** Forget everything: Apply changed it. */
@@ -93,7 +96,7 @@ export class ConfigCache {
     if (!fresh && hit && this.clock() - hit.at < this.ttlMs) return hit.value;
 
     const generation = this.generation();
-    const entry = { at: this.clock(), value: this.rest.get(kind, id) };
+    const entry = { at: this.clock(), value: ((!fresh && this.quick) || this.rest).get(kind, id) };
     // Stored straight away so a second asker shares this request.
     this.entries.set(key, entry);
     const discard = () => {
@@ -155,8 +158,13 @@ export class HaReader {
   /** The stored configs every page shares. */
   readonly configs: ConfigCache;
 
+  private readonly automationConfigs: AutomationConfigs | undefined;
+
   constructor(private readonly deps: ReaderDeps) {
-    this.configs = new ConfigCache(deps.rest ?? { get: () => Promise.reject(new Error(deps.notConfigured)) }, deps.clock, CACHE_MS, () => this.generation);
+    const { ha, rest, clock } = deps;
+    const generation = () => this.generation;
+    this.automationConfigs = ha && rest ? new AutomationConfigs({ ha, rest, clock, ttlMs: CACHE_MS, generation, home: () => this.last }) : undefined;
+    this.configs = new ConfigCache(rest ?? { get: () => Promise.reject(new Error(deps.notConfigured)) }, clock, CACHE_MS, generation, this.automationConfigs);
   }
 
   // ---- the Apply lock ------------------------------------------------------
@@ -364,6 +372,7 @@ export class HaReader {
     this.refsCache = null;
     this.blueprintCache = null;
     this.configs.clear();
+    this.automationConfigs?.clear();
     this.generation += 1;
   }
 }
