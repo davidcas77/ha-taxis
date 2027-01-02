@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.6
 
 - **Newer floor plans load.** Taxis reads plans from NeonPlan 3D 4.3 and later 4.x releases.
 - **No false warning after a while.** Rooms, Overview and room pages no longer report that the automation installation could not be checked just because the app was open for a while.
