@@ -87,6 +87,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
   const retryGuide = () => setRevision((value) => value + 1);
   const retryRecipes = () => {
     verifiedAt.current = null;
+    setInstallation(null);
     restart();
     setRecipeRevision((value) => value + 1);
   };
