@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Overview fills faster.** In homes with many automations, Taxis reads most of them much more quickly.
+- **A new version shows right after an update.** The browser no longer keeps the previous version's page.
 
 ## 0.8.6
 
