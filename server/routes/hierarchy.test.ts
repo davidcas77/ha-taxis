@@ -6,6 +6,7 @@ import { DEFAULT_NAMING } from "../../shared/naming.ts";
 import { EMPTY_INVENTORY } from "../../shared/inventory.ts";
 import { EMPTY_PARAMETERS } from "../../shared/parameters.ts";
 import type { AppContext } from "../context.ts";
+import { CACHE_MS, HaReader } from "../ha/reader.ts";
 import { buildHierarchy, type RawRegistry } from "../model/hierarchy.ts";
 import { hierarchyRoutes } from "./hierarchy.ts";
 
@@ -56,5 +57,61 @@ describe("GET /api/recipes/state", () => {
     // What starts each of them, beside the unchanged map of what it controls.
     expect(Object.keys(answer.starts).sort()).toEqual(Object.keys(answer.controls).sort());
     expect(Object.values(answer.starts).flat().length).toBeGreaterThan(0);
+  });
+});
+
+describe("GET /api/recipes/state?read=", () => {
+  // The real reader over the demo house, with a clock the test moves and a count of registry reads.
+  function withReader() {
+    const home = buildMockRegistry();
+    let now = Date.parse("2027-01-01T00:00:00Z");
+    let reads = 0;
+    const ha = {
+      command: async <T>(type: string, payload: Record<string, unknown> = {}) => {
+        if (type === "config/area_registry/list") reads += 1;
+        return (handleMock(home, type, payload) as { result?: unknown }).result as T;
+      },
+    };
+    const rest = { get: async () => null };
+    const logger = { info: () => {}, warn: () => {}, error: () => {} };
+    const reader = new HaReader({ ha, rest, notConfigured: "", clock: () => now, logger } as unknown as ConstructorParameters<typeof HaReader>[0]);
+    const ctx = { reader, ha, rest, logger, settings: { naming: () => DEFAULT_NAMING }, errorText: String } as unknown as AppContext;
+    const app = new Hono().route("/api", hierarchyRoutes(ctx));
+    const fetchedAt = async (query: string) => (await (await app.request(`/api/recipes/state${query}`)).json()).fetchedAt as string;
+    const first = async () => {
+      const at = (await reader.read(false)).read.live.fetchedAt;
+      now += CACHE_MS + 1;
+      return at;
+    };
+    return { reader, fetchedAt, first, reads: () => reads };
+  }
+
+  it("answers from the read the page shows, even past the cache time", async () => {
+    const t = withReader();
+    const at = await t.first();
+    expect(await t.fetchedAt(`?read=${encodeURIComponent(at)}`)).toBe(at);
+    expect(t.reads()).toBe(1);
+  });
+
+  it("reads again when the named read is not the one held", async () => {
+    const t = withReader();
+    const at = await t.first();
+    expect(await t.fetchedAt("?read=2000-01-01T00%3A00%3A00.000Z")).not.toBe(at);
+    expect(t.reads()).toBe(2);
+  });
+
+  it("reads again on refresh=1", async () => {
+    const t = withReader();
+    const at = await t.first();
+    expect(await t.fetchedAt(`?refresh=1&read=${encodeURIComponent(at)}`)).not.toBe(at);
+    expect(t.reads()).toBe(2);
+  });
+
+  it("never serves a read from before invalidate()", async () => {
+    const t = withReader();
+    const at = await t.first();
+    t.reader.invalidate();
+    expect(await t.fetchedAt(`?read=${encodeURIComponent(at)}`)).not.toBe(at);
+    expect(t.reads()).toBe(2);
   });
 });

@@ -13,8 +13,8 @@ export function useOwnControls(fetchedAt: string): [OwnControls, () => void] {
   useEffect(() => {
     let active = true;
     if (shared?.fetchedAt !== fetchedAt) {
-      // A newer read than the page's is taken: ids that are gone are ignored.
-      const request = api.recipesState(false, true).then(
+      // Names the page's read so the server keeps it. A newer one may still answer: ids that are gone are ignored.
+      const request = api.recipesState(false, true, fetchedAt).then(
         (result): OwnControls =>
           result.ok && result.controls
             ? {

@@ -151,7 +151,7 @@ class DesktopRegression(unittest.TestCase):
             h["floors"] = []; h["looseAreaIds"] = list(h["areas"]); h["devices"] = {}; h["entities"] = {}; h["unassignedEntityIds"] = []
         self.hierarchy_fixture(fixture)
         self.page.route("**/api/changes", lambda route: route.fulfill(json={"ok": True, "changes": [], "version": "fixture"}))
-        self.page.route("**/api/recipes/state", lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {}, "scripts": {"taxis_goodbye": {"alias": "Goodbye (Taxis)", "path": "taxis/goodbye.yaml", "input": {}}}, "timers": {}, "controllers": {}}}))
+        self.page.route(re.compile(r"/api/recipes/state(\?read=[^&]*)?$"), lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {}, "scripts": {"taxis_goodbye": {"alias": "Goodbye (Taxis)", "path": "taxis/goodbye.yaml", "input": {}}}, "timers": {}, "controllers": {}}}))
         saved = {"house": {"away_mode_entity": "input_boolean.global_away"}, "types": {}, "areas": {}}
         def parameters(route):
             if route.request.method == "PUT":
@@ -206,7 +206,7 @@ class DesktopRegression(unittest.TestCase):
                 payload = route.request.post_data_json; posted.extend(payload.get("changes", [payload]))
             route.fulfill(json={"ok": True, "changes": [], "version": "fixture"})
         self.page.route("**/api/changes", changes); self.page.route("**/api/changes/batch", changes)
-        self.page.route("**/api/recipes/state", lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {}, "scripts": {}, "timers": {}, "controllers": {}}}))
+        self.page.route(re.compile(r"/api/recipes/state(\?read=[^&]*)?$"), lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {}, "scripts": {}, "timers": {}, "controllers": {}}}))
         self.page.goto(BASE + "/#automations/recipes", wait_until="networkidle")
         self.page.get_by_role("table", name="Recipe types").get_by_role("button", name="Occupancy", exact=True).click()
         details = self.page.get_by_role("article", name="Recipe details").first; details.get_by_role("tab", name="Availability").click()
@@ -835,7 +835,7 @@ class DesktopRegression(unittest.TestCase):
                 saved.update(route.request.post_data_json)
             route.fulfill(json={"ok": True, "inventory": saved})
         self.page.route("**/api/settings/inventory", inventory)
-        self.page.route("**/api/recipes/state", lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {}, "scripts": {}, "timers": {}, "controllers": {}}}))
+        self.page.route(re.compile(r"/api/recipes/state(\?read=[^&]*)?$"), lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {}, "scripts": {}, "timers": {}, "controllers": {}}}))
         def open_recipe(name, area):
             self.page.goto(BASE + "/#automations/recipes", wait_until="networkidle")
             self.page.reload(wait_until="networkidle")
@@ -930,7 +930,7 @@ class DesktopRegression(unittest.TestCase):
         saved = {"entities": {}, "areas": {"garden_fixture": {"recipePreferences": {"occupancy": True}}}}
         pending = {"id": 9001, "kind": "automation", "op": "create", "targetId": "taxis_occupancy_garden_fixture", "scope": None, "before": {}, "after": {}, "createdAt": ""}
         self.page.route("**/api/changes", lambda route: route.fulfill(json={"ok": True, "changes": [pending], "version": "fixture"}))
-        self.page.route("**/api/recipes/state", lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {"taxis_occupancy_garden_fixture": {"alias": "Existing", "path": "taxis/occupancy.yaml", "input": {}}}, "scripts": {}, "timers": {}, "controllers": {}}}))
+        self.page.route(re.compile(r"/api/recipes/state(\?read=[^&]*)?$"), lambda route: route.fulfill(json={"ok": True, "installed": {"blueprints": {}, "automations": {"taxis_occupancy_garden_fixture": {"alias": "Existing", "path": "taxis/occupancy.yaml", "input": {}}}, "scripts": {}, "timers": {}, "controllers": {}}}))
         def inventory(route):
             if route.request.method == "PUT":
                 saved.clear()
@@ -957,7 +957,7 @@ class DesktopRegression(unittest.TestCase):
             h["areas"][area["id"]] = area
             h["looseAreaIds"].append(area["id"])
         self.hierarchy_fixture(fixture)
-        self.page.route("**/api/recipes/state", lambda route: route.fulfill(status=502, json={"ok": False, "error": "Fixture unavailable"}))
+        self.page.route(re.compile(r"/api/recipes/state(\?read=[^&]*)?$"), lambda route: route.fulfill(status=502, json={"ok": False, "error": "Fixture unavailable"}))
         self.page.goto(BASE + "/#automations/recipes", wait_until="networkidle")
         self.page.get_by_role("table", name="Recipe types").get_by_role("button", name="Motion lights", exact=True).click()
         details = self.page.get_by_role("article", name="Recipe details").first
@@ -1383,7 +1383,7 @@ class DesktopRegression(unittest.TestCase):
         self.assertAlmostEqual(self.page.locator("section[aria-label='Records']").bounding_box()["width"], 416, delta=2)
 
     def test_recipes_explain_when_installed_state_is_unavailable(self):
-        self.page.route("**/api/recipes/state", lambda route: route.fulfill(status=502, json={"ok": False, "error": "Fixture unavailable"}))
+        self.page.route(re.compile(r"/api/recipes/state(\?read=[^&]*)?$"), lambda route: route.fulfill(status=502, json={"ok": False, "error": "Fixture unavailable"}))
         self.page.goto(BASE + "/#automations/recipes", wait_until="networkidle")
         table = self.page.get_by_role("table", name="Recipe types", exact=True)
         self.assertEqual(table.locator("tbody tr").count(), 15)

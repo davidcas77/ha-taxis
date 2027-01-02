@@ -3,7 +3,7 @@
 ## Open a plan
 
 1. Open **Rooms** in the top navigation and select **Floor plan**.
-2. Select **Find Home Assistant plans**, choose a plan and select **Load selected plan**. The live reader supports NeonPlan 3D 4.1.2 and 4.2.0. Use **Check revision** to compare the open drawing with Home Assistant. If the revision changed, select **Reload open plan**. A failed check keeps the last drawing visible and marks it unverified.
+2. Select **Find Home Assistant plans**, choose a plan and select **Load selected plan**. The live reader supports NeonPlan 3D 4.1.2 and later 4.x releases. Use **Check revision** to compare the open drawing with Home Assistant. If the revision changed, select **Reload open plan**. A failed check keeps the last drawing visible and marks it unverified.
 3. You can also use **Import NeonPlan JSON** with a standard export up to 5 MB. For a full backup, Taxis opens the main plan. If you want to retain Home Assistant entity links, use a private export with entities and keep the file local. An import has an unverified live revision.
 
 The drawing stays in memory in the current Taxis tab. Choose **Clear plan** to remove it, or reload the tab. Taxis reads live plans on request and does not send plan geometry or import files to an AI service.
