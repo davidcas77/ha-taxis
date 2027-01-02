@@ -79,7 +79,7 @@ describe("NeonPlan read-only provider", () => {
     const command = vi
       .fn()
       .mockResolvedValueOnce({ building, revision: 3, plan: "main", version: "4.2.0" })
-      .mockResolvedValueOnce({ building, revision: 3, plan: "main", version: "4.2.1" });
+      .mockResolvedValueOnce({ building, revision: 3, plan: "main", version: "5.0.0" });
     const write = vi.fn();
     const app = floorPlanRoutes({ ha: { command, write } });
     const response = await app.request("/floor-plan/plans/main");
@@ -138,6 +138,39 @@ describe("NeonPlan read-only provider", () => {
       ["neonplan3d/building/get", { plan: "main" }],
     ]);
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("reads v4.3.2 and strips the furniture field it added", async () => {
+    const building = { version: 1, floors: [{ id: "f1", name: "Sample", rooms: [], furniture: [{ id: "s1", type: "sofa", x: 1, z: 1, uncut: true }] }] };
+    const command = vi.fn().mockResolvedValue({ building, revision: 3, plan: "main", version: "4.3.2" });
+    const response = await floorPlanRoutes({ ha: { command, write: vi.fn() } }).request("/floor-plan/plans/main");
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(JSON.parse(body).snapshot.version).toBe("4.3.2");
+    expect(body).not.toContain("uncut");
+  });
+
+  it.each([
+    ["4.1.2", 200],
+    ["4.1.10", 200],
+    ["4.2.0", 200],
+    ["4.2.1", 200],
+    ["4.3.2", 200],
+    ["4.10.0", 200],
+    ["4.1.1", 502],
+    ["4.0.9", 502],
+    ["3.9.9", 502],
+    ["5.0.0", 502],
+    ["9.0.0", 502],
+    ["4.3", 502],
+    ["v4.3.2", 502],
+    ["4.3.2-beta", 502],
+    [4.3, 502],
+    [undefined, 502],
+  ])("answers version %s with %i", async (version, status) => {
+    const command = vi.fn().mockResolvedValue({ building: { version: 1, floors: [] }, revision: 3, plan: "main", version });
+    const response = await floorPlanRoutes({ ha: { command, write: vi.fn() } }).request("/floor-plan/plans/main");
+    expect(response.status).toBe(status);
   });
 
   it("rejects malformed, mislabeled and unreachable plans without exposing remote errors", async () => {

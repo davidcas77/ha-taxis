@@ -648,6 +648,26 @@ class GuideRegression(GuideFixture):
         verification.get_by_role("button", name="Verify with Home Assistant", exact=True).click()
         expect(verification.get_by_text("Installed and enabled", exact=True)).to_be_visible()
 
+    def test_newer_installation_read_is_caught_up_once_without_a_warning(self):
+        self.selected()
+        newer = "2099-01-01T00:00:00.000Z"
+        self.recipe_snapshot = newer
+        reads = []
+
+        def hierarchy(route):
+            reads.append(route.request.url)
+            body = copy.deepcopy(self.body)
+            if len(reads) > 1:
+                body["hierarchy"]["fetchedAt"] = newer
+            route.fulfill(json=body)
+
+        self.page.route("**/api/hierarchy*", hierarchy)
+        self.open(True)
+        self.page.wait_for_load_state("networkidle")
+        expect(self.page.get_by_text("The Home Assistant view changed during the read", exact=False)).to_have_count(0)
+        self.assertEqual(len(reads), 2)
+        self.assertFalse(any("refresh=1" in url for url in reads))
+
     def test_stale_goal_save_retains_room_decisions_draft(self):
         self.selected()
         self.open(True)

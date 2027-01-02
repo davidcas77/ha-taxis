@@ -9,6 +9,7 @@ import { api } from "./api.ts";
 import { deferredView } from "./deferred-view.tsx";
 import { HomeDashboard } from "./home-dashboard.tsx";
 import { useOwnControls } from "./own-controls.ts";
+import { useCatchUp } from "./room-reads.ts";
 import { RoomIncidents } from "./integration-incident.tsx";
 import { roomIncidents } from "./integration-incidents.ts";
 import { PossibilityGroups } from "./room-possibilities.tsx";
@@ -22,7 +23,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
   const { inventory, naming, parameters, changes, inventoryLoaded, namingLoaded, parametersLoaded, notify, reload, error } = useTaxis();
   const [guide, setGuide] = useState<GuideSettings | null>(null);
   const [guideError, setGuideError] = useState<string | null>(null);
-  const [installation, setInstallation] = useState<{ value: RecipeInstalled; fetchedAt: string } | null>(null);
+  const [installation, setInstallation] = useState<{ value: RecipeInstalled; fetchedAt: string; readFor?: string } | null>(null);
   const [recipeReadError, setRecipeReadError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [recipeRevision, setRecipeRevision] = useState(0);
@@ -32,8 +33,11 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
   const verifyingNow = useRef(false);
   const verifiedAt = useRef<string | null>(null);
   const installed = installation?.fetchedAt === h.fetchedAt ? installation.value : null;
+  // `readFor` marks the effect's own read: only that one catches up, and once the view has moved on it is about to be read again.
+  const current = installation !== null && (installation.readFor ?? h.fetchedAt) === h.fetchedAt;
+  const { catchingUp, restart } = useCatchUp(installed || (current && installation.readFor) ? installation!.fetchedAt : null, h.fetchedAt);
   const recipeError =
-    recipeReadError ?? (installation && !installed ? "The Home Assistant view changed during the read. Verify the installation again." : null);
+    recipeReadError ?? (current && !installed && !catchingUp ? "The Home Assistant view changed during the read. Verify the installation again." : null);
   useEffect(() => {
     let stale = false;
     void api.guide().then((result) => {
@@ -52,7 +56,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
     setRecipeReadError(null);
     void api.recipesState().then((result) => {
       if (request !== recipeRead.current) return;
-      setInstallation(result.ok ? { value: result.installed, fetchedAt: result.fetchedAt ?? h.fetchedAt } : null);
+      setInstallation(result.ok ? { value: result.installed, fetchedAt: result.fetchedAt ?? h.fetchedAt, readFor: h.fetchedAt } : null);
       setRecipeReadError(result.ok ? null : result.error);
     });
     return () => {
@@ -83,6 +87,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
   const retryGuide = () => setRevision((value) => value + 1);
   const retryRecipes = () => {
     verifiedAt.current = null;
+    restart();
     setRecipeRevision((value) => value + 1);
   };
   const verify = async () => {

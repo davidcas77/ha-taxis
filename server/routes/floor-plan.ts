@@ -29,7 +29,14 @@ function readPlanChoices(result: unknown): NeonPlanChoice[] {
   });
 }
 
-// The identical NeonPlan read protocol in 4.1.2 and 4.2.0. Build fresh response objects so plan variables,
+// NeonPlan releases weekly, so accept 4.1.2 and any later 4.x. The real format contract is
+// building.version 1 and the strict parser, which refuse anything else.
+function isSupportedVersion(version: unknown): version is string {
+  const match = typeof version === "string" ? /^4\.(\d+)\.(\d+)$/.exec(version) : null;
+  return match !== null && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= 2));
+}
+
+// The NeonPlan read protocol is unchanged since 4.1.2. Build fresh response objects so plan variables,
 // materials, images, packs and other fields never leave Home Assistant's read path.
 export function floorPlanRoutes({ ha }: Pick<AppContext, "ha">): Hono {
   const app = new Hono();
@@ -58,9 +65,9 @@ export function floorPlanRoutes({ ha }: Pick<AppContext, "ha">): Hono {
       const result = await ha.command<unknown>("neonplan3d/building/get", { plan });
       if (!record(result) || result.plan !== plan || !isRevision(result.revision))
         return c.json<NeonPlanReadResponse>({ ok: false, error: "NeonPlan returned a plan with unexpected metadata." }, 502);
-      if (result.version !== "4.1.2" && result.version !== "4.2.0")
+      if (!isSupportedVersion(result.version))
         return c.json<NeonPlanReadResponse>(
-          { ok: false, error: "This reader supports NeonPlan 4.1.2 and 4.2.0. You can import a supported JSON export." },
+          { ok: false, error: "This reader supports NeonPlan 4.1.2 and later 4.x releases. You can import a supported JSON export." },
           502,
         );
       return c.json<NeonPlanReadResponse>({
