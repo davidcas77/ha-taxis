@@ -43,7 +43,7 @@ function Panel({ h, tab, controlId, go }: { h: Hierarchy; tab: AutomationTab; co
   }
   if (tab === "recipes") {
     return (
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4 pb-4 pt-3 md:px-6 md:pb-6">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4 pb-4 pt-3 md:px-6 md:pb-6">
         <div className="mx-auto flex min-h-0 min-w-0 w-full max-w-7xl flex-1 flex-col">
           <RecipesPanel key={controlId} h={h} go={go} houseOnly={controlId === "house"} onShowAll={() => go(RECIPES)} />
         </div>

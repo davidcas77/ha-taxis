@@ -212,6 +212,9 @@ class FloorPlanRegression(fixture.GuideFixture):
         expect(plan.get_by_label("Entry door contact")).to_be_disabled()
         expect(plan.get_by_role("button", name="Check existing rules", exact=True)).to_be_disabled()
         self.page.screenshot(path=str(fixture.screenshot_dir() / "floor-plan-opportunities.png"), full_page=True)
+        # The page itself never scrolls, only its content: no second scrollbar.
+        page = self.page.evaluate("() => [document.scrollingElement.scrollHeight, document.scrollingElement.clientHeight]")
+        self.assertLessEqual(*page)
         self.assertEqual(self.posts + self.puts + self.applies, [])
 
     def test_night_route_exports_only_reviewed_disabled_yaml_and_expires(self):
