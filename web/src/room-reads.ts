@@ -41,7 +41,8 @@ export function useRoomReads(h: Hierarchy, read: boolean, decisionScope = "") {
   const [guideAttempt, setGuideAttempt] = useState(0);
   const [recipeAttempt, setRecipeAttempt] = useState(0);
   const decisions = useRoomRead(read ? JSON.stringify([guideAttempt, decisionScope]) : null, api.guide);
-  const result = useRoomRead(read ? JSON.stringify([recipeAttempt, h.fetchedAt]) : null, api.recipesState);
+  const loadRecipes = useCallback(() => api.recipesState(false, false, h.fetchedAt), [h.fetchedAt]);
+  const result = useRoomRead(read ? JSON.stringify([recipeAttempt, h.fetchedAt]) : null, loadRecipes);
   const installed = result?.ok && result.fetchedAt === h.fetchedAt ? result.installed : null;
   const { catchingUp, restart } = useCatchUp(result?.ok && typeof result.fetchedAt === "string" ? result.fetchedAt : null, h.fetchedAt);
 

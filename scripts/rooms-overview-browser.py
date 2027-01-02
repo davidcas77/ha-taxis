@@ -246,5 +246,27 @@ class RoomsOverviewRegression(unittest.TestCase):
         self.page.screenshot(path=screenshot_dir() / "rooms-large-house-mobile.png")
 
 
+class RoomsOverviewAgainstTheServer(unittest.TestCase):
+    """No stubs: the server answers for the read the page shows, however old it is by then."""
+
+    def test_rooms_opened_after_the_cache_time_needs_no_second_read(self):
+        with sync_playwright() as playwright:
+            browser = launch(playwright)
+            page = browser.new_page()
+            reads = []
+            page.on("request", lambda request: reads.append(request.url) if "/api/hierarchy" in request.url else None)
+            page.goto(BASE + "/#changes", wait_until="networkidle")
+            page.wait_for_timeout(31_000)
+            page.goto(BASE + "/#rooms")
+            with page.expect_response("**/api/recipes/state*"):
+                pass
+            page.wait_for_load_state("networkidle")
+            expect(page.get_by_role("heading", name="Rooms", exact=True)).to_be_visible()
+            expect(page.get_by_text("Reading automation installation", exact=False)).to_have_count(0)
+            expect(page.get_by_text("Automation installation could not be", exact=False)).to_have_count(0)
+            self.assertEqual(len(reads), 1)
+            browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()

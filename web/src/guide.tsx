@@ -54,7 +54,7 @@ export function GuidePage({ h, areaId, go }: { h: Hierarchy; areaId: string | nu
     const request = ++recipeRead.current;
     setInstallation(null);
     setRecipeReadError(null);
-    void api.recipesState().then((result) => {
+    void api.recipesState(false, false, h.fetchedAt).then((result) => {
       if (request !== recipeRead.current) return;
       setInstallation(result.ok ? { value: result.installed, fetchedAt: result.fetchedAt ?? h.fetchedAt, readFor: h.fetchedAt } : null);
       setRecipeReadError(result.ok ? null : result.error);

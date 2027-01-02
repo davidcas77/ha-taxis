@@ -46,7 +46,9 @@ export function hierarchyRoutes(ctx: AppContext): Hono {
     if (!ha || !rest) return c.json<RecipesResponse>({ ok: false, error: ctx.notConfigured }, 503);
     try {
       const refresh = c.req.query("refresh") === "1";
-      const { read } = await reader.read(refresh);
+      // The page names the read it shows, so that the answer is about the same one.
+      const shown = c.req.query("read");
+      const read = !refresh && shown ? await reader.readFor(shown) : (await reader.read(refresh)).read;
       const installed = await readInstalled(
         { ha, rest: reader.configs.view(refresh) },
         read.raw,

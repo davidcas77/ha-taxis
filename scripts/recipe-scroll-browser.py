@@ -1,6 +1,7 @@
 """Recipe scrolling and navigation with a mocked hierarchy; no settings writes."""
 import copy
 import json
+import re
 import unittest
 import urllib.request
 from playwright.sync_api import sync_playwright, expect
@@ -34,7 +35,7 @@ class RecipeScrollRegression(unittest.TestCase):
         h['entities'] = {}
         h['unassignedEntityIds'] = []
         self.page.route('**/api/hierarchy*', lambda route: route.fulfill(json=body))
-        self.page.route('**/api/recipes/state', lambda route: route.fulfill(json={'ok': True, 'installed': {'blueprints': {}, 'automations': {}, 'scripts': {}, 'timers': {}, 'controllers': {}}}))
+        self.page.route(re.compile(r"/api/recipes/state(\?read=[^&]*)?$"), lambda route: route.fulfill(json={'ok': True, 'installed': {'blueprints': {}, 'automations': {}, 'scripts': {}, 'timers': {}, 'controllers': {}}}))
         self.page.route('**/api/**', lambda route: route.abort() if route.request.method not in ('GET', 'HEAD') else route.fallback())
 
     def tearDown(self):

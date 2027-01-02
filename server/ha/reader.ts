@@ -211,6 +211,15 @@ export class HaReader {
     return { read: await this.inFlight, cached: false };
   }
 
+  /**
+   * The read a page is showing (named by its `fetchedAt`) while it is still held, however old;
+   * otherwise a read as usual. Only `cache`: Apply clears it, so a read from before is never served.
+   */
+  async readFor(fetchedAt: string): Promise<Read> {
+    if (this.cache?.read.live.fetchedAt === fetchedAt) return this.cache.read;
+    return (await this.read(false)).read;
+  }
+
   private async fullRead(ha: Pick<HaSocket, "command">, keepSnapshot: boolean): Promise<Read> {
     const { clock, logger } = this.deps;
     const started = clock();
