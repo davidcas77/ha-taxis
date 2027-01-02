@@ -116,6 +116,17 @@ describe("automation configs without a REST request each", () => {
     expect(s.restOf(BLUEPRINT)).toBe(2);
   });
 
+  it("holds a plain answer until Apply drops the caches", async () => {
+    const s = await setup();
+    const before = structuredClone(s.t.home.automations[PLAIN]);
+    expect(await s.get(PLAIN)).toEqual(before);
+    s.t.home.automations[PLAIN].alias = "Renamed";
+    expect(await s.get(PLAIN)).toEqual(before);
+    s.reader.invalidate();
+    expect((await s.get(PLAIN))?.alias).toBe("Renamed");
+    expect(s.t.rest).toHaveLength(0);
+  });
+
   it("gives the same references snapshot as REST alone", async () => {
     const quick = await setup();
     const slow = await setup();
